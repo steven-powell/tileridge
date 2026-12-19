@@ -715,6 +715,58 @@ spurious pan.
 - **It is a march, not an exact intersection.** Tolerance is one bisection below the step, and far
   from the camera the step is large — but so is the ground that one pixel covers there.
 
+## Why panning used to stutter
+
+Panning across a city froze for stretches at a time, and the debugger showed a stream of cancelled
+tasks. Three separate causes, each measured over the same nine-second pan across Manhattan with a
+cold cache and terrain, markers and buildings all on.
+
+**A building tile was re-triangulated every frame, forever.** A tile built before its elevation
+arrived keeps its footprints and is rebuilt once the ground shows up. Tiles near the horizon sit
+inside the visible extent but outside the selected tiles elevation is requested for, so for those
+the ground never comes — and the search took the first provisional tile in the dictionary every
+time. One tile was rebuilt **604 times out of 702**, each a full extrude of 1,224 footprints, while
+every tile behind it waited. A retry now needs the terrain version to have moved since the last
+attempt, and a sixteen-point probe to say more of the tile has elevation than last time. The same
+bug kept `WorkRemaining` true forever, so no host ever went idle: standing still cost 982 frames.
+
+**Tiles were fetched in the order they were asked for.** Every wanted tile became a task parked on
+a `SemaphoreSlim`, and that queue is first-in-first-out, so a tile the camera was looking at waited
+behind every tile it had already passed — 578 tasks behind six slots. A wanted tile now joins a
+pending set the loader re-orders, and a worker takes the most recently wanted one, coarsest first
+on a tie. A fetch already started is never abandoned.
+
+**Dropping a tile threw an exception.** Cancelling a parked fetch threw, at 236 to 392 first-chance
+exceptions a second. Harmless in production — they were caught and the tile refetched later — but
+every one of them stops all threads under a debugger, which is where people watch their own
+application. Dropping a pending tile is now a dictionary remove.
+
+What is left on the render thread is the mesh upload, and counting tiles was the wrong unit for it:
+a quiet building tile is a few thousand mesh floats, a dense one is 2.6 million — about 10 MB — and
+`CreateMesh` takes 22 to 30 ms on it. Uploads are budgeted by `MaxMeshFloatsPerFrame` instead, and
+the rebuild itself runs on a worker so the render thread only pays for the upload.
+
+| travelling across Manhattan, cold cache | before | after |
+|---|---|---|
+| frame, median | 34.6 ms | 6.9 ms |
+| frame, p99 | 110 ms | 35 ms |
+| worst frame | 224 ms | 45 ms |
+| first-chance exceptions | 392/s | 0/s |
+| render-thread allocation | 26 MB/frame | 0.7 MB/frame |
+| gen2 collections over 5 s | 102 | 5 |
+| fetches started | 1,026 | 227 |
+| tiles drawn, of those selected | 57 of 219 | 156 of 218 |
+
+One theory that the measurements killed rather than confirmed: redraw requests reach the UI thread
+as dispatcher posts at Avalonia's `Render` priority, which is 4 against `Input`'s -1, and nothing
+coalesces them at about 120 a second. That looks like it would starve pointer input. It does not —
+240 such posts delay an input item by about 2 ms, because posting is cheap and the handler only
+asks for a frame. `InvalidationPriorityTests` keeps that measurement as a guard.
+
+If you are reading this because it still stutters for you, check whether it does so outside the
+debugger. The exception storm above cost nothing measurable with no debugger attached and seconds
+at a time with one, which is a large enough difference to be the whole of what you are seeing.
+
 ## Keeping what it already fetched
 
 Turning on the spot used to reload the map on every revolution, because of two separate things
@@ -722,8 +774,9 @@ that each hid the other:
 
 - **Fetches were cancelled the instant their tile left the view.** A fetch takes tens of frames,
   so while turning, nine in ten were abandoned before they landed — 331 of 356 on one measured
-  revolution — and nothing ever reached the cache. `TileLoader.CancelGrace` (2 s) now has to pass
-  before a fetch is given up on.
+  revolution — and nothing ever reached the cache. A fetch that has started is now never abandoned
+  at all, and a tile still waiting for a slot has `TileLoader.CancelGrace` (2 s) to be wanted again
+  before it is dropped.
 - **The cache was smaller than a turn sweeps.** One frame shows a wedge; a full turn sweeps the
   disc. Measured: **612 distinct tiles against a per-frame budget of about 130.** The caches are
   now sized from the budget — `TextureCacheSweepFactor` (5) times the effective tile count, capped
