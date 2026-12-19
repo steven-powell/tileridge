@@ -75,6 +75,8 @@ public sealed class BuildingTileLayer : IDisposable
     /// A dense tile can hold 6,873 footprints and every one of them is ear-clipped and extruded.
     /// </summary>
     private readonly HashSet<TileKey> _rebuilding = new();
+    /// <summary>Tiles whose rebuild produced no mesh, for the GL thread to stop reconsidering.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentQueue<TileKey> _rebuiltEmpty = new();
     /// <summary>Bumped when the source changes, so a rebuild in flight from the old one is dropped.</summary>
     private int _generation;
     private readonly object _pendingLock = new();
@@ -335,6 +337,9 @@ public sealed class BuildingTileLayer : IDisposable
             _clearPending = false;
         }
 
+        while (_rebuiltEmpty.TryDequeue(out var empty))
+            if (_resident.TryGetValue(empty, out var r)) r.Provisional = false;
+
         if (_loader is not null)
             foreach (var decoded in _loader.TakeDecoded(MaxBuildsPerFrame * 2))
                 lock (_pendingLock) { _pending.Enqueue(decoded); _queued.Add(decoded.Key); }
@@ -431,18 +436,16 @@ public sealed class BuildingTileLayer : IDisposable
             lock (_pendingLock)
             {
                 _rebuilding.Remove(key);
-                // The source changed, or the tile was evicted while this was running: the mesh it
-                // describes has nowhere to go.
+                // The source changed while this was running, so the mesh it describes belongs to
+                // a layer that no longer exists. A tile evicted meanwhile is handled on upload.
                 if (generation != _generation) return;
                 if (rebuilt is not null && _queued.Add(key)) _pending.Enqueue(rebuilt);
             }
 
-            if (rebuilt is null)
-            {
-                // Nothing left to build from these footprints; stop reconsidering this tile.
-                if (_resident.TryGetValue(key, out var res)) res.Provisional = false;
-            }
-            _onReady();      // the GL thread has to come back to upload it
+            // _resident is a plain dictionary the GL thread owns, so a tile that produced nothing
+            // is noted here and settled there.
+            if (rebuilt is null) _rebuiltEmpty.Enqueue(key);
+            _onReady();      // the GL thread has to come back to upload it, or to settle it
         });
     }
 

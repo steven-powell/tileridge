@@ -225,7 +225,19 @@ public sealed class TileLoader<T> : IDisposable where T : class
                 {
                     // Newest first; on a tie — everything asked for in the same frame ties — the
                     // coarser tile, because it covers more ground and is what a tile without its
-                    // own imagery falls back to, so it clears more of the view per fetch.
+                    // own imagery falls back to.
+                    //
+                    // The tie-break is not worth much, and it is worth saying so. Measured against
+                    // breaking ties by the order the selector asked in, over the same travelling
+                    // pans: tiles drawn 30/29/54/35% against 30/28/41/24%, and the view centre
+                    // holding its own texture 1/0/16/5% against 7/0/3/8%. Coarsest-first wins on
+                    // the first and loses on the second, inside the run-to-run spread of both.
+                    //
+                    // What those numbers really say is that ordering is not the constraint while
+                    // travelling. Six concurrent fetches is about 45 tiles a second against a
+                    // frame that wants 130 new ones, so most of the view is drawn from a coarse
+                    // ancestor whatever order the queue is in. Raising maxConcurrentRequests is
+                    // the lever, and it is pointed at someone else's free tile server.
                     if (best is null
                         || kv.Value.WantedAt > best.WantedAt
                         || (kv.Value.WantedAt == best.WantedAt && kv.Key.Level < bestKey.Level))
@@ -247,9 +259,20 @@ public sealed class TileLoader<T> : IDisposable where T : class
         if (starting is null) return;
         foreach (var (key, extent) in starting)
         {
-            // Not Task.Run: LoadAsync runs to its first await on this thread and then yields, so
-            // there is no thread hop to pay for and nothing queued behind a saturated pool.
-            _ = LoadAsync(key, extent);
+            // Task.Run, and it has to be. A source that answers from a disk cache returns a
+            // completed task, so LoadAsync would run start to finish on whichever thread called
+            // Pump — reading the file, decoding the tile and, for building tiles, parsing and
+            // triangulating a vector tile. That thread is the render thread, because Request is
+            // called from inside the frame. Measured with a warm cache: the request phase went
+            // from 0.3 ms to 16.3 ms and the building pass to 116 ms.
+            //
+            // It also breaks a recursion. A finished fetch calls Pump, which would run the next
+            // cache hit inline, which calls Pump again: one stack frame per consecutive hit, and
+            // a StackOverflowException cannot be caught.
+            //
+            // In a browser there is one thread and this only defers the work to the next turn of
+            // the loop, which is enough for both.
+            _ = Task.Run(() => LoadAsync(key, extent), CancellationToken.None);
         }
     }
 

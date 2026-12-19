@@ -47,6 +47,12 @@ public sealed class RasterLayer : IDisposable
 
     public bool HasSource => Source is not null && Loader is not null;
     public int TextureCount => Textures?.Count ?? 0;
+
+    /// <summary>
+    /// True when this tile has its own texture rather than borrowing a coarser ancestor's. The
+    /// difference is what sharp looks like, and <see cref="TryResolve"/> deliberately hides it.
+    /// </summary>
+    public bool HasOwnTexture(TileKey key) => Textures?.Contains(Clamp(key)) ?? false;
     public int InFlight => Loader?.InFlightCount ?? 0;
 
     /// <summary>Tiles this layer has given up on, or is backing off from.</summary>

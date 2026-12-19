@@ -17,8 +17,11 @@ namespace MapGl.Avalonia.Tests;
 /// That looked like a cause of panning going unresponsive and it is not: measured here, two
 /// seconds of arrivals at the rate seen while panning with everything on — 240 posts — delay an
 /// input item by about 2 ms. Posting is cheap and the handler only asks for a frame. This is kept
-/// as the guard that says so: it fails if a redraw request ever starts doing real work on the
-/// dispatcher, which is the change that would make the theory true.
+/// as the record of that measurement, and as a check on the dispatcher itself. Be clear about what
+/// it does not do: it posts its own lambda rather than the control's handler, so no change to the
+/// control can fail it. It says posting is cheap, not that the handler stays cheap. WPF was not
+/// measured at all — its default BeginInvoke priority is Normal (9) against Input (5), read from
+/// the enum, but nothing here times it.
 /// </summary>
 public class InvalidationPriorityTests(Xunit.ITestOutputHelper output)
 {

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Runtime.ExceptionServices;
 using BruTile;
 using MapGl.Tiles;
@@ -16,6 +17,11 @@ namespace MapGl.Core.Tests;
 /// moved past must cost nothing — not a thrown exception, which is cheap in production and stops
 /// every thread under a debugger, where people watch their own application.
 /// </summary>
+[CollectionDefinition("first-chance exceptions", DisableParallelization = true)]
+public class FirstChanceExceptionCollection { }
+
+/// <inheritdoc cref="TileLoaderOrderTests"/>
+[Collection("first-chance exceptions")]
 public class TileLoaderOrderTests
 {
     /// <summary>A source that takes a fixed time and records the order it was asked in.</summary>
@@ -201,6 +207,65 @@ public class TileLoaderOrderTests
         await WaitFor(() => source.Finished.Count >= 1);
         Assert.Single(source.Started);
         Assert.Equal(1, loader.RequestCount);
+    }
+
+    /// <summary>A source that answers instantly, the way a disk cache hit does.</summary>
+    private sealed class InstantSource : ITileByteSource
+    {
+        public int Calls;
+        public ITileSchema Schema { get; } =
+            BruTile.Predefined.KnownTileSources.Create(BruTile.Predefined.KnownTileSource.OpenStreetMap).Schema;
+        public string Name => "instant";
+        public Task<byte[]?> GetTileAsync(TileInfo t, CancellationToken ct)
+        {
+            Interlocked.Increment(ref Calls);
+            return Task.FromResult<byte[]?>([1]);
+        }
+    }
+
+    [Fact]
+    public void A_cache_hit_does_not_decode_on_the_thread_that_asked_for_it()
+    {
+        // A source backed by a disk cache answers without awaiting, so a loader that starts the
+        // load inline runs the file read, the decode and — for a vector tile — the triangulation
+        // on whichever thread called Request. That thread is the render thread, because tiles are
+        // asked for from inside the frame. Measured warm before this was fixed: the request phase
+        // went from 0.3 ms to 16.3 ms and the building pass to 116 ms.
+        using var decoding = new ManualResetEventSlim(false);
+        var decodeThread = -1;
+        var source = new InstantSource();
+        using var loader = new TileLoader<string>(source, (k, _) =>
+        {
+            decodeThread = Environment.CurrentManagedThreadId;
+            decoding.Wait(5000);
+            return k.ToString();
+        });
+
+        var caller = Environment.CurrentManagedThreadId;
+        var clock = Stopwatch.StartNew();
+        loader.Request(new TileKey(12, 1, 1), Somewhere);
+        var returned = clock.Elapsed.TotalMilliseconds;
+
+        // Request must come back while the decoder is still held.
+        Assert.True(returned < 1000,
+            $"Request blocked for {returned:F0} ms: the decode ran on the calling thread");
+        decoding.Set();
+        Assert.NotEqual(caller, decodeThread);
+    }
+
+    [Fact]
+    public async Task A_flood_of_instant_hits_does_not_run_away_with_the_stack()
+    {
+        // Every finished fetch pumps the queue. If a hit were served inline, that would be one
+        // stack frame per consecutive hit — and a StackOverflowException cannot be caught.
+        var source = new InstantSource();
+        using var loader = new TileLoader<string>(source, Accept, maxConcurrentRequests: 2);
+
+        for (int i = 0; i < 2000; i++) loader.Request(new TileKey(12, 10_000 + i, 42), Somewhere);
+
+        await WaitFor(() => loader.InFlightCount == 0, 30000);
+        Assert.Equal(0, loader.InFlightCount);
+        Assert.Equal(2000, source.Calls);
     }
 
     [Fact]
