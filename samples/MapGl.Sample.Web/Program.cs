@@ -1,0 +1,243 @@
+using System.Runtime.InteropServices.JavaScript;
+using MapGl.Camera;
+using MapGl.Tiles;
+using MapGl.Web;
+
+// The whole browser host. Everything else — camera, tile selection, terrain, shading — is the
+// same engine the Windows builds run.
+internal static partial class Program
+{
+    private static MapGlView? _view;
+
+    private static async Task Main()
+    {
+        var view = await MapGlView.CreateAsync("mapgl");
+        if (view is null)
+        {
+            Console.Error.WriteLine("MapGl: this browser has no WebGL2.");
+            return;
+        }
+        _view = view;
+
+        view.UseDefaultSources();
+
+        // Mount Rainier, tilted, because flat ground shows none of the point of this.
+        view.GoTo(centerX: -13554253, centerY: 5912730, resolution: 24, pitch: 55);
+        view.Camera.MaxPitch = 65;
+
+        // The module has to be imported before any of its functions can be called. Relative
+        // paths resolve against _framework/, so "../" is the application base.
+        await JSHost.ImportAsync("mapgl-page", "../mapgl-page.js");
+
+        // Hand the page the list of places so it can build its own buttons. This is also the
+        // pattern for driving the map from an ASP.NET page: export what you want to expose and
+        // call it from ordinary JavaScript.
+        Page.SetPlaces(string.Join('\n', NotablePlaces.All.Select(p => p.Name)));
+
+        // A click on a pin goes straight back to the page. This is the half that makes markers
+        // useful from an ASP.NET page: the page says where the pins are and is told which one was
+        // clicked, and never has to know anything about the renderer.
+        view.Engine.MarkerClicked += marker => Page.MarkerClicked(
+            marker.Id ?? "", marker.X, marker.Y, marker.GroundMetres ?? 0);
+
+        // The baked district. It is fetched rather than embedded so the page starts drawing the
+        // map first and the city appears when it arrives.
+        if (await view.LoadCityAsync("cities/amsterdam.json"))
+        {
+            var c = view.Engine.Scene!;
+            Page.SetCity($"{c.Name}: {c.BuildingCount} buildings, {c.CarCount} cars, {c.WalkerCount} on foot");
+        }
+    }
+
+    /// <summary>
+    /// Adds a pin, from ordinary JavaScript. Coordinates are EPSG:3857, the same as the camera's.
+    ///
+    /// Colour is a hex string because the marshaller takes simple types well and a tuple badly;
+    /// an empty string means the default red.
+    /// </summary>
+    [JSExport]
+    internal static void AddMarker(string id, double x, double y, string colourHex)
+    {
+        if (_view is null) return;
+        _view.Engine.Markers.Add(new MapGl.Scene.MapMarker(x, y, id, ParseColour(colourHex)));
+    }
+
+    /// <summary>Adds a pin by longitude and latitude, which is what a web page usually has.</summary>
+    [JSExport]
+    internal static void AddMarkerLonLat(string id, double longitude, double latitude, string colourHex)
+    {
+        if (_view is null) return;
+        var place = new Place(id, longitude, latitude, 1);
+        var (x, y) = place.Center;
+        _view.Engine.Markers.Add(new MapGl.Scene.MapMarker(x, y, id, ParseColour(colourHex)));
+    }
+
+    [JSExport]
+    internal static void ClearMarkers() => _view?.Engine.Markers.Clear();
+
+    [JSExport]
+    internal static int MarkerCount() => _view?.Engine.Markers.Count ?? 0;
+
+    /// <summary>Drops the sample's own demonstration pins and reports how many. Driven by the page.</summary>
+    [JSExport]
+    internal static int ShowDemoMarkers(bool on)
+    {
+        if (_view is null) return 0;
+        _view.Engine.Markers.Clear();
+        if (on) _view.Engine.Markers.AddRange(MapGl.Samples.DemoMarkers.For(_view.Engine.Camera));
+        return _view.Engine.Markers.Count;
+    }
+
+    private static (float R, float G, float B)? ParseColour(string hex)
+    {
+        if (string.IsNullOrWhiteSpace(hex)) return null;
+        var t = hex.TrimStart('#');
+        if (t.Length != 6 || !int.TryParse(t, System.Globalization.NumberStyles.HexNumber,
+                                           System.Globalization.CultureInfo.InvariantCulture, out var v))
+            return null;
+        return (((v >> 16) & 0xFF) / 255f, ((v >> 8) & 0xFF) / 255f, (v & 0xFF) / 255f);
+    }
+
+    /// <summary>
+    /// Turns the streamed 3D buildings on or off. Returns a short status for the page.
+    ///
+    /// Async because the tile URL has to be read from OpenFreeMap's TileJSON: it carries a
+    /// planet-build stamp, and the unstamped path answers 200 with an empty body, which would
+    /// look like a world with no buildings in it rather than an error.
+    /// </summary>
+    [JSExport]
+    internal static async Task<string> SetWorldBuildings(bool on)
+    {
+        if (_view is null) return "not ready";
+        if (!on)
+        {
+            _view.Engine.SetBuildingSource(null);
+            return "off";
+        }
+
+        var source = await BuildingSources.OpenFreeMapAsync();
+        if (source is null) return "OpenFreeMap would not answer";
+        _view.Engine.SetBuildingSource(source);
+        return "on";
+    }
+
+    /// <summary>How the streamed building layer is getting on, for the page's status line.</summary>
+    [JSExport]
+    internal static string WorldBuildingStatus()
+    {
+        var b = _view?.Engine.BuildingTiles;
+        if (b is null || !b.HasSource) return "off";
+        return $"{b.BuildingCount:N0} buildings in {b.ResidentTiles} tiles";
+    }
+
+    /// <summary>Called from the page to show or hide the traffic. Returns the new state.</summary>
+    /// <summary>
+    /// The basemap labels, newline-separated and in order, so the page can build its list from
+    /// this table rather than keeping a copy. A second copy in JavaScript is a copy that drifts.
+    /// </summary>
+    [JSExport]
+    internal static string BasemapLabels()
+    {
+        var labels = new string[Basemaps_.Length];
+        for (int i = 0; i < Basemaps_.Length; i++) labels[i] = Basemaps_[i].Label;
+        return string.Join("\n", labels);
+    }
+
+    /// <summary>Index of the basemap now showing, so the page can set its list's initial value.</summary>
+    [JSExport]
+    internal static int BasemapIndex() => _basemapIndex;
+
+    /// <summary>
+    /// Shows the basemap at <paramref name="index"/>. Called from the page: this is also the
+    /// pattern for driving the control from a Razor page or any other host that is not Avalonia.
+    /// </summary>
+    [JSExport]
+    internal static string SetBasemap(int index)
+    {
+        if (_view is null) return "";
+        if (index < 0 || index >= Basemaps_.Length) return CurrentBasemap();
+        _basemapIndex = index;
+        var (_, make, shade, _) = Basemaps_[_basemapIndex];
+        _view.Engine.SetTileSource(make());
+        _view.Engine.HillshadeStrength = shade;
+        _view.Engine.InvalidateNow();
+        return CurrentBasemap();
+    }
+
+    /// <summary>Steps to the next basemap, for the keyboard shortcut.</summary>
+    [JSExport]
+    internal static string SwitchBasemap() => SetBasemap((_basemapIndex + 1) % Basemaps_.Length);
+
+    private static int _basemapIndex;
+
+    private static readonly (string Label, Func<ITileByteSource> Make, double Shade, string Attribution)[] Basemaps_ =
+    [
+        ("Sentinel-2 aerial · world · free", () => Basemaps.Sentinel2Cloudless(), 0.0,
+            Basemaps.Sentinel2CloudlessAttribution),
+        ("OpenStreetMap · world · free", () => MapGl.Interop.MapsuiInterop.OpenStreetMapSource(), 0.7,
+            "(c) OpenStreetMap contributors"),
+        ("Canada NRCan · Canada · free", () => Basemaps.CanadaBaseMap(), 0.5,
+            Basemaps.CanadaBaseMapAttribution),
+        ("USGS Topo · US, z12 world · free", () => Basemaps.UsgsTopo(), 0.6, Basemaps.UsgsTopoAttribution),
+        ("Esri aerial · world · Esri terms", () => Basemaps.EsriWorldImagery(), 0.0, Basemaps.EsriWorldImageryAttribution),
+    ];
+
+    /// <summary>
+    /// Label and attribution for the basemap now showing, newline-separated.
+    ///
+    /// Attribution is not decoration here: the default imagery is CC BY, and the credit line is a
+    /// condition of the licence rather than a courtesy.
+    /// </summary>
+    [JSExport]
+    internal static string CurrentBasemap()
+    {
+        var (label, _, _, attribution) = Basemaps_[_basemapIndex];
+        // Required whenever the streamed buildings are on screen: the footprints are
+        // OpenStreetMap's, under ODbL, served by OpenFreeMap.
+        var buildings = _view?.Engine.BuildingTiles.HasSource == true
+            ? $"  |  {BuildingSources.OpenFreeMapAttribution}" : "";
+        return $"{label}\n{attribution}  |  Elevation: AWS Terrain Tiles{buildings}";
+    }
+
+    [JSExport]
+    internal static bool ToggleTraffic()
+    {
+        if (_view is null) return false;
+        _view.ShowMovers = !_view.ShowMovers;
+        return _view.ShowMovers;
+    }
+
+    /// <summary>Called from the page when a place button is clicked.</summary>
+    [JSExport]
+    internal static void GoToPlace(int index)
+    {
+        var places = NotablePlaces.All.ToArray();
+        if (_view is null || index < 0 || index >= places.Length) return;
+        var place = places[index];
+        var (x, y) = place.Center;
+        _view.GoTo(x, y, place.Resolution, _view.Camera.Pitch);
+    }
+
+    /// <summary>Called from the page to start or stop the rotation. Returns the new state.</summary>
+    [JSExport]
+    internal static bool ToggleSpin(double degreesPerSecond)
+    {
+        if (_view is null) return false;
+        var on = _view.Engine.SpinDegreesPerSecond == 0;
+        _view.Engine.SpinDegreesPerSecond = on ? degreesPerSecond : 0;
+        _view.Engine.InvalidateNow();
+        return on;
+    }
+}
+
+internal static partial class Page
+{
+    [JSImport("setCity", "mapgl-page")]
+    internal static partial void SetCity(string description);
+
+    [JSImport("setPlaces", "mapgl-page")]
+    internal static partial void SetPlaces(string newlineSeparatedNames);
+
+    [JSImport("markerClicked", "mapgl-page")]
+    internal static partial void MarkerClicked(string id, double x, double y, double groundMetres);
+}

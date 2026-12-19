@@ -1,0 +1,1150 @@
+using BruTile;
+using Mapsui;
+using Silk.NET.OpenGL;
+using MapGl.Camera;
+using MapGl.Gl;
+using MapGl.Rendering;
+using MapGl.Scene;
+using MapGl.Terrain;
+using MapGl.Tiles;
+
+namespace MapGl;
+
+/// <summary>Per-frame numbers, useful for an on-screen overlay and for tests.</summary>
+public readonly record struct FrameStats(
+    int TilesSelected, int TilesDrawn, int TilesUploaded, int TilesInFlight, int TexturesCached, double FrameMs,
+    int OverlayTexturesCached = 0, int TilesWithOverlay = 0, FramePhases Phases = default,
+    int SceneInstancesDrawn = 0, int MarkersDrawn = 0)
+{
+    public override string ToString()
+    {
+        var overlay = OverlayTexturesCached > 0 ? $" ov {OverlayTexturesCached}" : "";
+        var scene = SceneInstancesDrawn > 0 ? $" obj {SceneInstancesDrawn}" : "";
+        var pins = MarkersDrawn > 0 ? $" pin {MarkersDrawn}" : "";
+        return $"sel {TilesSelected} drawn {TilesDrawn} up {TilesUploaded} fly {TilesInFlight} tex {TexturesCached}{overlay}{scene}{pins} {FrameMs:F1}ms";
+    }
+}
+
+/// <summary>
+/// Where a frame's time went. Worth having separately from the total: on the desktop a frame is
+/// dominated by drawing, and in the browser it is not, so "the map is slow" has different answers
+/// on each and guessing between them wastes effort.
+/// </summary>
+public readonly record struct FramePhases(
+    double SelectMs, double UploadMs, double TerrainMs, double RequestMs, double BuildMs, double DrawMs,
+    double SceneMs = 0)
+{
+    public override string ToString() =>
+        $"select {SelectMs:F1} upload {UploadMs:F1} terrain {TerrainMs:F1} request {RequestMs:F1} " +
+        $"build {BuildMs:F1} draw {DrawMs:F1} scene {SceneMs:F1}";
+}
+
+/// <summary>
+/// The host-agnostic map engine: camera, tile selection, loading and GL drawing.
+/// Avalonia and WPF controls are thin shells over this, so the rendering behaviour is identical
+/// on both and can be exercised without a UI.
+/// </summary>
+public sealed class MapGlEngine : IDisposable
+{
+    private IGlDevice? _device;
+    private TileHeightBuffers? _heights;
+    private TerrainGrid? _grid;
+    private double _groundHeightMetres;
+    private bool _hasGroundHeight;
+    private bool _terrainActive;
+
+    private readonly List<SceneDrawRecord> _moverDraws = new();
+    private readonly List<SceneDrawRecord> _buildingDraws = new();
+    private readonly List<SceneInstance> _markerInstances = new();
+    private readonly List<SceneDrawRecord> _markerDraws = new();
+    private uint _pinMesh, _pinBuffer;
+    private bool _markerGroundStale = true;
+    private int _depthBits = -1;
+    private float? _appliedSeaLevelClamp;
+    private bool _seaLevelClampInitialised;
+    private readonly RasterLayer _base;
+    private readonly RasterLayer _overlay;
+    private IReadOnlyList<SelectedTile> _selected = [];
+    private SelectionKey _selectionKey;
+    private bool _hasSelection;
+    private bool _disposed;
+    private bool _heightClearPending;
+
+    public MapCamera Camera { get; } = new();
+    public CameraAnimator Animator { get; } = new();
+    public TileSelectionOptions TileOptions { get; } = new();
+
+    /// <summary>Terrain settings. Setting a terrain source turns <see cref="TerrainOptions.Enabled"/> on.</summary>
+    public TerrainOptions TerrainOptions { get; } = new();
+
+    private readonly TerrainProvider _terrainProvider;
+
+    /// <summary>Elevation data, when a terrain source has been set.</summary>
+    public TerrainProvider Terrain => _terrainProvider;
+
+    /// <summary>Background colour, shown where no tile covers the view (sky, world edge).</summary>
+    public (float R, float G, float B, float A) BackgroundColor { get; set; } = (0.09f, 0.11f, 0.14f, 1f);
+
+    /// <summary>
+    /// Ceiling on the basemap texture cache, in tiles.
+    ///
+    /// The cache actually used is sized from the tile budget — see
+    /// <see cref="TextureCacheSweepFactor"/> — and capped here, so a small window does not hold
+    /// textures it will never want while a large one still gets enough.
+    /// </summary>
+    public int TextureCacheSize { get; set; } = 1024;
+
+    /// <summary>
+    /// How many screenfuls of tiles to keep, as a multiple of the per-frame budget.
+    ///
+    /// Turning on the spot is the demanding case: the camera sweeps a disc while a single frame
+    /// only ever shows a wedge of it. Measured over a full revolution with terrain and roads on,
+    /// the view touched 612 distinct tiles against a budget of about 130 a frame — a little under
+    /// five screenfuls. A cache smaller than that evicts exactly the tiles the next part of the
+    /// turn is about to ask for, so the map reloads itself forever.
+    /// </summary>
+    public double TextureCacheSweepFactor { get; set; } = 5.0;
+
+    /// <summary>
+    /// Texture cache size for the overlay, in tiles. Smaller than the basemap's by default:
+    /// an overlay is mostly transparent and a second full-size cache doubles GPU memory for little
+    /// benefit.
+    /// </summary>
+    public int OverlayCacheSize { get; set; } = 768;
+
+    /// <summary>
+    /// Drawn alpha of the overlay, 0..1. Fades roads out without unloading them: this is a
+    /// draw-time uniform, so changing it never refetches a tile.
+    /// </summary>
+    public float OverlayOpacity
+    {
+        get => _overlay.Opacity;
+        set
+        {
+            var v = Math.Clamp(value, 0f, 1f);
+            if (Math.Abs(v - _overlay.Opacity) < 1e-6f) return;
+            _overlay.Opacity = v;
+            // Both hosts draw on demand, so without this the new opacity would not appear until
+            // something else happened to request a frame.
+            InvalidateRequested?.Invoke();
+        }
+    }
+
+    /// <summary>True when an overlay source is set.</summary>
+    public bool HasOverlay => _overlay.HasSource;
+
+    /// <summary>Cap on texture uploads per frame, so an arrival burst cannot stall a frame.</summary>
+    public int MaxUploadsPerFrame { get; set; } = 8;
+
+    public GlCapabilities? Capabilities => _device?.Capabilities;
+
+    /// <summary>The backend in use: Silk.NET on the desktop, WebGL in the browser.</summary>
+    public IGlDevice? Device => _device;
+
+    /// <summary>The tiles chosen for the last frame, nearest first.</summary>
+    public IReadOnlyList<SelectedTile> SelectedTiles => _selected;
+
+    /// <summary>Tiles that currently have a built terrain mesh. Compare with tiles selected.</summary>
+    public int TerrainMeshCount => _heights?.Count ?? 0;
+
+    /// <summary>Depth bits of the host's framebuffer, probed on the first frame. 0 means no depth buffer.</summary>
+    public int DepthBits => _depthBits;
+    public FrameStats LastFrame { get; private set; }
+    public bool IsInitialized => _device is not null;
+
+    /// <summary>Raised when something off-thread (a loaded tile) means the view should be redrawn.</summary>
+    public event Action? InvalidateRequested;
+
+    /// <summary>
+    /// A district of buildings with traffic in it, or null. Set it before the first frame, or
+    /// from the render thread: the meshes are uploaded on the GL thread like everything else.
+    /// </summary>
+    public CityScene? Scene { get; set; }
+
+    /// <summary>
+    /// The pins on the map. Add to this and the next frame draws them; use
+    /// <see cref="MarkerAt"/> to turn a click into one.
+    /// </summary>
+    public MarkerLayer Markers { get; } = new();
+
+    /// <summary>
+    /// 3D buildings streamed as vector tiles, so they exist wherever the source has data rather
+    /// than only in the one baked district. Null source until <see cref="SetBuildingSource"/>.
+    /// </summary>
+    public BuildingTileLayer BuildingTiles { get; }
+
+    /// <summary>Whether the vehicles and pedestrians move and draw. Buildings stay either way.</summary>
+    public bool ShowMovers { get; set; } = true;
+
+    /// <summary>
+    /// Height in metres over which a wall darkens towards its foot, which is what stops a district
+    /// of flat extrusions reading as cut cardboard. Zero switches it off.
+    ///
+    /// Four metres is about one storey, which is the scale at which the effect reads as shading
+    /// rather than as a gradient painted up the side of a building.
+    /// </summary>
+    public double BuildingBaseShadeMetres { get; set; } = 4.0;
+
+    /// <summary>
+    /// Below this many pixels a car is not worth drawing. It also stops a zoomed-out page from
+    /// requesting a frame for ever to animate traffic nobody can see, and keeps distant models
+    /// out of a 16-bit depth buffer where they would z-fight with the ground.
+    /// </summary>
+    public double MinModelPixels { get; set; } = 1.5;
+
+    private readonly List<SceneDrawRecord> _sceneDraws = new();
+
+    /// <summary>Raised once the GL context is up, carrying what the driver actually reported.</summary>
+    public event Action<GlCapabilities>? Initialized;
+
+    /// <summary>Raised when a click lands on a marker. Hosts raise this through <see cref="MarkerAt"/>.</summary>
+    public event Action<MapMarker>? MarkerClicked;
+
+    /// <summary>
+    /// Reports a click at a screen position. Returns the marker hit, or null. Hosts call this
+    /// rather than hit-testing themselves, so the event fires from one place on every host.
+    /// </summary>
+    public MapMarker? ClickAt(double screenX, double screenY)
+    {
+        var marker = MarkerAt(screenX, screenY);
+        if (marker is not null) MarkerClicked?.Invoke(marker);
+        return marker;
+    }
+
+    public MapGlEngine()
+    {
+        _base = new RasterLayer(ImageTileDecoder.Decode, OnTileReady);
+        // Overlay tiles are premultiplied on decode: linear filtering and mipmapping of straight
+        // alpha drags antialiased road edges towards the RGB stored under the clear pixels.
+        _overlay = new RasterLayer(ImageTileDecoder.DecodePremultiplied, OnTileReady) { Capacity = 256 };
+        _terrainProvider = new TerrainProvider(TerrainOptions);
+        BuildingTiles = new BuildingTileLayer(OnTileReady);
+        _terrainProvider.HeightsChanged += OnTileReady;
+        // New elevation can move a pin, so re-resolve the ground under every one of them.
+        _terrainProvider.HeightsChanged += () => _markerGroundStale = true;
+        // Adding or removing a pin needs a frame; nothing else about markers ever asks for one.
+        Markers.Changed += () =>
+        {
+            _markerGroundStale = true;
+            InvalidateRequested?.Invoke();
+        };
+    }
+
+    /// <summary>The basemap layer: aerial imagery, OSM, or any other raster quadtree.</summary>
+    public RasterLayer BaseLayer => _base;
+
+    /// <summary>The transparent layer drawn over the basemap, when one is set.</summary>
+    public RasterLayer OverlayLayer => _overlay;
+
+    /// <summary>
+    /// Supplies elevation and switches the ground from a plane to a displaced mesh.
+    /// Imagery is never held back for elevation: tiles draw flat until their heights arrive.
+    /// </summary>
+    public void SetTerrainSource(ITileByteSource source)
+    {
+        _terrainProvider.SetSource(source);
+        TerrainOptions.Enabled = true;
+        _heightClearPending = true;
+        InvalidateRequested?.Invoke();
+    }
+
+    /// <summary>Turns displacement off without discarding the elevation already loaded.</summary>
+    public void SetTerrainEnabled(bool enabled)
+    {
+        // Height buffers are kept: they store metres, and exaggeration is a draw-time uniform.
+        // Clearing here would discard every mesh on each slider tick, and with on-demand
+        // rendering only a handful would ever be rebuilt.
+        TerrainOptions.Enabled = enabled;
+        // Pins resolved while terrain was off, or against a different exaggeration, have to be
+        // re-read against what the tiles will now draw.
+        _markerGroundStale = true;
+        InvalidateRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// Points the streamed building layer at a source, or clears it with null.
+    ///
+    /// Ground sampling is attached here rather than inside the layer so it reads exactly the
+    /// elevation the tiles are drawn at, through the same provider.
+    /// </summary>
+    public void SetBuildingSource(ITileByteSource? source)
+    {
+        BuildingTiles.SetSource(source);
+        BuildingTiles.SetGroundSampler(source is null
+            ? null
+            : (x, y) => TerrainOptions.Enabled ? _terrainProvider.SampleHeightMetres(x, y) : 0f);
+        InvalidateRequested?.Invoke();
+    }
+
+    public void SetTileSource(ITileByteSource source)
+    {
+        // The texture clear this schedules is deferred: the GL context is not current here, and
+        // deleting textures off the GL thread corrupts driver state. RenderFrame performs it.
+        _base.SetSource(source);
+        InvalidateRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// Sets a transparent layer drawn over the basemap — roads, labels, boundaries. It is
+    /// composited in the same pass as the imagery, so it costs no extra geometry and follows the
+    /// terrain exactly.
+    ///
+    /// Selection runs against the basemap's schema, so the overlay must share its quadtree. Where
+    /// the overlay stops shallower than the basemap (Esri's roads end at level 19), its deepest
+    /// tile is stretched rather than dropped.
+    /// </summary>
+    public void SetOverlaySource(ITileByteSource? source)
+    {
+        _overlay.SetSource(source);
+        InvalidateRequested?.Invoke();
+    }
+
+    /// <summary>Removes the overlay. Its textures are released on the next frame.</summary>
+    public void ClearOverlaySource() => SetOverlaySource(null);
+
+    private void OnTileReady() => InvalidateRequested?.Invoke();
+
+    /// <summary>
+    /// Advances and draws the city, if there is one and it is close enough to be worth it.
+    /// Returns the number of instances drawn.
+    /// </summary>
+    private int DrawSceneIfVisible(IGlDevice device, double deltaSeconds,
+                                   float lx, float ly, float lz, double maxGround)
+    {
+        var scene = Scene;
+        if (scene is null) return 0;
+
+        // Nothing of the district is on screen when the camera is somewhere else entirely, and
+        // without this the traffic would keep stepping and asking for another frame from the far
+        // side of the world - so a page sitting over New York would never go quiet.
+        var dx = scene.Anchor.X - Camera.CenterX;
+        var dy = scene.Anchor.Y - Camera.CenterY;
+        var distance = Math.Sqrt(dx * dx + dy * dy) - scene.RadiusMetres * scene.UnitsPerMetre;
+        if (distance > maxGround) return 0;
+
+        // A car is about 4.4 m long; below a pixel or two it is a flicker of noise, and animating
+        // it would keep asking for frames with nothing to show for them.
+        var metresPerPixel = Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY);
+        var carPixels = 4.4 / Math.Max(metresPerPixel, 1e-9);
+        var moversVisible = ShowMovers && carPixels >= MinModelPixels;
+
+        // Stand everything on the ground the tiles actually drew. The district's own elevation
+        // spans several metres - more than the height of a car - so this is resolved per street
+        // vertex and per building rather than once for the whole district. It is retried each
+        // frame until the elevation tiles it needs have arrived.
+        scene.GroundMetres = (float)(_terrainProvider.SampleHeightMetres(scene.Anchor.X, scene.Anchor.Y)
+                                     ?? _groundHeightMetres);
+        if (TerrainOptions.Enabled)
+            scene.ResolveGround((x, y) => _terrainProvider.SampleHeightMetres(x, y));
+
+        scene.CreateResources(device);
+
+        if (moversVisible && scene.Advance(deltaSeconds))
+            InvalidateRequested?.Invoke();          // traffic only keeps moving if we ask again
+
+        _sceneDraws.Clear();
+        // The baked district's buildings are skipped once streamed ones are actually on screen:
+        // over a baked district the two sets are the same buildings from the same OpenStreetMap
+        // data, and drawing both puts two sets of coincident walls in the depth buffer, which
+        // flicker against each other as the camera moves. The streets, traffic and pedestrians
+        // are unaffected — those exist only in the baked file.
+        var streamedBuildingsCover = BuildingTiles.HasSource && BuildingTiles.ResidentTiles > 0;
+        if (!streamedBuildingsCover) scene.BuildBuildingDrawList(_sceneDraws);
+        _moverDraws.Clear();
+        if (moversVisible) scene.BuildMoverDrawList(device, _moverDraws);
+        if (_sceneDraws.Count == 0 && _moverDraws.Count == 0) return 0;
+
+        // The same factor the tiles use, so the city sits on the ground the tiles drew rather
+        // than near it. With terrain off that factor is zero and everything is flat at flat zero.
+        var exaggerationNow = TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0;
+        // The district's own coordinates were divided by the stretch at its anchor, so they have
+        // to be multiplied back by the same one - not by whatever the camera happens to be over.
+        var units = scene.UnitsPerMetre;
+        var frame = new SceneFrameUniforms(
+            Camera.GetViewProjection((Camera.CenterX, Camera.CenterY)),
+            AnchorX: (float)(scene.Anchor.X - Camera.CenterX),
+            AnchorY: (float)(scene.Anchor.Y - Camera.CenterY),
+            UnitsPerMetre: (float)units,
+            GroundUnitsPerMetre: (float)(units * exaggerationNow),
+            LightX: lx, LightY: ly, LightZ: lz,
+            FadeStart: (float)(maxGround * 0.65), FadeEnd: (float)maxGround,
+            BaseShadeMetres: (float)BuildingBaseShadeMetres);
+
+        var drawn = _sceneDraws.Count > 0
+            ? device.DrawScene(frame, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_sceneDraws))
+            : 0;
+
+        if (_moverDraws.Count > 0)
+        {
+            // Same uniforms but no wall shading: see CityScene.BuildBuildingDrawList.
+            var moverFrame = frame with { BaseShadeMetres = 0f };
+            drawn += device.DrawScene(moverFrame,
+                System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_moverDraws));
+        }
+        return drawn;
+    }
+
+    /// <summary>
+    /// Draws the streamed building tiles: one call each, because the scene uniforms carry a single
+    /// anchor and every tile's mesh is relative to its own corner.
+    ///
+    /// Positions are already map units, so horizontal scale stays at one. Ground height is the
+    /// only thing still in metres, and it carries the exaggeration so the terrain slider moves the
+    /// buildings with the ground under them without rebuilding a single mesh.
+    /// </summary>
+    private int DrawBuildingTiles(IGlDevice device, float lx, float ly, float lz, double maxGround)
+    {
+        // Build first and unconditionally. Clearing the source only schedules the release — the
+        // meshes can be deleted on the GL thread and nowhere else — so returning early here left
+        // every tile resident and still drawn after the source was cleared.
+        BuildingTiles.Build(device);
+        if (!BuildingTiles.HasSource) return 0;
+
+        var visible = Camera.GetVisibleExtent(maxGround);
+        BuildingTiles.Request(new MRectLike(visible.MinX, visible.MinY, visible.MaxX, visible.MaxY));
+        BuildingTiles.Build(device);          // again, so tiles asked for above can start arriving
+
+        var exaggerationNow = TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0;
+        var groundUnits = MercatorElevation.UnitsPerMetre(Camera.CenterY) * exaggerationNow;
+
+        int drawn = 0;
+        foreach (var (draw, anchorX, anchorY) in BuildingTiles.Draws())
+        {
+            _buildingDraws.Clear();
+            _buildingDraws.Add(draw);
+            var frame = new SceneFrameUniforms(
+                Camera.GetViewProjection((Camera.CenterX, Camera.CenterY)),
+                AnchorX: (float)(anchorX - Camera.CenterX),
+                AnchorY: (float)(anchorY - Camera.CenterY),
+                UnitsPerMetre: 1f,
+                GroundUnitsPerMetre: (float)groundUnits,
+                LightX: lx, LightY: ly, LightZ: lz,
+                FadeStart: (float)(maxGround * 0.65), FadeEnd: (float)maxGround,
+                BaseShadeMetres: (float)BuildingBaseShadeMetres);
+            drawn += device.DrawScene(frame,
+                System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_buildingDraws));
+        }
+
+        // Decoded tiles waiting to be built need another frame, or an on-demand host stops here
+        // with part of the district missing and nothing to prompt it.
+        if (BuildingTiles.WorkRemaining) InvalidateRequested?.Invoke();
+        return drawn;
+    }
+
+    /// <summary>
+    /// Draws the markers.
+    ///
+    /// This is a second <c>DrawScene</c> call rather than extra instances in the city's: the city
+    /// anchors at a single latitude and sizes everything in metres, and a pin needs neither. The
+    /// uniforms here put the anchor at the render origin and leave horizontal scale at one, so an
+    /// instance's position is simply map units from the camera centre and each pin can carry the
+    /// stretch at its own latitude.
+    ///
+    /// Nothing in here ever asks for another frame. Markers do not move, and a page with pins on
+    /// it must still go quiet.
+    /// </summary>
+    private int DrawMarkers(IGlDevice device, float lx, float ly, float lz, double maxGround)
+    {
+        if (Markers.Count == 0) return 0;
+
+        ResolveMarkerGround();
+
+        if (_pinMesh == 0)
+        {
+            var pin = Models.Pin();
+            _pinMesh = device.CreateMesh(pin.Vertices, pin.Indices);
+        }
+
+        var exaggerationNow = TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0;
+        var projector = new GroundProjector(Camera);
+
+        _markerInstances.Clear();
+        foreach (var marker in Markers.Markers)
+        {
+            var heightUnits = MarkerLayer.GroundUnits(marker) * exaggerationNow;
+
+            // Sized from the projection itself, so a pin covers the same pixels at any zoom,
+            // bearing or tilt. Null means the pin is at or past the horizon: drop it.
+            var unitsPerPixel = projector.UnitsPerHorizontalPixelAt(marker.X, marker.Y, heightUnits);
+            if (unitsPerPixel is not { } upp) continue;
+
+            var colour = marker.Colour ?? Models.MarkerColour;
+            _markerInstances.Add(new SceneInstance
+            {
+                EastMetres = (float)(marker.X - Camera.CenterX),
+                NorthMetres = (float)(marker.Y - Camera.CenterY),
+                // Scaled by the exaggeration in the shader, so the slider needs no re-upload.
+                UpMetres = (float)MarkerLayer.GroundUnits(marker),
+                YawRadians = 0f,                       // a surface of revolution; yaw is immaterial
+                Scale = (float)(Markers.PixelHeight * upp),
+                Red = colour.R, Green = colour.G, Blue = colour.B,
+            });
+        }
+
+        if (_markerInstances.Count == 0) return 0;
+        var instances = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_markerInstances);
+
+        if (_pinBuffer == 0) _pinBuffer = device.CreateInstanceBuffer(instances);
+        else device.UpdateInstanceBuffer(_pinBuffer, instances);
+
+        var frame = new SceneFrameUniforms(
+            Camera.GetViewProjection((Camera.CenterX, Camera.CenterY)),
+            AnchorX: 0f, AnchorY: 0f,
+            UnitsPerMetre: 1f,                          // positions are already map units
+            GroundUnitsPerMetre: (float)exaggerationNow,
+            LightX: lx, LightY: ly, LightZ: lz,
+            // Pins must stay solid wherever they are; the distance fade is for traffic.
+            FadeStart: (float)(maxGround * 1e6), FadeEnd: (float)(maxGround * 1e6 + 1),
+            // No base shading: a pin is sized in map units rather than metres, so the ramp would
+            // mean something different at every zoom, and a pin should stay the colour it was given.
+            BaseShadeMetres: 0f);
+
+        _markerDraws.Clear();
+        _markerDraws.Add(new SceneDrawRecord(_pinMesh, _pinBuffer, _markerInstances.Count));
+        return device.DrawScene(frame, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_markerDraws));
+    }
+
+    /// <summary>
+    /// Puts each pin on the ground the tiles drew. Retried while elevation is still arriving, and
+    /// redone whenever new heights land, but never from inside the draw in a way that asks for
+    /// another frame.
+    /// </summary>
+    private void ResolveMarkerGround()
+    {
+        // No zeroing branch for terrain-off. Writing 0 then skipping non-null values on re-enable
+        // left every pin buried at sea level until something else happened to invalidate them, and
+        // with elevation already cached nothing does. Exaggeration is zero with terrain off, which
+        // flattens drawing and hit-testing alike, so the heights can simply stay as they were.
+        if (!TerrainOptions.Enabled) return;
+
+        foreach (var marker in Markers.Markers)
+        {
+            if (marker.GroundMetres is not null && !_markerGroundStale) continue;
+            marker.GroundMetres = _terrainProvider.SampleHeightMetres(marker.X, marker.Y)
+                                  ?? (float)_groundHeightMetres;
+        }
+        _markerGroundStale = false;
+    }
+
+    /// <summary>
+    /// The marker under a screen position, or null. Pins hidden behind terrain are rejected: the
+    /// depth buffer already hides one behind a ridge, and a pin you cannot see should not answer
+    /// a click either.
+    /// </summary>
+    public MapMarker? MarkerAt(double screenX, double screenY)
+    {
+        if (Markers.Count == 0) return null;
+        var exaggerationNow = TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0;
+
+        return Markers.HitTest(
+            Camera, screenX, screenY,
+            exaggeration: exaggerationNow,
+            isVisible: _terrainActive ? MarkerIsInFront : null);
+
+        // A pin is in front if the ground struck along that pixel is no nearer to the eye than the
+        // pin is. Distances are measured in three dimensions from the eye, not from the view
+        // centre: two points equally far from the centre can be on opposite sides of the view, so
+        // comparing against the centre rejected pins that were in plain sight.
+        bool MarkerIsInFront(MapMarker marker)
+        {
+            var projector = new GroundProjector(Camera);
+            if (!Markers.TryHeadPosition(marker, projector, exaggerationNow, out var hx, out var hy))
+                return false;
+
+            var surface = ScreenToSurface(hx, hy);
+            if (surface is not { OnTerrain: true } hit) return true;    // nothing known to hide behind
+
+            var (ex, ey, ez) = Camera.Eye;
+            var markerZ = MarkerLayer.GroundUnits(marker) * exaggerationNow;
+
+            var toMarker = Distance3(ex, ey, ez, marker.X, marker.Y, markerZ);
+            var toGround = Distance3(ex, ey, ez, hit.Point.X, hit.Point.Y, hit.HeightUnits);
+
+            // A pin's own height of slack: the pixel the head draws at looks past the pin to the
+            // ground a little beyond its foot, which must not count as hiding it.
+            var slack = Markers.PixelHeight * Camera.Resolution * 2;
+            return toGround >= toMarker - slack;
+        }
+
+        static double Distance3(double ax, double ay, double az, double bx, double by, double bz)
+            => Math.Sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by) + (az - bz) * (az - bz));
+    }
+
+    /// <summary>Call on the GL thread once a context is current. <paramref name="getProcAddress"/> comes from the host.</summary>
+    public void InitializeGl(Func<string, IntPtr> getProcAddress) =>
+        InitializeGl(GlProcLoader.FromGetProcAddress(getProcAddress));
+
+    /// <summary>Call on the GL thread once a context is current.</summary>
+    public void InitializeGl(GL gl) => Initialize(new SilkGlDevice(gl));
+
+    /// <summary>
+    /// Starts on any backend. The browser passes a WebGL device here; the desktop overloads above
+    /// build a Silk.NET one. Everything above this line is backend-agnostic.
+    /// </summary>
+    public void Initialize(IGlDevice device)
+    {
+        _device = device;
+        _grid = new TerrainGrid(TerrainOptions.GridResolution);
+        device.CreateResources(_grid);
+        _base.InitializeGl(device);
+        _overlay.InitializeGl(device);
+        _heights = new TileHeightBuffers(device, TextureCacheSize);
+        Initialized?.Invoke(device.Capabilities);
+    }
+
+    /// <summary>
+    /// The context went away (Avalonia can lose it, e.g. on a device change). Every GL handle is
+    /// already invalid, so drop them without calling delete, and rebuild on the next init.
+    /// </summary>
+    public void HandleContextLost()
+    {
+        // The handles are gone with the context; zero them so the next frame remakes them.
+        _pinMesh = 0; _pinBuffer = 0;
+        BuildingTiles.Forget();
+        Scene?.Forget();
+        _base.Forget();
+        _overlay.Forget();
+        _heights?.Forget();
+        _device?.Forget();
+        _heights = null;
+        _device = null;
+    }
+
+    /// <summary>Releases GL objects while the context is still current.</summary>
+    public void ShutdownGl()
+    {
+        if (_device is not null)
+        {
+            Scene?.ReleaseResources(_device);
+            if (_pinMesh != 0) _device.DeleteMesh(_pinMesh);
+            if (_pinBuffer != 0) _device.DeleteInstanceBuffer(_pinBuffer);
+            BuildingTiles.ShutdownGl();
+        }
+        _pinMesh = 0; _pinBuffer = 0;
+        _base.ShutdownGl();
+        _overlay.ShutdownGl();
+        _heights?.Dispose();
+        _device?.Dispose();
+        _heights = null;
+        _device = null;
+    }
+
+    /// <summary>
+    /// Draws one frame into the host's framebuffer.
+    /// Sizes are physical pixels; <paramref name="pixelDensity"/> converts to the device-independent
+    /// units the camera and Mapsui both use.
+    /// </summary>
+    public FrameStats RenderFrame(int framebuffer, int pixelWidth, int pixelHeight, double pixelDensity, double deltaSeconds)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        if (_device is null || _base.Textures is null)
+            return LastFrame = default;
+
+        var device = _device;
+        var density = pixelDensity <= 0 ? 1.0 : pixelDensity;
+
+        Camera.Width = pixelWidth / density;
+        Camera.Height = pixelHeight / density;
+
+        if (Animator.Update(Camera, deltaSeconds))
+            InvalidateRequested?.Invoke();
+
+        if (SpinDegreesPerSecond != 0 && deltaSeconds > 0)
+        {
+            // Clamped: a tab that was in the background hands back a huge delta on its first
+            // frame, which would snap the view round instead of turning it.
+            Camera.Bearing += SpinDegreesPerSecond * Math.Min(deltaSeconds, 0.1);
+            InvalidateRequested?.Invoke();
+        }
+
+        // Render into the framebuffer the host owns, which is not necessarily 0.
+        var (r, g, b, a) = BackgroundColor;
+        device.BeginFrame(framebuffer, pixelWidth, pixelHeight, r, g, b, a);
+
+        if (_depthBits < 0)
+        {
+            _depthBits = device.QueryDepthBits(framebuffer);
+            // A 16-bit buffer needs a nearer-to-far ratio it can actually resolve.
+            if (_depthBits > 0 && _depthBits <= 16) Camera.NearPlaneFactor = 0.05;
+        }
+
+        if (!_base.HasSource || !Camera.HasSize)
+            return LastFrame = new FrameStats(0, 0, 0, 0, _base.TextureCount, sw.Elapsed.TotalMilliseconds, 0);
+
+        if (_heightClearPending)
+        {
+            _heights?.Clear();
+            _heightClearPending = false;
+        }
+
+        // Size the caches to what a full turn of this viewport actually needs.
+        var sweep = (int)Math.Round(TileOptions.EffectiveMaxTiles(Camera) * TextureCacheSweepFactor);
+        _base.Capacity = Math.Clamp(sweep, 128, TextureCacheSize);
+        _overlay.Capacity = Math.Clamp(sweep, 128, OverlayCacheSize);
+
+        // Each layer clears and ages its own cache here, on the GL thread with a current context.
+        _base.BeginFrame();
+        _overlay.BeginFrame();
+        _heights?.BeginFrame();
+        if (_heights is not null) _heights.Capacity = _base.Capacity;
+
+        var terrainOn = TerrainOptions.Enabled && _terrainProvider.HasSource && _grid is not null;
+        // Picking reads this rather than recomputing the test: a pick must agree with what is
+        // on screen, and before the first frame nothing is.
+        _terrainActive = terrainOn;
+
+        if (!_seaLevelClampInitialised || _appliedSeaLevelClamp != TerrainOptions.ClampBelowSeaLevelTo)
+        {
+            // Heights are stored raw, so changing the clamp means every mesh must be rebuilt.
+            if (_seaLevelClampInitialised) _heights?.Clear();
+            _appliedSeaLevelClamp = TerrainOptions.ClampBelowSeaLevelTo;
+            _seaLevelClampInitialised = true;
+        }
+
+        // Settle the reference plane onto the ground before selecting tiles: everything from the
+        // eye position to the visible footprint is measured from it.
+        UpdateGroundHeight(terrainOn);
+
+        var phase = System.Diagnostics.Stopwatch.StartNew();
+        // Selection is a pure function of the camera, the schema and the options, and it is the
+        // most expensive thing in a frame. Redo it only when one of those actually changed: a
+        // still camera — hovering, waiting for tiles to stream in — then costs nothing.
+        var key = SelectionKey.For(Camera, TileOptions, _base.Source!.Schema);
+        if (!_hasSelection || !key.Equals(_selectionKey))
+        {
+            _selected = TilePyramid.Select(Camera, _base.Source!.Schema, TileOptions);
+            _selectionKey = key;
+            _hasSelection = true;
+        }
+        var selectMs = phase.Elapsed.TotalMilliseconds; phase.Restart();
+
+        // Upload imagery that arrived since the last frame. Each layer gets its own budget so a
+        // burst of overlay tiles cannot starve the basemap, or the other way round.
+        int uploadedBase = _base.Upload(MaxUploadsPerFrame);
+        int uploadedOverlay = _overlay.Upload(MaxUploadsPerFrame);
+        int uploaded = uploadedBase + uploadedOverlay;
+        if (uploadedBase >= MaxUploadsPerFrame || uploadedOverlay >= MaxUploadsPerFrame)
+            InvalidateRequested?.Invoke();
+        var uploadMs = phase.Elapsed.TotalMilliseconds; phase.Restart();
+
+        if (terrainOn)
+        {
+            if (_terrainProvider.Drain() > 0) InvalidateRequested?.Invoke();
+            _terrainProvider.Request(_selected);
+        }
+        var terrainMs = phase.Elapsed.TotalMilliseconds; phase.Restart();
+
+        // Ask each layer for what it still needs. The two keep separate wanted-sets: an overlay
+        // that stops shallower resolves to different keys, and cancelling against the basemap's
+        // set would drop its in-flight tiles every frame.
+        var wantedBase = new HashSet<TileKey>(_selected.Count);
+        _base.RequestCoverage(_selected, wantedBase);
+        _base.CancelExcept(wantedBase);
+
+        if (_overlay.HasSource)
+        {
+            var wantedOverlay = new HashSet<TileKey>(_selected.Count);
+            _overlay.RequestCoverage(_selected, wantedOverlay);
+            _overlay.CancelExcept(wantedOverlay);
+        }
+        var requestMs = phase.Elapsed.TotalMilliseconds; phase.Restart();
+
+        // Build the draw list. Every tile draws its own extent; a tile still waiting for its own
+        // imagery borrows a coarser ancestor's texture through a sub-rectangle rather than letting
+        // that ancestor draw its whole quad, which would overlap and z-fight against its siblings.
+        var exaggerationNow = terrainOn ? TerrainOptions.Exaggeration : 0.0;
+        var draws = new List<TileDrawRecord>(_selected.Count);
+        int terrainBuilt = 0;
+        int withOverlay = 0;
+        bool terrainWorkRemaining = false;
+        foreach (var tile in _selected)
+        {
+            if (!_base.TryResolve(tile.Key, out var texture, out var colorScale, out var colorU0, out var colorV0))
+                continue;                        // nothing to draw for this tile yet
+
+            // A missing overlay tile binds nothing and the shader composites a transparent
+            // texture, so the basemap is never held back waiting for roads.
+            uint overlayTex = 0;
+            float ovScale = 1f, ovU0 = 0f, ovV0 = 0f;
+            if (_overlay.HasSource && _overlay.TryResolve(tile.Key, out overlayTex, out ovScale, out ovU0, out ovV0))
+                withOverlay++;
+
+            uint heightBuffer = 0;
+            float skirt = 0f;
+            float fallbackHeight = 0f;
+
+            if (terrainOn && _heights is not null)
+            {
+                // Compare against the level actually available, not the ideal one: otherwise a
+                // tile sitting on a coarser elevation tile is rebuilt every single frame and
+                // consumes the whole per-frame budget forever.
+                if (_terrainProvider.TryGetHeights(tile.Key, out var hs)
+                    && !_heights.HasAtLeast(tile.Key, hs.Tile.Key.Level, hs.Neighbours.Mask))
+                {
+                    if (terrainBuilt < MaxTerrainBuildsPerFrame)
+                    {
+                        _heights.Upload(tile.Key, _grid!.BuildHeights(hs), hs.Tile.Key.Level, hs.Neighbours.Mask);
+                        terrainBuilt++;
+                    }
+                    else
+                    {
+                        // Out of budget this frame. Both hosts render on demand, so without
+                        // asking for another frame the remaining tiles would stay flat for good.
+                        terrainWorkRemaining = true;
+                    }
+                }
+
+                if (_heights.TryGet(tile.Key, out var buf, out var min, out var max))
+                {
+                    heightBuffer = buf;
+                    skirt = (float)Math.Max(TerrainOptions.MinSkirtMetres,
+                                            (max - min) * TerrainOptions.SkirtFactor);
+                }
+                else
+                {
+                    // No elevation yet: sit the tile on the reference plane rather than at sea
+                    // level, which at Rainier would be kilometres below everything around it.
+                    fallbackHeight = (float)_groundHeightMetres;
+                }
+            }
+
+            var e = tile.Extent;
+            // Mercator stretches horizontal distance with latitude; heights must match or relief
+            // flattens out towards the poles.
+            var units = MercatorElevation.UnitsPerMetre(e.CenterY) * exaggerationNow;
+            draws.Add(new TileDrawRecord
+            {
+                Texture = texture,
+                Overlay = overlayTex,
+                HeightBuffer = heightBuffer,
+                RectX = (float)(e.MinX - Camera.CenterX), RectY = (float)(e.MinY - Camera.CenterY),
+                RectW = (float)e.Width, RectH = (float)e.Height,
+                ColorScale = colorScale, ColorU0 = colorU0, ColorV0 = colorV0,
+                OverlayScale = ovScale, OverlayU0 = ovU0, OverlayV0 = ovV0,
+                UnitsPerMetre = (float)units,
+                SkirtDepthMetres = skirt,
+                BaseHeightMetres = fallbackHeight,
+            });
+        }
+
+        var buildMs = phase.Elapsed.TotalMilliseconds; phase.Restart();
+
+        // Hillshade reads the same per-vertex slope the displacement uses, so with terrain off
+        // — or exaggeration at zero — the slope is zero and the shading is neutral by construction.
+        var hillshade = terrainOn ? (float)Math.Clamp(TerrainOptions.HillshadeStrength, 0.0, 1.0) : 0f;
+        var (lx, ly, lz) = TerrainOptions.LightDirection();
+        var maxGround = Camera.DefaultMaxGroundDistance();
+        var frameUniforms = new TileFrameUniforms(
+            Camera.GetViewProjection((Camera.CenterX, Camera.CenterY)),
+            Opacity: 1f,
+            OverlayOpacity: _overlay.Opacity,
+            Hillshade: hillshade,
+            LightX: lx, LightY: ly, LightZ: lz,
+            FadeStart: (float)(maxGround * 0.65), FadeEnd: (float)maxGround);
+        var drawn = device.DrawTiles(frameUniforms, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(draws));
+        var drawMs = phase.Elapsed.TotalMilliseconds; phase.Restart();
+
+        var sceneInstances = DrawSceneIfVisible(device, deltaSeconds, lx, ly, lz, maxGround);
+        sceneInstances += DrawBuildingTiles(device, lx, ly, lz, maxGround);
+        var markersDrawn = DrawMarkers(device, lx, ly, lz, maxGround);
+        var sceneMs = phase.Elapsed.TotalMilliseconds;
+
+        if (terrainWorkRemaining) InvalidateRequested?.Invoke();
+        _base.Trim();
+        _overlay.Trim();
+        _heights?.Trim();
+
+        return LastFrame = new FrameStats(
+            _selected.Count, drawn, uploaded,
+            _base.InFlight + _overlay.InFlight + _terrainProvider.InFlight,
+            _base.TextureCount, sw.Elapsed.TotalMilliseconds, _overlay.TextureCount, withOverlay,
+            new FramePhases(selectMs, uploadMs, terrainMs, requestMs, buildMs, drawMs, sceneMs),
+            sceneInstances,
+            markersDrawn);
+    }
+
+    /// <summary>
+    /// Rotate the view at this many degrees per second; 0 stops. Lives here rather than in each
+    /// host so every one of them — Avalonia, WPF and the browser — spins the same way, driven by
+    /// the frame delta they already pass in.
+    /// </summary>
+    public double SpinDegreesPerSecond { get; set; }
+
+    /// <summary>Cap on terrain meshes rebuilt per frame, so a burst of elevation cannot stall one.</summary>
+    public int MaxTerrainBuildsPerFrame { get; set; } = 12;
+
+    /// <summary>
+    /// Relief shading strength, 0..1. A draw-time uniform: setting it re-lights the view without
+    /// rebuilding any mesh, and asks for the frame that on-demand hosts would otherwise not draw.
+    /// </summary>
+    public double HillshadeStrength
+    {
+        get => TerrainOptions.HillshadeStrength;
+        set
+        {
+            var v = Math.Clamp(value, 0.0, 1.0);
+            if (Math.Abs(v - TerrainOptions.HillshadeStrength) < 1e-9) return;
+            TerrainOptions.HillshadeStrength = v;
+            InvalidateRequested?.Invoke();
+        }
+    }
+
+    /// <summary>Light direction for relief shading. Also uniforms; also no rebuild.</summary>
+    public void SetLight(double azimuthDegrees, double altitudeDegrees)
+    {
+        TerrainOptions.LightAzimuthDegrees = azimuthDegrees;
+        TerrainOptions.LightAltitudeDegrees = altitudeDegrees;
+        InvalidateRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// Tracks the ground under the centre of the view, so the eye stays above the terrain and
+    /// screen/ground maths stays accurate. The last known height is held while elevation loads,
+    /// which stops the view lurching whenever a new tile arrives.
+    /// </summary>
+    private void UpdateGroundHeight(bool terrainOn)
+    {
+        if (!terrainOn)
+        {
+            Camera.GroundHeight = 0;
+            Camera.ReliefRange = 0;
+            _hasGroundHeight = false;
+            return;
+        }
+
+        var level = Math.Clamp(ApproximateLevel() - TerrainOptions.LevelOffset, 0, TerrainOptions.MaxLevel);
+        _terrainProvider.RequestAt(Camera.CenterX, Camera.CenterY, level);
+
+        var sample = _terrainProvider.SampleHeightMetres(Camera.CenterX, Camera.CenterY);
+        if (sample is { } metres)
+        {
+            // Ease towards the new value: elevation arrives tile by tile and a hard jump reads as
+            // the whole world twitching.
+            if (_hasGroundHeight)
+            {
+                if (Math.Abs(metres - _groundHeightMetres) > 0.5)
+                {
+                    _groundHeightMetres += (metres - _groundHeightMetres) * 0.35;
+                    // On-demand hosts stop drawing the moment nothing asks them to, which would
+                    // freeze this ease part-way; keep requesting frames until it settles.
+                    InvalidateRequested?.Invoke();
+                }
+                else _groundHeightMetres = metres;
+            }
+            else _groundHeightMetres = metres;
+            _hasGroundHeight = true;
+        }
+
+        var units = MercatorElevation.UnitsPerMetre(Camera.CenterY) * TerrainOptions.Exaggeration;
+        Camera.GroundHeight = _groundHeightMetres * units;
+
+        // Allow for peaks and valleys either side of the centre when culling — but the upper
+        // relief plane has to stay below the eye. Above it, the rays that should strike the ground
+        // escape instead, the visible footprint becomes enormous, and the finite-difference
+        // resolution near those points collapses towards zero, so selection demands the finest
+        // level everywhere. Measured over Manhattan at 2 m/px and 55 degrees: a fixed 3000 m
+        // allowance put the plane 3961 units up with the eye at about 830, and selection went from
+        // 67 tiles across levels 16-18 to 220 with 179 of them at level 21, none of which exist.
+        var eyeAboveGround = Math.Max(Camera.Distance * Math.Cos(MapCamera.DegToRad(Camera.Pitch)), 1.0);
+        Camera.ReliefRange = Math.Min(3000.0 * units, eyeAboveGround * 0.5);
+    }
+
+    /// <summary>
+    /// Everything tile selection depends on. Ground height and relief range are in here because
+    /// they ease towards their target over several frames as elevation arrives, and the selection
+    /// genuinely changes while they do.
+    /// </summary>
+    private readonly record struct SelectionKey(
+        double CenterX, double CenterY, double Resolution, double Pitch, double Bearing,
+        int Projection, double Width, double Height, double GroundHeight, double ReliefRange,
+        double NearPlaneFactor, double FieldOfView,
+        int MaxTiles, double QualityBias, double MaxGroundDistanceFactor,
+        int MinLevel, int MaxLevelOrNegative, bool ScaleBudget, double MaxBudgetScale,
+        int SchemaId)
+    {
+        public static SelectionKey For(MapCamera c, TileSelectionOptions o, ITileSchema schema) => new(
+            c.CenterX, c.CenterY, c.Resolution, c.Pitch, c.Bearing, (int)c.Projection,
+            c.Width, c.Height, c.GroundHeight, c.ReliefRange, c.NearPlaneFactor, c.FieldOfView,
+            o.MaxTiles, o.QualityBias, o.MaxGroundDistanceFactor, o.MinLevel, o.MaxLevel ?? -1,
+            o.ScaleBudgetWithViewport, o.MaxBudgetScale,
+            System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(schema));
+    }
+
+    /// <summary>The imagery level roughly matching the current resolution.</summary>
+    private int ApproximateLevel()
+    {
+        if (_base.Source is null) return 12;
+        int best = 0;
+        double bestDiff = double.MaxValue;
+        foreach (var kv in _base.Source.Schema.Resolutions)
+        {
+            var diff = Math.Abs(kv.Value.UnitsPerPixel - Camera.Resolution);
+            if (diff < bestDiff) { bestDiff = diff; best = kv.Key; }
+        }
+        return best;
+    }
+
+    // ---- input ----------------------------------------------------------------
+
+    /// <summary>
+    /// Drags the ground so the point under <paramref name="fromScreen"/> ends up under
+    /// <paramref name="toScreen"/>. Done by ray-casting both points, which is correct when tilted;
+    /// shifting the centre by pixels times resolution is not.
+    /// </summary>
+    public bool Drag((double X, double Y) fromScreen, (double X, double Y) toScreen)
+    {
+        // One terrain pick, then the plane through that hit for both ends. Picking each end
+        // against the heightfield independently makes the drag jump: the two hits can land on
+        // ground at different elevations, and the difference becomes a spurious pan.
+        var hit = ScreenToSurface(fromScreen.X, fromScreen.Y);
+        if (hit is null) return false;
+        var a = Camera.TryScreenToPlane(fromScreen.X, fromScreen.Y, hit.Value.HeightUnits);
+        var b = Camera.TryScreenToPlane(toScreen.X, toScreen.Y, hit.Value.HeightUnits);
+        if (a is null || b is null) return false;
+        Camera.CenterX -= b.X - a.X;
+        Camera.CenterY -= b.Y - a.Y;
+        InvalidateRequested?.Invoke();
+        return true;
+    }
+
+    /// <summary>Zooms by a factor, keeping the ground point under the cursor fixed.</summary>
+    public void ZoomAt(double factor, double screenX, double screenY, double? minResolution = null, double? maxResolution = null)
+    {
+        // As with Drag: one terrain pick, then the plane through it, so the anchor before and
+        // after the scale change are the same surface rather than two separate hits.
+        var hit = ScreenToSurface(screenX, screenY);
+        var anchorHeight = hit?.HeightUnits ?? Camera.GroundHeight;
+        var anchor = hit is null ? null : Camera.TryScreenToPlane(screenX, screenY, anchorHeight);
+        var newRes = Camera.Resolution * factor;
+        if (minResolution is { } lo) newRes = Math.Max(newRes, lo);
+        if (maxResolution is { } hi) newRes = Math.Min(newRes, hi);
+        if (Math.Abs(newRes - Camera.Resolution) < double.Epsilon) return;
+
+        Camera.Resolution = newRes;
+
+        if (anchor is not null)
+        {
+            // Put the same ground point back under the cursor after the scale change.
+            var after = Camera.TryScreenToPlane(screenX, screenY, anchorHeight);
+            if (after is not null)
+            {
+                Camera.CenterX += anchor.X - after.X;
+                Camera.CenterY += anchor.Y - after.Y;
+            }
+        }
+        InvalidateRequested?.Invoke();
+    }
+
+    public void SetPerspective(MapPerspective perspective, bool animate = true, double durationSeconds = 0.45)
+    {
+        if (animate) Animator.AnimateTo(Camera, perspective, durationSeconds);
+        else { Animator.Cancel(); Camera.Apply(perspective); }
+        InvalidateRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// Sets tilt, clamped to <see cref="MapCamera.MaxPitch"/>. Raise that first to allow more;
+    /// clamping here is what stops a continuous right-drag from pushing the eye through the ground.
+    /// </summary>
+    public void SetPitch(double pitch, bool animate = false)
+    {
+        pitch = Math.Clamp(pitch, 0, Camera.MaxPitch);
+        if (animate) Animator.AnimateTo(Camera, pitch: pitch, projection: ProjectionMode.Perspective);
+        else
+        {
+            if (pitch > 0) Camera.Projection = ProjectionMode.Perspective;
+            Camera.Pitch = pitch;
+        }
+        InvalidateRequested?.Invoke();
+    }
+
+    public void SetBearing(double bearing, bool animate = false)
+    {
+        if (animate) Animator.AnimateTo(Camera, bearing: bearing);
+        else Camera.Bearing = bearing;
+        InvalidateRequested?.Invoke();
+    }
+
+    /// <summary>Ground coordinate under a screen point, or null above the horizon.</summary>
+    /// <summary>
+    /// The ground point under a screen position, following the terrain when terrain is drawn.
+    /// Null above the horizon, which is a real case on a tilted view.
+    /// </summary>
+    public MPoint? ScreenToGround(double x, double y) => ScreenToSurface(x, y)?.Point;
+
+    /// <summary>
+    /// The ground point under a screen position, with the surface height there and whether the
+    /// heightfield or the flat fallback produced it.
+    /// </summary>
+    public SurfaceHit? ScreenToSurface(double x, double y)
+    {
+        if (!_terrainActive) 
+        {
+            var flat = Camera.TryScreenToGround(x, y);
+            return flat is null ? null : new SurfaceHit(flat, Camera.GroundHeight, false);
+        }
+
+        return Camera.TryScreenToSurface(x, y, SurfaceHeightUnits, TerrainStepUnits(), MaxPickDistance());
+    }
+
+    /// <summary>
+    /// Ground height at a projected point in render units — the same quantity the terrain mesh is
+    /// drawn at. Points with no elevation loaded fall back to the reference plane, which is what
+    /// the mesh itself does rather than dropping to sea level.
+    /// </summary>
+    private double SurfaceHeightUnits(double worldX, double worldY)
+    {
+        var metres = _terrainProvider.SampleHeightMetres(worldX, worldY) ?? (float)_groundHeightMetres;
+        return metres * MercatorElevation.UnitsPerMetre(worldY) * TerrainOptions.Exaggeration;
+    }
+
+    /// <summary>March step: the elevation raster's own sample spacing at the level in use.</summary>
+    private double TerrainStepUnits()
+    {
+        var level = Math.Clamp(ApproximateLevel() - TerrainOptions.LevelOffset, 0, TerrainOptions.MaxLevel);
+        var spacing = _terrainProvider.SampleSpacingUnits(level);
+        // No published level: fall back to a step that still crosses the view in bounded time.
+        return spacing > 0 ? spacing : Math.Max(Camera.Resolution, 1e-6) * 8;
+    }
+
+    private double MaxPickDistance() => Camera.DefaultMaxGroundDistance(TileOptions.MaxGroundDistanceFactor);
+
+    /// <summary>Asks for a redraw. Use after changing the camera directly.</summary>
+    public void InvalidateNow() => InvalidateRequested?.Invoke();
+
+    /// <summary>
+    /// Drops cached tiles. Safe to call from any thread: the GL part happens on the next frame.
+    ///
+    /// Rarely what you want: it discards the coarse stand-in tiles too, so the view goes empty
+    /// until the network answers. Moving the camera does not need it.
+    /// </summary>
+    public void ClearCache()
+    {
+        _base.RequestClear();
+        _overlay.RequestClear();
+        _heightClearPending = true;
+        _terrainProvider.Clear();
+        _base.Loader?.ClearFailures();
+        _overlay.Loader?.ClearFailures();
+        InvalidateRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// Releases non-GL resources. GL objects are released by <see cref="ShutdownGl"/>, which the
+    /// host must call while the context is current; calling GL from here would be unsafe, and the
+    /// objects die with the context in any case.
+    /// </summary>
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _base.Dispose();
+        _overlay.Dispose();
+        BuildingTiles.Dispose();
+        _terrainProvider.HeightsChanged -= OnTileReady;
+        _terrainProvider.Dispose();
+        _heights?.Forget();
+        _device?.Forget();
+        _device = null;
+    }
+}

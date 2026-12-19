@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MapGl on the web</title>
+  <link rel="preload" id="webassembly" />
+  <script type="importmap"></script>
+  <script type="module" src="main.js"></script>
+  <style>
+    html, body { margin: 0; height: 100%; background: #16181d; color: #e8e8e8;
+                 font: 13px/1.5 Consolas, ui-monospace, monospace; }
+    #mapgl { display: block; width: 100vw; height: 100vh; outline: none; }
+    .panel { position: fixed; top: 12px; left: 12px; padding: 10px 14px; border-radius: 6px;
+             background: rgba(16,18,22,.82); pointer-events: none; max-width: 42ch; }
+    .panel b { color: #9fd0ff; }
+    #mapgl-status { color: #8fdc9a; }
+    .controls { position: fixed; top: 12px; right: 12px; width: 250px; padding: 10px 12px;
+                border-radius: 6px; background: rgba(16,18,22,.86); }
+    .controls button { display: inline-block; margin: 0 4px 4px 0; padding: 3px 7px;
+                       font: inherit; font-size: 11px; color: #e8e8e8; cursor: pointer;
+                       background: #2a2f38; border: 1px solid #3a414d; border-radius: 4px; }
+    .controls button:hover { background: #343b46; }
+    .controls button.on { background: #2f6f4f; border-color: #3d8a63; }
+    .controls h4 { margin: 8px 0 4px; font-size: 11px; color: #9fd0ff; font-weight: 600; }
+    .controls input[type=range] { width: 100%; }
+  </style>
+</head>
+<body>
+  <!-- This is the whole integration surface: one canvas with an id. -->
+  <canvas id="mapgl"></canvas>
+
+  <div class="controls">
+    <h4>Go to</h4>
+    <div id="mapgl-places"></div>
+    <h4>Basemap</h4>
+    <select id="mapgl-basemap" style="width:100%"></select>
+    <h4>Spin</h4>
+    <button id="mapgl-spin">Spin</button>
+    <input id="mapgl-spin-rate" type="range" min="2" max="60" value="12" title="degrees per second" />
+    <h4>From your own script</h4>
+    <div style="font-size:11px;color:#9aa;margin-bottom:4px">
+      The exports are on <code>window.mapgl</code>, e.g.
+      <code>mapgl.AddMarkerLonLat('id', -73.98, 40.75, '#28a745')</code>.
+    </div>
+    <h4>World buildings</h4>
+    <div id="mapgl-world-building-status" style="font-size:11px;color:#9aa;margin-bottom:4px">off</div>
+    <button id="mapgl-world-buildings">World buildings</button>
+    <h4>Markers</h4>
+    <div id="mapgl-marker-status" style="font-size:11px;color:#9aa;margin-bottom:4px">Markers off</div>
+    <button id="mapgl-markers">Show markers</button>
+    <h4>City</h4>
+    <div id="mapgl-city" style="font-size:11px;color:#9aa;margin-bottom:4px">loading…</div>
+    <button id="mapgl-traffic" disabled>Hide traffic</button>
+  </div>
+
+  <div class="panel">
+    <div><b>MapGl</b> — OpenGL map engine, running on WebGL2</div>
+    <div id="mapgl-attribution" style="font-size:10px;color:#9aa;margin:4px 0;line-height:1.35"></div>
+    <div id="mapgl-status">starting…</div>
+    <div style="margin-top:6px;color:#9aa">
+      drag to pan · wheel to zoom · right-drag to tilt and rotate<br>
+      <b>2</b>/<b>3</b> 2D / 45° · <b>PgUp</b>/<b>PgDn</b> pitch · <b>←</b>/<b>→</b> bearing<br>
+      <b>T</b> 3D ground · <b>H</b> hillshade
+    </div>
+  </div>
+</body>
+</html>

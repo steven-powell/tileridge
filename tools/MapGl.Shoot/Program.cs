@@ -1,0 +1,1585 @@
+using System.Diagnostics;
+using Silk.NET.Maths;
+using Silk.NET.OpenGL;
+using Silk.NET.Windowing;
+using SkiaSharp;
+using MapGl;
+using MapGl.Camera;
+using MapGl.Interop;
+using System.Text;
+using System.Globalization;
+using MapGl.Scene;
+using MapGl.Terrain;
+using MapGl.Tiles;
+
+// Renders the map offscreen and writes PNGs, so rendering changes can be reviewed as images.
+// Amsterdam is flat, so terrain is exercised over Mount Rainier: a flat-ground bug there is
+// obvious, whereas every Amsterdam shot would pass with terrain entirely broken.
+
+var outDir = args.Length > 0 ? args[0] : "shots";
+Directory.CreateDirectory(outDir);
+const int width = 900, height = 600;
+
+static (double X, double Y) ToMercator(double lon, double lat)
+{
+    const double r = 6378137.0;
+    return (lon * Math.PI / 180.0 * r, r * Math.Log(Math.Tan(Math.PI / 4 + lat * Math.PI / 360.0)));
+}
+
+var amsterdam = (X: 544000.0, Y: 6868000.0);
+var rainier = ToMercator(-121.7603, 46.8523);
+// On the steep south flank, not the summit: zoomed in here the eye sits close to the reference
+// plane, so nearby ground can rise past it.
+var rainierFlank = ToMercator(-121.7360, 46.8300);
+var manhattan = ToMercator(-73.9855, 40.7580);      // dense roads, deep imagery coverage
+var midAtlantic = ToMercator(-40.0, 30.0);          // open ocean: no imagery at any depth
+
+var options = WindowOptions.Default with
+{
+    Size = new Vector2D<int>(width, height),
+    IsVisible = false,
+    Title = "MapGl.Shoot",
+    API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core, ContextFlags.Default, new APIVersion(3, 3)),
+    PreferredDepthBufferBits = 24,
+};
+
+using var window = Window.Create(options);
+window.Initialize();
+if (window.GLContext is null) { Console.Error.WriteLine("no GL context"); return 1; }
+window.GLContext.MakeCurrent();
+var gl = GL.GetApi(window.GLContext);
+
+using var engine = new MapGlEngine();
+engine.InitializeGl(gl);
+Console.WriteLine($"GL: {engine.Capabilities}");
+
+const string ua = "MapGl-Shoot/0.1 (+https://github.com/unknown/mapgl)";
+engine.SetTileSource(MapsuiInterop.OpenStreetMapSource(ua));
+engine.SetTerrainSource(TerrainSource.AwsTerrarium(ua));
+engine.Camera.MaxPitch = 70;
+
+var shots = new List<(string name, (double X, double Y) at, double res, double pitch, ProjectionMode mode, bool terrain, double exaggeration)>
+{
+    ("00-flat-2d",        amsterdam, 19.1, 0,  ProjectionMode.Orthographic, false, 0),
+    ("03-tilt45",         amsterdam, 19.1, 45, ProjectionMode.Perspective,  false, 0),
+    ("04-tilt60",         amsterdam, 19.1, 60, ProjectionMode.Perspective,  false, 0),
+    ("10-rainier-flat",   rainier,   24.0, 60, ProjectionMode.Perspective,  false, 0),
+    ("11-rainier-x1",     rainier,   24.0, 60, ProjectionMode.Perspective,  true,  1.0),
+    ("12-rainier-x2",     rainier,   24.0, 60, ProjectionMode.Perspective,  true,  2.0),
+    ("13-rainier-x0",     rainier,   24.0, 60, ProjectionMode.Perspective,  true,  0.0),
+    ("14-rainier-2d",     rainier,   24.0, 0,  ProjectionMode.Orthographic, true,  1.0),
+    ("15-rainier-2d-off", rainier,   24.0, 0,  ProjectionMode.Orthographic, false, 0),
+    ("16-steep-2d-x3",    rainierFlank, 3.0, 0,  ProjectionMode.Orthographic, true, 3.0),
+    ("17-steep-60-x3",    rainierFlank, 3.0, 60, ProjectionMode.Perspective,  true, 3.0),
+};
+
+int failures = 0;
+foreach (var (name, at, res, pitch, mode, terrain, exaggeration) in shots)
+{
+    engine.Camera.CenterX = at.X;
+    engine.Camera.CenterY = at.Y;
+    engine.Camera.Resolution = res;
+    engine.Camera.Projection = mode;
+    engine.Camera.Pitch = pitch;
+    engine.SetTerrainEnabled(terrain);
+    engine.TerrainOptions.Exaggeration = exaggeration;
+
+    FrameStats stats = default;
+    var sw = Stopwatch.StartNew();
+    int stable = 0;
+    while (sw.Elapsed < TimeSpan.FromSeconds(40) && stable < 14)
+    {
+        stats = engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+        bool complete = stats.TilesInFlight == 0 && stats.TilesUploaded == 0 && stats.TilesDrawn >= stats.TilesSelected;
+        stable = complete ? stable + 1 : 0;
+        Thread.Sleep(40);
+    }
+
+    gl.Finish();
+    var path = Path.Combine(outDir, name + ".png");
+    SavePng(gl, width, height, path);
+
+    var coverage = Coverage(path);
+    Console.WriteLine($"{name,-18} {stats}  ground={engine.Camera.GroundHeight,8:F0}u  -> {Path.GetFileName(path)}  content={coverage:P1}");
+    if (coverage < 0.5) { Console.Error.WriteLine($"  !! {name}: only {coverage:P1} of the frame has map content"); failures++; }
+}
+
+// ---- on-demand parity ----
+// Both hosts draw only when something asks them to. A continuous loop hides any work that is
+// capped per frame but never requests the next one, so these shots drive the engine the way a
+// real host does: render once, then only when InvalidateRequested fires.
+
+bool dirty = true;
+engine.InvalidateRequested += () => Volatile.Write(ref dirty, true);
+
+int SettleOnDemand(int maxSeconds = 45)
+{
+    var clock = Stopwatch.StartNew();
+    int idle = 0, frames = 0;
+    while (clock.Elapsed < TimeSpan.FromSeconds(maxSeconds) && idle < 40)
+    {
+        if (Volatile.Read(ref dirty))
+        {
+            Volatile.Write(ref dirty, false);
+            engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+            frames++;
+            idle = 0;
+        }
+        else idle++;
+        Thread.Sleep(25);
+    }
+    gl.Finish();
+    return frames;
+}
+
+// Settling once can return while tiles are still arriving, which makes any baseline taken from
+// it meaningless. Keep going until nothing is in flight.
+int SettleFully(int rounds = 8, int secondsEach = 30)
+{
+    int frames = 0;
+    for (int i = 0; i < rounds; i++)
+    {
+        frames += SettleOnDemand(secondsEach);
+        if (engine.LastFrame.TilesInFlight == 0) break;
+        Volatile.Write(ref dirty, true);
+    }
+    return frames;
+}
+
+engine.Camera.CenterX = rainier.X; engine.Camera.CenterY = rainier.Y;
+engine.Camera.Resolution = 24; engine.Camera.Projection = ProjectionMode.Perspective;
+engine.Camera.Pitch = 60;
+engine.SetTerrainEnabled(true);
+engine.TerrainOptions.Exaggeration = 1.0;
+
+engine.ClearCache();
+Volatile.Write(ref dirty, true);
+SettleOnDemand();
+SavePng(gl, width, height, Path.Combine(outDir, "20-ondemand-x1.png"));
+Console.WriteLine($"20-ondemand-x1     {engine.LastFrame}  meshes={engine.TerrainMeshCount}");
+var meshesAfterLoad = engine.TerrainMeshCount;
+var tilesAfterLoad = engine.LastFrame.TilesSelected;   // captured now, not at the end of the run
+
+// Now do what the samples do when the controls are touched.
+int Toggle(Action act) { act(); return SettleOnDemand(15); }
+Console.WriteLine($"   terrain off: {Toggle(() => engine.SetTerrainEnabled(false))} frames, meshes={engine.TerrainMeshCount}");
+var offFrames = Toggle(() => engine.SetTerrainEnabled(true));
+// Measured here, immediately after the toggle settles: later activity would quietly repair a
+// stall and hide it. This is the exact moment a user sees after pressing T in the samples.
+var meshesAfterToggle = engine.TerrainMeshCount;
+var tilesAfterToggle = engine.LastFrame.TilesSelected;
+Console.WriteLine($"   terrain on : {offFrames} frames, meshes={meshesAfterToggle} of {tilesAfterToggle} tiles");
+foreach (var e in new[] { 1.2, 1.6, 2.0, 1.0 })
+{
+    engine.TerrainOptions.Exaggeration = e;
+    Volatile.Write(ref dirty, true);
+    SettleOnDemand(10);
+}
+var meshesAfterExaggeration = engine.TerrainMeshCount;
+SavePng(gl, width, height, Path.Combine(outDir, "21-ondemand-toggled.png"));
+Console.WriteLine($"21-ondemand-toggled {engine.LastFrame}  meshes={engine.TerrainMeshCount}");
+
+// ---- aerial basemap and the road overlay ----
+// Selection runs against the basemap, so the overlay has to cover the same tiles despite ending
+// at a shallower level and loading through a second, independent pipeline.
+Console.WriteLine();
+engine.SetTileSource(Basemaps.EsriWorldImagery(ua));
+engine.ClearCache();
+engine.Camera.CenterX = manhattan.X; engine.Camera.CenterY = manhattan.Y;
+engine.Camera.Resolution = 2.0; engine.Camera.Projection = ProjectionMode.Perspective;
+engine.Camera.Pitch = 55;
+// Terrain stays off until the overlay has been measured. A terrain mesh rebuild asks for a frame
+// of its own, and those spare frames would carry a stalled overlay to completion and hide the
+// very thing the coverage check is for.
+engine.SetTerrainEnabled(false);
+engine.TerrainOptions.Exaggeration = 1.0;
+Volatile.Write(ref dirty, true);
+SettleFully();
+var aerialNoRoads = Path.Combine(outDir, "30-aerial-noroads.png");
+SavePng(gl, width, height, aerialNoRoads);
+Console.WriteLine($"30-aerial-noroads  {engine.LastFrame}  baseFailed={engine.BaseLayer.FailedCount}");
+Histogram("terrain off");
+
+void Histogram(string label)
+{
+    var levels = new SortedDictionary<int, int>();
+    foreach (var t in engine.SelectedTiles) levels[t.Key.Level] = levels.GetValueOrDefault(t.Key.Level) + 1;
+    Console.WriteLine($"   levels [{label}] relief={engine.Camera.ReliefRange:F0} ground={engine.Camera.GroundHeight:F0}: "
+        + string.Join(" ", levels.Select(kv => $"z{kv.Key}={kv.Value}")));
+}
+var aerialDrawn = engine.LastFrame.TilesDrawn;
+
+var roadsSource = Basemaps.EsriWorldTransportation(ua);
+engine.SetOverlaySource(roadsSource);
+// One kick, then a pure on-demand settle with no further prodding: the basemap is loaded and
+// silent, so if the overlay does not ask for its own frames it will stop part-loaded. Re-kicking
+// here would quietly repair exactly the stall this is meant to catch.
+Volatile.Write(ref dirty, true);
+var roadFrames = SettleOnDemand();
+var aerialRoads = Path.Combine(outDir, "31-aerial-roads.png");
+SavePng(gl, width, height, aerialRoads);
+Console.WriteLine($"31-aerial-roads    {engine.LastFrame}  settled in {roadFrames} frames");
+var roadsCovered = engine.LastFrame.TilesWithOverlay;
+var roadsDrawn = engine.LastFrame.TilesDrawn;
+
+// Now the picture everyone actually wants to look at: roads following 3D ground.
+engine.SetTerrainEnabled(true);
+Volatile.Write(ref dirty, true);
+SettleFully();
+SavePng(gl, width, height, Path.Combine(outDir, "35-aerial-roads-terrain.png"));
+Console.WriteLine($"35-roads-on-terrain {engine.LastFrame}  baseFailed={engine.BaseLayer.FailedCount}");
+Console.WriteLine($"   phases: {engine.LastFrame.Phases}");
+
+// Repeat a settled frame a few times to get a steady-state cost with nothing to load.
+{
+    var times = new List<double>();
+    for (int i = 0; i < 20; i++)
+    {
+        var st = engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+        times.Add(st.FrameMs);
+    }
+    times.Sort();
+    Console.WriteLine($"   settled frame: median {times[times.Count / 2]:F2} ms over 20 frames, " +
+                      $"phases {engine.LastFrame.Phases}");
+}
+Histogram("terrain on");
+
+var terrainOnDeepest = engine.SelectedTiles.Max(t => t.Key.Level);
+var terrainOnFailed = engine.BaseLayer.FailedCount;
+
+// Opacity is a draw-time uniform. Changing it must not drop or refetch a single tile: the slider
+// in both samples used to re-set the source, which cleared the whole overlay cache on every tick.
+var ovBefore = engine.LastFrame.OverlayTexturesCached;
+var coveredBefore = engine.LastFrame.TilesWithOverlay;
+engine.OverlayOpacity = 0.5f;
+// Re-setting the very same source is what the opacity slider used to do on every tick. It must
+// be a no-op; otherwise each tick drops the whole overlay cache and refetches it from Esri —
+// and, because the loader owns its source, hands back a disposed one.
+engine.SetOverlaySource(roadsSource);
+Volatile.Write(ref dirty, true);
+SettleOnDemand(8);
+var ovAfterOpacity = engine.LastFrame.OverlayTexturesCached;
+var coveredAfterOpacity = engine.LastFrame.TilesWithOverlay;
+engine.OverlayOpacity = 1f;
+Console.WriteLine($"   opacity + same-source re-set: overlay textures {ovBefore} -> {ovAfterOpacity}, covered {coveredBefore} -> {coveredAfterOpacity}");
+
+// Turning roads off and on again must come back fully covered, with a source that still works
+// after the previous loader disposed the old one.
+engine.ClearOverlaySource();
+Volatile.Write(ref dirty, true);
+SettleOnDemand(8);
+var coveredWithRoadsOff = engine.LastFrame.TilesWithOverlay;
+engine.SetOverlaySource(Basemaps.EsriWorldTransportation(ua));
+Volatile.Write(ref dirty, true);
+SettleOnDemand();
+var coveredAfterToggle = engine.LastFrame.TilesWithOverlay;
+var drawnAfterToggle = engine.LastFrame.TilesDrawn;
+Console.WriteLine($"   roads off/on: covered {coveredWithRoadsOff} off, {coveredAfterToggle} of {drawnAfterToggle} back on");
+
+// Past level 19 Esri serves fully transparent road tiles, so the overlay must stretch its
+// deepest level rather than lose the roads entirely.
+engine.Camera.Resolution = 0.12;     // beyond level 19
+Volatile.Write(ref dirty, true);
+SettleOnDemand();
+var deepRoads = Path.Combine(outDir, "32-aerial-roads-deep.png");
+SavePng(gl, width, height, deepRoads);
+Console.WriteLine($"32-roads-past-z19  {engine.LastFrame}");
+var deepCovered = engine.LastFrame.TilesWithOverlay;
+var deepDrawn = engine.LastFrame.TilesDrawn;
+
+// Open ocean past level 13: every imagery request there comes back as the grey "no data"
+// placeholder with a 200 status. Shot twice — with the filter and without — because the deep
+// ocean tile it should fall back to is almost the same colour as the background, so only the
+// difference between the two proves the filter is doing anything.
+engine.ClearOverlaySource();
+engine.Camera.CenterX = midAtlantic.X; engine.Camera.CenterY = midAtlantic.Y;
+engine.Camera.Resolution = 2.0;
+engine.SetTerrainEnabled(false);
+
+engine.SetTileSource(Basemaps.EsriWorldImagery(ua, rejectPlaceholders: false));
+engine.ClearCache();
+Volatile.Write(ref dirty, true);
+SettleFully();
+var oceanUnfiltered = Path.Combine(outDir, "33-ocean-unfiltered.png");
+SavePng(gl, width, height, oceanUnfiltered);
+var greyUnfiltered = PlaceholderGrey(oceanUnfiltered);
+Console.WriteLine($"33-ocean-unfiltered {engine.LastFrame}  placeholder grey={greyUnfiltered:P1}");
+
+engine.SetTileSource(Basemaps.EsriWorldImagery(ua));
+engine.ClearCache();
+// Pure on-demand again. Every tile here is a rejected placeholder, so the only thing that can
+// drive the fallback to coarser imagery is the engine asking for a frame after a failure.
+Volatile.Write(ref dirty, true);
+SettleOnDemand();
+var ocean = Path.Combine(outDir, "34-ocean-filtered.png");
+SavePng(gl, width, height, ocean);
+var oceanDrawn = engine.LastFrame.TilesDrawn;
+var greyFiltered = PlaceholderGrey(ocean);
+Console.WriteLine($"34-ocean-filtered  {engine.LastFrame}  placeholder grey={greyFiltered:P1}");
+
+// ---- relief shading ----
+// On a flat-coloured basemap, where the imagery carries no lighting of its own. Shot straight
+// down so the result is shading alone, with no silhouette to confuse it.
+Console.WriteLine();
+engine.ClearOverlaySource();
+engine.SetTileSource(MapsuiInterop.OpenStreetMapSource(ua));
+engine.ClearCache();
+engine.Camera.CenterX = rainier.X; engine.Camera.CenterY = rainier.Y;
+engine.Camera.Resolution = 24; engine.Camera.Projection = ProjectionMode.Orthographic;
+engine.Camera.Pitch = 0; engine.Camera.Bearing = 0;
+engine.SetTerrainEnabled(true);
+engine.TerrainOptions.Exaggeration = 1.0;
+engine.HillshadeStrength = 0;
+Volatile.Write(ref dirty, true);
+SettleFully();
+var shadeOff = Path.Combine(outDir, "40-shade-off.png");
+SavePng(gl, width, height, shadeOff);
+var meshesBeforeShade = engine.TerrainMeshCount;
+Console.WriteLine($"40-shade-off       {engine.LastFrame}  meshes={meshesBeforeShade}");
+
+// Strength is a uniform. Changing it must produce a frame on its own and rebuild nothing.
+engine.HillshadeStrength = 0.75;
+var shadeFrames = SettleOnDemand(10);
+var shadeNw = Path.Combine(outDir, "41-shade-nw.png");
+SavePng(gl, width, height, shadeNw);
+var meshesAfterShade = engine.TerrainMeshCount;
+Console.WriteLine($"41-shade-nw        {engine.LastFrame}  meshes={meshesAfterShade}  settled in {shadeFrames} frames");
+var (nwLight, seLight) = Quadrants(shadeNw);
+Console.WriteLine($"   NW light: nw={nwLight:F1} se={seLight:F1}");
+var blownOff = Clipping(shadeOff);
+var blownOn = Clipping(shadeNw);
+Console.WriteLine($"   clipping: unshaded {blownOff.High:P2} white / {blownOff.Low:P2} black, shaded {blownOn.High:P2} / {blownOn.Low:P2}");
+
+// Same relief, light from the opposite side: the bright and dark sides must swap.
+engine.SetLight(135, 45);
+SettleOnDemand(10);
+var shadeSe = Path.Combine(outDir, "42-shade-se.png");
+SavePng(gl, width, height, shadeSe);
+var (nwDark, seDark) = Quadrants(shadeSe);
+Console.WriteLine($"   SE light: nw={nwDark:F1} se={seDark:F1}");
+engine.SetLight(315, 45);
+
+// Back to zero: must return to exactly the unshaded picture.
+engine.HillshadeStrength = 0;
+SettleOnDemand(10);
+var shadeZero = Path.Combine(outDir, "43-shade-zero.png");
+SavePng(gl, width, height, shadeZero);
+
+// Steep ground at close range, where any elevation-tile seam would show as a straight line.
+engine.HillshadeStrength = 1.0;
+engine.Camera.CenterX = rainierFlank.X; engine.Camera.CenterY = rainierFlank.Y;
+engine.Camera.Resolution = 8;
+Volatile.Write(ref dirty, true);
+SettleFully();
+var shadeSeams = Path.Combine(outDir, "44-shade-seams.png");
+SavePng(gl, width, height, shadeSeams);
+
+// Where do the elevation tiles actually meet on screen? Derived from the keys in use, not
+// guessed: the whole point is to look at the one column where the artefact can occur.
+var boundaryColumns = new List<int>();
+{
+    var cols = new SortedSet<int>();
+    int demLevel = -1;
+    foreach (var t in engine.SelectedTiles)
+        if (engine.Terrain.TryGetHeights(t.Key, out var hs)) { cols.Add(hs.Tile.Key.Col); demLevel = hs.Tile.Key.Level; }
+    if (demLevel >= 0)
+    {
+        const double worldSpan = 40075016.685578488;
+        double tileSpan = worldSpan / (1 << demLevel);
+        foreach (var col in cols)
+        {
+            var edgeX = -worldSpan / 2 + col * tileSpan;        // this tile's western edge
+            var screen = engine.Camera.GroundToScreen(edgeX, engine.Camera.CenterY);
+            int sx = (int)Math.Round(screen.X);
+            if (sx > 12 && sx < width - 12) boundaryColumns.Add(sx);
+        }
+    }
+}
+Console.WriteLine($"   elevation tile boundaries on screen: {(boundaryColumns.Count == 0 ? "none in frame" : string.Join(", ", boundaryColumns.Select(x => $"x={x}")))}");
+var boundarySeam = BoundarySeam(shadeSeams, boundaryColumns);
+Console.WriteLine($"   step at those columns vs their surroundings: {boundarySeam:F2}x");
+
+// Control: ordinary imagery tile edges that are *not* elevation tile edges. Every tile edge has
+// a skirt and a half-pixel height discontinuity regardless of shading, so a step that is just as
+// large there is a tile-edge artefact, not an elevation-boundary one.
+var plainTileColumns = new List<int>();
+{
+    const double worldSpan = 40075016.685578488;
+    var seen = new SortedSet<int>();
+    foreach (var t in engine.SelectedTiles)
+    {
+        double tileSpan = worldSpan / (1 << t.Key.Level);
+        var edgeX = -worldSpan / 2 + t.Key.Col * tileSpan;
+        var sx = (int)Math.Round(engine.Camera.GroundToScreen(edgeX, engine.Camera.CenterY).X);
+        if (sx > 12 && sx < width - 12 && boundaryColumns.All(b => Math.Abs(b - sx) > 10)) seen.Add(sx);
+    }
+    plainTileColumns.AddRange(seen);
+}
+var plainSeam = BoundarySeam(shadeSeams, plainTileColumns);
+Console.WriteLine($"   same measure at {plainTileColumns.Count} ordinary tile edges: {plainSeam:F2}x");
+
+// Control: the identical view with shading off. Real terrain and the basemap already contain
+// long straight features — glacier edges, ridges, roads — so the score only means something as
+// the amount relief shading *adds*.
+engine.HillshadeStrength = 0;
+SettleOnDemand(8);
+var seamsControl = Path.Combine(outDir, "44b-seams-control.png");
+SavePng(gl, width, height, seamsControl);
+var seamControl = SeamScore(seamsControl);
+engine.HillshadeStrength = 1.0;
+SettleOnDemand(8);
+Console.WriteLine($"44-shade-seams     {engine.LastFrame}  straight-edge score={SeamScore(shadeSeams):F2}");
+Histogram("shade seams");
+{
+    var demLevels = new SortedDictionary<int, int>();
+    var demTiles = new HashSet<string>();
+    foreach (var t in engine.SelectedTiles)
+        if (engine.Terrain.TryGetHeights(t.Key, out var hs))
+        {
+            demLevels[hs.Tile.Key.Level] = demLevels.GetValueOrDefault(hs.Tile.Key.Level) + 1;
+            demTiles.Add(hs.Tile.Key.ToString());
+        }
+    Console.WriteLine($"   elevation sources: levels " + string.Join(" ", demLevels.Select(kv => $"z{kv.Key}={kv.Value}"))
+        + $"  distinct tiles={demTiles.Count} [{string.Join(", ", demTiles)}]");
+    var masks = new SortedDictionary<int, int>();
+    foreach (var t in engine.SelectedTiles)
+        if (engine.Terrain.TryGetHeights(t.Key, out var hs))
+            masks[hs.Neighbours.Mask] = masks.GetValueOrDefault(hs.Neighbours.Mask) + 1;
+    Console.WriteLine("   neighbour masks: " + string.Join(" ", masks.Select(kv => $"0x{kv.Key:X}={kv.Value}")));
+}
+var seamScore = SeamScore(shadeSeams);
+
+engine.HillshadeStrength = 0;
+
+// ---- picking against the terrain, not a plane through it ----------------------------------
+//
+// The unit tests prove the march on a synthetic slope. What they cannot reach is the units
+// conversion: elevation arrives in metres and the renderer draws in Mercator-stretched map
+// units, and getting that wrong is invisible in a picture while putting every click out by the
+// stretch factor — about 1.46x at this latitude. So this runs against the real DEM, on real
+// relief, through the engine's own pick.
+Console.WriteLine();
+engine.SetTileSource(MapsuiInterop.OpenStreetMapSource(ua));
+engine.ClearOverlaySource();
+engine.Camera.CenterX = rainier.X; engine.Camera.CenterY = rainier.Y;
+engine.Camera.Resolution = 8; engine.Camera.Projection = ProjectionMode.Perspective;
+engine.Camera.Pitch = 55; engine.Camera.Bearing = 0;
+engine.SetTerrainEnabled(true);
+engine.TerrainOptions.Exaggeration = 1.0;
+engine.ClearCache();
+Volatile.Write(ref dirty, true);
+SettleFully();
+
+{
+    // A point on the flank, far enough from the centre that the plane through the centre's
+    // elevation is demonstrably the wrong surface there.
+    var targetX = rainier.X + 1800;
+    var targetY = rainier.Y + 2600;
+    var metres = engine.Terrain.SampleHeightMetres(targetX, targetY);
+    var units = MapGl.Terrain.MercatorElevation.UnitsPerMetre(targetY) * engine.TerrainOptions.Exaggeration;
+    Console.WriteLine($"   target elevation {metres?.ToString("F0") ?? "none"} m"
+                    + $"  centre {engine.Terrain.SampleHeightMetres(rainier.X, rainier.Y)?.ToString("F0") ?? "none"} m"
+                    + $"  unitsPerMetre {units:F3}");
+
+    failures += Check("the DEM covers the pick target", metres is not null, $"{metres?.ToString("F0") ?? "null"} m");
+
+    if (metres is { } m)
+    {
+        var heightUnits = m * units;
+        var projector = new MapGl.Camera.GroundProjector(engine.Camera);
+        var (sx, sy, visible) = projector.ToScreen(targetX, targetY, heightUnits);
+        Console.WriteLine($"   projects to ({sx:F1}, {sy:F1}) visible={visible}");
+        failures += Check("the target is on screen", visible && sx > 0 && sx < width && sy > 0 && sy < height,
+                          $"({sx:F0}, {sy:F0}) in {width}x{height}");
+
+        if (visible)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var hit = engine.ScreenToSurface(sx, sy);
+            sw.Stop();
+            var plane = engine.Camera.TryScreenToGround(sx, sy);
+
+            var hitErr = hit is null ? double.NaN
+                : Math.Sqrt(Math.Pow(hit.Value.Point.X - targetX, 2) + Math.Pow(hit.Value.Point.Y - targetY, 2));
+            var planeErr = plane is null ? double.NaN
+                : Math.Sqrt(Math.Pow(plane.X - targetX, 2) + Math.Pow(plane.Y - targetY, 2));
+
+            Console.WriteLine($"   terrain pick off by {hitErr:F1} units, plane pick off by {planeErr:F1} units,"
+                            + $" pick took {sw.Elapsed.TotalMilliseconds:F2} ms");
+
+            failures += Check("picking recovers a point on real relief from its own pixel",
+                              hit is { OnTerrain: true } && hitErr < 60,
+                              $"off by {hitErr:F1} units, onTerrain={hit?.OnTerrain}");
+            // Without this the check above could pass on a view with no relief worth picking.
+            failures += Check("plane picking would have been materially wrong here",
+                              planeErr > 200, $"plane was {planeErr:F1} units out");
+            failures += Check("a pick is cheap enough to run per drag event",
+                              sw.Elapsed.TotalMilliseconds < 20, $"{sw.Elapsed.TotalMilliseconds:F2} ms");
+        }
+    }
+
+    // Drag and zoom-at-cursor are what the user actually feels, and they use the pick rather
+    // than being the pick: each takes one terrain hit and then works on the plane through it.
+    // Checking ScreenToSurface alone would leave both of them untested.
+    {
+        var fromS = (X: width * 0.42, Y: height * 0.74);
+        var toS = (X: width * 0.58, Y: height * 0.60);
+
+        var before = engine.ScreenToSurface(fromS.X, fromS.Y);
+        if (before is { } b0)
+        {
+            var moved = engine.Drag(fromS, toS);
+            var after = new MapGl.Camera.GroundProjector(engine.Camera)
+                .ToScreen(b0.Point.X, b0.Point.Y, b0.HeightUnits);
+            var dragErr = Math.Sqrt(Math.Pow(after.X - toS.X, 2) + Math.Pow(after.Y - toS.Y, 2));
+            Console.WriteLine($"   drag: grabbed ({fromS.X:F0},{fromS.Y:F0}) -> released ({toS.X:F0},{toS.Y:F0}),"
+                            + $" the grabbed ground now draws at ({after.X:F1},{after.Y:F1}), off by {dragErr:F2} px");
+            failures += Check("dragging puts the grabbed ground under the cursor on terrain",
+                              moved && dragErr < 1.0, $"off by {dragErr:F2} px");
+        }
+        else failures += Check("drag had a surface to grab", false, "no hit under the grab point");
+
+        // Zoom at the cursor: the ground under the pointer must not move.
+        var cursor = (X: width * 0.63, Y: height * 0.66);
+        var anchorBefore = engine.ScreenToSurface(cursor.X, cursor.Y);
+        if (anchorBefore is { } a0)
+        {
+            engine.ZoomAt(0.5, cursor.X, cursor.Y);
+            var back = new MapGl.Camera.GroundProjector(engine.Camera)
+                .ToScreen(a0.Point.X, a0.Point.Y, a0.HeightUnits);
+            var zoomErr = Math.Sqrt(Math.Pow(back.X - cursor.X, 2) + Math.Pow(back.Y - cursor.Y, 2));
+            Console.WriteLine($"   zoom: anchored at ({cursor.X:F0},{cursor.Y:F0}), after zooming in 2x it draws at"
+                            + $" ({back.X:F1},{back.Y:F1}), off by {zoomErr:F2} px");
+            failures += Check("zooming keeps the ground under the cursor on terrain",
+                              zoomErr < 1.0, $"off by {zoomErr:F2} px");
+            engine.ZoomAt(2.0, cursor.X, cursor.Y);
+        }
+        else failures += Check("zoom had a surface to anchor to", false, "no hit under the cursor");
+
+        // Put the view back where the rest of this section expects it.
+        engine.Camera.CenterX = rainier.X; engine.Camera.CenterY = rainier.Y;
+        engine.Camera.Resolution = 8;
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+    }
+
+    // With terrain off, picking must be bit-identical to the plane it always was.
+    engine.SetTerrainEnabled(false);
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var offHit = engine.ScreenToSurface(width * 0.5, height * 0.72);
+    var offPlane = engine.Camera.TryScreenToGround(width * 0.5, height * 0.72);
+    failures += Check("with terrain off, picking is exactly the plane it always was",
+                      offHit is not null && offPlane is not null
+                        && Math.Abs(offHit.Value.Point.X - offPlane.X) < 1e-9
+                        && Math.Abs(offHit.Value.Point.Y - offPlane.Y) < 1e-9,
+                      offHit is null || offPlane is null ? "one was null"
+                        : $"dx={offHit.Value.Point.X - offPlane.X:E2} dy={offHit.Value.Point.Y - offPlane.Y:E2}");
+    engine.SetTerrainEnabled(true);
+}
+
+// ---- streamed 3D buildings -----------------------------------------------------------------
+//
+// Footprints fetched as vector tiles, so a city exists wherever the source has data rather than
+// only where somebody baked a file. Over Manhattan, where nothing is baked.
+Console.WriteLine();
+{
+    var midtown = ToMercator(-73.9855, 40.7580);
+    engine.SetTileSource(MapsuiInterop.OpenStreetMapSource(ua));
+    engine.ClearOverlaySource();
+    engine.Camera.CenterX = midtown.X; engine.Camera.CenterY = midtown.Y;
+    engine.Camera.Resolution = 2; engine.Camera.Projection = ProjectionMode.Perspective;
+    engine.Camera.Pitch = 55; engine.Camera.Bearing = 20;
+    engine.SetTerrainEnabled(true);
+    engine.Scene = null;                       // the baked district must not be what we are seeing
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+
+    var noBuildings = Path.Combine(outDir, "80-manhattan-flat.png");
+    SavePng(gl, width, height, noBuildings);
+
+    // Blocking rather than awaiting, deliberately. A console program has no synchronization
+    // context, so an await resumes on a thread pool thread — and GLFW's context belongs to the
+    // thread that made it, so the next GL call threw "cannot query entry point without a current
+    // context". The samples do not have this problem: Avalonia and WPF both post the continuation
+    // back to the UI thread, which is their GL thread.
+    var source = BuildingSources.OpenFreeMapAsync(ua).GetAwaiter().GetResult();
+    failures += Check("the building tile URL resolves from TileJSON", source is not null,
+                      source is null ? "no source" : "resolved");
+
+    if (source is not null)
+    {
+        engine.SetBuildingSource(source);
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+
+        var withBuildings = Path.Combine(outDir, "81-manhattan-buildings.png");
+        SavePng(gl, width, height, withBuildings);
+        var layer = engine.BuildingTiles;
+        Console.WriteLine($"81-manhattan       {engine.LastFrame}");
+        Console.WriteLine($"   {layer.BuildingCount} buildings in {layer.ResidentTiles} tiles,"
+                        + $" asked {layer.RequestCount}, absent {layer.NotFoundCount}, in flight {layer.InFlight}");
+
+        failures += Check("buildings arrive over a city with nothing baked",
+                          layer.BuildingCount > 2000 && layer.ResidentTiles > 0,
+                          $"{layer.BuildingCount} buildings in {layer.ResidentTiles} tiles");
+        // An image diff alone would pass on a single stray wall; the count above and the diff
+        // below together say a skyline was drawn.
+        failures += Check("the buildings change the picture substantially",
+                          Diff(noBuildings, withBuildings) > 8.0,
+                          $"diff = {Diff(noBuildings, withBuildings):F2}");
+        failures += Check("no building tile was asked for twice over",
+                          layer.RequestCount <= layer.ResidentTiles + 4,
+                          $"asked {layer.RequestCount} for {layer.ResidentTiles} tiles");
+
+        // Wall shading: with it off the walls flatten, so the picture must change.
+        var shadeWas = engine.BuildingBaseShadeMetres;
+        engine.BuildingBaseShadeMetres = 0;
+        Volatile.Write(ref dirty, true);
+        SettleOnDemand();
+        var noShade = Path.Combine(outDir, "82-buildings-unshaded.png");
+        SavePng(gl, width, height, noShade);
+        engine.BuildingBaseShadeMetres = shadeWas;
+        Volatile.Write(ref dirty, true);
+        SettleOnDemand();
+        failures += Check("wall shading changes how the buildings read",
+                          Diff(withBuildings, noShade) > 0.4,
+                          $"diff shaded vs unshaded = {Diff(withBuildings, noShade):F2}");
+
+        // Standing still must not keep asking for tiles, and the page must go quiet.
+        var askedBefore = layer.RequestCount;
+        var frames = SettleOnDemand();
+        Console.WriteLine($"   settled in {frames} frames; asked {layer.RequestCount - askedBefore} more tiles");
+        failures += Check("a settled view stops asking for building tiles",
+                          layer.RequestCount == askedBefore,
+                          $"{layer.RequestCount - askedBefore} more requests while standing still");
+
+        // Somewhere with no buildings at all must come back empty rather than wrong.
+        engine.Camera.CenterX = rainier.X; engine.Camera.CenterY = rainier.Y;
+        engine.Camera.Resolution = 2;
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+        Console.WriteLine($"   over Rainier: {engine.BuildingTiles.BuildingCount} buildings"
+                        + $" in {engine.BuildingTiles.ResidentTiles} tiles");
+
+        engine.SetBuildingSource(null);
+        Volatile.Write(ref dirty, true);
+        SettleOnDemand();
+        failures += Check("clearing the building source releases every tile",
+                          engine.BuildingTiles.ResidentTiles == 0,
+                          $"{engine.BuildingTiles.ResidentTiles} tiles still resident");
+    }
+}
+
+// ---- markers ------------------------------------------------------------------------------
+//
+// Pins go through the same instanced pipeline as the traffic, so the risks are the ones an image
+// cannot see: that they draw nothing at all and the basemap looks fine underneath, that they sit
+// at the view centre's elevation instead of on the slope they mark, that a click misses them, or
+// that having them on screen stops the page ever going quiet.
+Console.WriteLine();
+engine.Camera.CenterX = rainier.X; engine.Camera.CenterY = rainier.Y;
+engine.Camera.Resolution = 8; engine.Camera.Projection = ProjectionMode.Perspective;
+engine.Camera.Pitch = 55; engine.Camera.Bearing = 0;
+engine.SetTerrainEnabled(true);
+Volatile.Write(ref dirty, true);
+SettleFully();
+
+{
+    var noPins = Path.Combine(outDir, "70-no-markers.png");
+    SavePng(gl, width, height, noPins);
+    var framesBefore = SettleOnDemand();
+
+    // Three pins across the flank, far enough apart to stand on visibly different ground.
+    var pins = new[]
+    {
+        new MapGl.Scene.MapMarker(rainier.X - 1500, rainier.Y + 1200, "west"),
+        new MapGl.Scene.MapMarker(rainier.X,        rainier.Y,        "summit"),
+        new MapGl.Scene.MapMarker(rainier.X + 1700, rainier.Y - 900,  "east"),
+    };
+    engine.Markers.AddRange(pins);
+    SettleFully();
+
+    var withPins = Path.Combine(outDir, "71-markers.png");
+    SavePng(gl, width, height, withPins);
+    Console.WriteLine($"71-markers         {engine.LastFrame}");
+
+    failures += Check("every marker is drawn", engine.LastFrame.MarkersDrawn == pins.Length,
+                      $"{engine.LastFrame.MarkersDrawn} of {pins.Length} drawn");
+    failures += Check("markers change the picture", Diff(noPins, withPins) > 0.05,
+                      $"diff = {Diff(noPins, withPins):F3}");
+
+    // Each pin must stand on its own ground, not on a plane through the view centre.
+    var heights = pins.Select(p => p.GroundMetres).ToArray();
+    Console.WriteLine("   pin elevations: " + string.Join(", ",
+        pins.Select(p => $"{p.Id}={p.GroundMetres?.ToString("F0") ?? "none"} m")));
+    failures += Check("every marker found the ground under it", heights.All(h => h is not null),
+                      string.Join(", ", heights.Select(h => h?.ToString("F0") ?? "null")));
+    var spread = heights.All(h => h is not null)
+        ? heights.Max(h => h!.Value) - heights.Min(h => h!.Value) : 0;
+    failures += Check("markers stand on their own elevation, not a shared plane", spread > 50,
+                      $"{spread:F0} m between the highest and lowest pin");
+
+    // A click on a pin's head must find it; the same click with the pins gone must not.
+    {
+        var projector = new MapGl.Camera.GroundProjector(engine.Camera);
+        var exaggeration = engine.TerrainOptions.Enabled ? engine.TerrainOptions.Exaggeration : 0.0;
+        int hits = 0, misses = 0;
+        foreach (var pin in pins)
+        {
+            if (!engine.Markers.TryHeadPosition(pin, projector, exaggeration, out var hx, out var hy))
+            { misses++; continue; }
+            var found = engine.MarkerAt(hx, hy);
+            if (ReferenceEquals(found, pin)) hits++; else misses++;
+            // Well clear of every pin: must hit nothing.
+            if (engine.MarkerAt(12, 12) is not null) misses++;
+        }
+        Console.WriteLine($"   clicks: {hits} pins found by clicking their heads, {misses} misses");
+        failures += Check("clicking a pin's head finds that pin", hits == pins.Length && misses == 0,
+                          $"{hits} hits, {misses} misses");
+    }
+
+    // Where the pins actually drew, read off the frame rather than asked of the code that places
+    // them. Both halves matter: the centre proves the hit test aims at the pixels the user sees,
+    // and the width proves a pin is the size it was asked to be.
+    {
+        var blobs = ChangedBlobs(noPins, withPins);
+        var projector = new MapGl.Camera.GroundProjector(engine.Camera);
+        var exaggeration = engine.TerrainOptions.Enabled ? engine.TerrainOptions.Exaggeration : 0.0;
+        var expectedWidth = 2 * 0.26 * engine.Markers.PixelHeight;      // see Models.Pin
+
+        Console.WriteLine($"   drew {blobs.Count} blobs: " + string.Join(", ",
+            blobs.Select(bl => $"({bl.X:F0},{bl.Y:F0}) {bl.Width:F0}px wide, {bl.Pixels}px")));
+
+        int matched = 0;
+        double worstOffset = 0, worstWidthError = 0;
+        foreach (var pin in pins)
+        {
+            if (!engine.Markers.TryHeadPosition(pin, projector, exaggeration, out var hx, out var hy)) continue;
+            // Nearest blob to where the hit test thinks this pin's head is.
+            var near = blobs
+                .Select(bl => (bl, d: Math.Sqrt(Math.Pow(bl.X - hx, 2) + Math.Pow(bl.Y - hy, 2))))
+                .OrderBy(t => t.d)
+                .FirstOrDefault();
+            if (near.bl.Pixels == 0) continue;
+            worstOffset = Math.Max(worstOffset, near.d);
+            worstWidthError = Math.Max(worstWidthError, Math.Abs(near.bl.Width - expectedWidth));
+            if (near.d <= 8) matched++;
+        }
+
+        Console.WriteLine($"   head position vs drawn blob: worst offset {worstOffset:F1} px,"
+                        + $" worst width error {worstWidthError:F1} px (expected {expectedWidth:F1} px wide)");
+        failures += Check("the hit test aims at the pixels a pin actually drew",
+                          matched == pins.Length && worstOffset <= 8,
+                          $"{matched} of {pins.Length} within 8 px, worst {worstOffset:F1} px");
+        failures += Check("a pin is drawn the size it was asked to be",
+                          worstWidthError <= 4, $"worst width error {worstWidthError:F1} px");
+    }
+
+    // The pin count must not depend on the city's switches: markers are not city furniture.
+    var moversWere = engine.ShowMovers;
+    engine.ShowMovers = false;
+    Volatile.Write(ref dirty, true);
+    SettleOnDemand();
+    failures += Check("markers are unaffected by the traffic switch",
+                      engine.LastFrame.MarkersDrawn == pins.Length,
+                      $"{engine.LastFrame.MarkersDrawn} of {pins.Length} with movers off");
+    engine.ShowMovers = moversWere;
+
+    // Pins do not move, so a page with pins on it must still fall quiet.
+    Volatile.Write(ref dirty, true);
+    var framesWithPins = SettleOnDemand();
+    Console.WriteLine($"   frames to settle: {framesBefore} without pins, {framesWithPins} with them");
+    failures += Check("a page with markers on it still goes quiet",
+                      framesWithPins <= framesBefore + 3,
+                      $"{framesWithPins} frames with pins vs {framesBefore} without");
+
+    engine.Markers.Clear();
+    Volatile.Write(ref dirty, true);
+    SettleOnDemand();
+    failures += Check("clearing the markers stops drawing them", engine.LastFrame.MarkersDrawn == 0,
+                      $"{engine.LastFrame.MarkersDrawn} still drawn");
+}
+
+// ---- coverage when the view jumps somewhere new ----
+// This is the "black tiles" complaint: land somewhere unvisited and the renderer has neither the
+// tile nor any coarser ancestor to stand in for it, so the background shows through.
+Console.WriteLine();
+engine.SetTileSource(Basemaps.EsriWorldImagery(ua));
+engine.ClearOverlaySource();
+engine.SetTerrainEnabled(false);
+engine.ClearCache();
+Volatile.Write(ref dirty, true);
+SettleFully();
+
+int JumpCoverage(string label, (double X, double Y) at, double res, double pitch)
+{
+    engine.Camera.CenterX = at.X; engine.Camera.CenterY = at.Y;
+    engine.Camera.Resolution = res;
+    engine.Camera.Pitch = pitch;
+    engine.Camera.Projection = pitch > 0 ? ProjectionMode.Perspective : ProjectionMode.Orthographic;
+    var first = engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+
+    // Then give it one second, the time a coarse stand-in needs to arrive over the network.
+    var clock = Stopwatch.StartNew();
+    FrameStats st = first;
+    while (clock.Elapsed < TimeSpan.FromSeconds(2.5))
+    {
+        Thread.Sleep(30);
+        st = engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+        if (st.TilesSelected > 0 && st.TilesDrawn >= st.TilesSelected) break;
+    }
+    var pct = st.TilesSelected == 0 ? 0 : 100.0 * st.TilesDrawn / st.TilesSelected;
+    Console.WriteLine($"   jump to {label,-14} instant {first.TilesDrawn}/{first.TilesSelected}, " +
+                      $"after {clock.Elapsed.TotalSeconds:F1}s: {st.TilesDrawn}/{st.TilesSelected} ({pct:F0}%)");
+    return st.TilesSelected == 0 ? 0 : (int)Math.Round(pct);
+}
+
+var jumpAlps = JumpCoverage("Alps", ToMercator(7.42, 45.98), 40, 55);
+var jumpCanyon = JumpCoverage("Grand Canyon", ToMercator(-112.1, 36.1), 30, 55);
+var jumpManhattan = JumpCoverage("Manhattan", manhattan, 2.0, 55);
+var worstJump = Math.Min(jumpAlps, Math.Min(jumpCanyon, jumpManhattan));
+Console.WriteLine($"   worst first-frame coverage after a jump: {worstJump}%");
+
+// ---- spinning in one place ----
+// The centre and the zoom never change, so after one full turn every tile the view can possibly
+// need has already been fetched. A second turn should therefore cost nothing. If it refetches,
+// something is throwing the work away: either the cache is smaller than the swept area, or
+// in-flight fetches are being cancelled as tiles rotate out and re-requested as they come back.
+Console.WriteLine();
+engine.SetTileSource(Basemaps.EsriWorldImagery(ua));
+engine.ClearOverlaySource();
+engine.SetTerrainEnabled(false);
+engine.ClearCache();
+engine.Camera.CenterX = rainier.X; engine.Camera.CenterY = rainier.Y;
+engine.Camera.Resolution = 24;
+engine.Camera.Projection = ProjectionMode.Perspective;
+engine.Camera.Pitch = 55;
+engine.Camera.Bearing = 0;
+Volatile.Write(ref dirty, true);
+SettleFully();
+
+long SpinOnce(string label)
+{
+    var startRequests = engine.BaseLayer.RequestCount;
+    var startCancels = engine.BaseLayer.CancelledCount;
+    var startEvictions = engine.BaseLayer.EvictionCount;
+    for (int deg = 0; deg < 360; deg += 10)
+    {
+        engine.Camera.Bearing = deg;
+        Volatile.Write(ref dirty, true);
+        SettleOnDemand(6);              // let each step actually load
+    }
+    var fetched = engine.BaseLayer.RequestCount - startRequests;
+    Console.WriteLine($"   {label}: {fetched} fetches, " +
+                      $"{engine.BaseLayer.CancelledCount - startCancels} cancelled, " +
+                      $"{engine.BaseLayer.EvictionCount - startEvictions} evicted, " +
+                      $"cache {engine.BaseLayer.TextureCount}/{engine.TextureCacheSize}");
+    return fetched;
+}
+
+var spin1 = SpinOnce("first turn ");
+var spin2 = SpinOnce("second turn");
+Console.WriteLine($"   second turn cost {(spin1 == 0 ? 0 : 100.0 * spin2 / spin1):F0}% of the first");
+
+// Now the way a person actually spins: everything switched on, a full-size window, and the
+// bearing moving every frame instead of pausing for tiles to land.
+Console.WriteLine();
+Console.WriteLine("   --- as a user spins: terrain and roads on, dragging without pausing ---");
+engine.SetOverlaySource(Basemaps.EsriWorldTransportation(ua));
+engine.SetTerrainEnabled(true);
+engine.TerrainOptions.Exaggeration = 1.0;
+engine.Camera.Bearing = 0;
+Volatile.Write(ref dirty, true);
+SettleFully();
+
+var sweptKeys = new HashSet<TileKey>();
+
+long SpinFast(string label)
+{
+    var r0 = engine.BaseLayer.RequestCount; var c0 = engine.BaseLayer.CancelledCount;
+    var e0 = engine.BaseLayer.EvictionCount;
+    for (int deg = 0; deg < 360; deg += 5)
+    {
+        engine.Camera.Bearing = deg;
+        engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);   // one frame, no waiting
+        foreach (var t in engine.SelectedTiles) sweptKeys.Add(t.Key);
+    }
+    SettleFully();                                              // then let it catch up
+    var fetched = engine.BaseLayer.RequestCount - r0;
+    Console.WriteLine($"   {label}: {fetched} fetches, " +
+                      $"{engine.BaseLayer.CancelledCount - c0} cancelled, " +
+                      $"{engine.BaseLayer.EvictionCount - e0} evicted, " +
+                      $"cache {engine.BaseLayer.TextureCount}/{engine.TextureCacheSize}");
+    return fetched;
+}
+
+var fast1 = SpinFast("fast turn 1");
+Console.WriteLine($"   distinct tiles a full turn needs: {sweptKeys.Count} " +
+                  $"(cache holds {engine.TextureCacheSize})");
+var fast2 = SpinFast("fast turn 2");
+var fast3 = SpinFast("fast turn 3");
+Console.WriteLine($"   by the third turn it still fetches {fast3} tiles " +
+                  $"({(fast1 == 0 ? 0 : 100.0 * fast3 / fast1):F0}% of the first)");
+
+// ---- assertions a clean build cannot make ----
+Console.WriteLine();
+var flat = Path.Combine(outDir, "10-rainier-flat.png");
+var x1 = Path.Combine(outDir, "11-rainier-x1.png");
+var x2 = Path.Combine(outDir, "12-rainier-x2.png");
+var x0 = Path.Combine(outDir, "13-rainier-x0.png");
+var r2dOn = Path.Combine(outDir, "14-rainier-2d.png");
+var r2dOff = Path.Combine(outDir, "15-rainier-2d-off.png");
+
+failures += Check("terrain changes the picture", Diff(flat, x1) > 2.0, $"diff flat vs x1 = {Diff(flat, x1):F2}");
+failures += Check("exaggeration changes the picture", Diff(x1, x2) > 2.0, $"diff x1 vs x2 = {Diff(x1, x2):F2}");
+failures += Check("exaggeration 0 collapses to the flat plane", Diff(flat, x0) < 1.0, $"diff flat vs x0 = {Diff(flat, x0):F2}");
+failures += Check("orthographic 2D is unaffected by terrain", Diff(r2dOn, r2dOff) < 1.0, $"diff 2D on vs off = {Diff(r2dOn, r2dOff):F2}");
+
+var od1 = Path.Combine(outDir, "20-ondemand-x1.png");
+var od2 = Path.Combine(outDir, "21-ondemand-toggled.png");
+failures += Check("on-demand rendering matches a continuous loop", Diff(x1, od1) < 1.5, $"diff = {Diff(x1, od1):F2}");
+failures += Check("terrain survives toggling and exaggeration changes", Diff(od1, od2) < 1.5, $"diff = {Diff(od1, od2):F2}");
+// The decisive check: every drawn tile must end up with a mesh. Comparing images alone is too
+// forgiving, because a tile left flat still shows its imagery at the reference height.
+failures += Check("every selected tile has a terrain mesh after loading",
+    tilesAfterLoad > 0 && meshesAfterLoad >= tilesAfterLoad,
+    $"{meshesAfterLoad} meshes vs {tilesAfterLoad} tiles");
+failures += Check("every tile still has a mesh immediately after toggling terrain on",
+    meshesAfterToggle >= tilesAfterToggle,
+    $"{meshesAfterToggle} meshes vs {tilesAfterToggle} tiles");
+failures += Check("every tile still has a mesh after exaggeration changes",
+    meshesAfterExaggeration >= tilesAfterToggle,
+    $"{meshesAfterExaggeration} meshes vs {tilesAfterToggle} tiles");
+failures += Check("the framebuffer has a depth buffer", engine.DepthBits > 0, $"{engine.DepthBits} bits");
+// ---- the city: buildings, traffic and pedestrians ---------------------------------------
+//
+// An image comparison alone is too forgiving here: a scene that silently draws nothing still
+// shows the basemap underneath and looks perfectly fine. So the instance count is read from the
+// frame, the camera is put where the measurement says both cars and rooftops are visible, and
+// the picture is compared with the same view with the city switched off.
+
+Console.WriteLine();
+Console.WriteLine("-- city --");
+
+// The harness runs from its build output, so climb back to the repository for the baked data.
+var repoRoot = AppContext.BaseDirectory;
+while (repoRoot is not null && !File.Exists(Path.Combine(repoRoot, "MapGl.sln")))
+    repoRoot = Path.GetDirectoryName(repoRoot.TrimEnd(Path.DirectorySeparatorChar));
+var cityPath = Path.Combine(repoRoot ?? ".", "samples", "Shared", "cities", "amsterdam.json");
+int cityInstances = 0, cityNoMovers = 0, cityZoomedOut = 0;
+string cityOn = "", cityOff = "", cityStatic = "";
+bool idleWhenFar = false;
+
+if (!File.Exists(cityPath))
+{
+    Console.WriteLine($"   (no baked district at {cityPath}; skipping)");
+}
+else
+{
+    using (var stream = File.OpenRead(cityPath))
+        engine.Scene = CityScene.Load(stream);
+    Console.WriteLine($"   {engine.Scene!.Name}: {engine.Scene.BuildingCount} buildings, " +
+                      $"{engine.Scene.CarCount} cars, {engine.Scene.WalkerCount} on foot");
+
+    // The street-level view the arithmetic picked: a car is about 18 px and the eye clears the
+    // rooftops by a wide margin. The anchor is captured now because the last comparison renders
+    // the same view with no scene at all.
+    var cityAnchor = engine.Scene!.Anchor;
+    void GoToCity(double resolution)
+    {
+        engine.Camera.CenterX = cityAnchor.X;
+        engine.Camera.CenterY = cityAnchor.Y;
+        engine.Camera.Resolution = resolution;
+        engine.Camera.Pitch = 55;
+        engine.Camera.Bearing = 20;
+        engine.Camera.Projection = ProjectionMode.Perspective;
+        // Camera properties are plain setters: without this the host is never asked for a frame
+        // and the settle below measures the previous section's last frame instead.
+        engine.InvalidateNow();
+    }
+
+    engine.TerrainOptions.Enabled = true;
+
+    // A district view: Camera.Resolution is map units per pixel, and Mercator stretches those
+    // by 1.64 at this latitude, so 0.8 is about 0.49 m per pixel - roughly 440 m across the
+    // frame, with a car still some nine pixels long.
+    GoToCity(0.8);
+    SettleFully();
+    gl.Finish();
+    SavePng(gl, width, height, Path.Combine(outDir, "62-city-district.png"));
+
+    GoToCity(0.25);
+    SettleFully();
+    cityInstances = engine.LastFrame.SceneInstancesDrawn;
+    gl.Finish();
+    cityOn = Path.Combine(outDir, "60-city-on.png");
+    SavePng(gl, width, height, cityOn);
+
+    // With the movers off only the buildings draw, which is one instance.
+    engine.ShowMovers = false;
+    engine.InvalidateNow();
+    SettleFully();
+    cityNoMovers = engine.LastFrame.SceneInstancesDrawn;
+    gl.Finish();
+    cityStatic = Path.Combine(outDir, "63-city-buildings-only.png");
+    SavePng(gl, width, height, cityStatic);
+    engine.ShowMovers = true;
+
+    // Zoomed out, a car is a fraction of a pixel: nothing should be animating, and the page must
+    // be allowed to go quiet rather than asking for frames for ever.
+    GoToCity(40);
+    SettleFully();
+    cityZoomedOut = engine.LastFrame.SceneInstancesDrawn;
+    idleWhenFar = cityZoomedOut <= 1;
+
+    // The same view with no city at all, for comparison.
+    engine.Scene = null;
+    GoToCity(0.25);
+    SettleFully();
+    gl.Finish();
+    cityOff = Path.Combine(outDir, "61-city-off.png");
+    SavePng(gl, width, height, cityOff);
+
+    Console.WriteLine($"   instances: {cityInstances} at street level, " +
+                      $"{cityNoMovers} with traffic off, {cityZoomedOut} from far off");
+    Console.WriteLine($"   buildings change the picture by {Diff(cityStatic, cityOff):F2}; " +
+                      $"traffic marks {ChangedFraction(cityOn, cityStatic):P2} of the pixels");
+}
+
+// ---- which way a vehicle faces, and whether a distant city keeps the page awake -----------
+
+Console.WriteLine();
+Console.WriteLine("-- scene orientation and culling --");
+
+double carAxisDegrees = double.NaN;
+int farInstances = -1;
+double moversWithTerrain = 0, moversWithoutTerrain = 0;
+
+{
+    // A single car on a single street running exactly north-east, looked at from straight above.
+    // One car, because a row of them would line up along the street whichever way each one faced,
+    // and the average would look right while every car was crosswise.
+    const double H = 20037508.342789244;
+    static double MercY(double lat) => Math.Log(Math.Tan((90 + lat) * Math.PI / 360.0)) * H / Math.PI;
+    static double LatOf(double y) => (Math.Atan(Math.Exp(y * Math.PI / H)) * 360.0 / Math.PI) - 90;
+
+    // A short street, so the one car on it is certainly inside the frame below rather than
+    // somewhere along a kilometre of road.
+    double lon0 = 4.90, lat0 = 52.36;
+    double dlon = 0.0004;                                // about 27 m east at this latitude
+    double dx = dlon / 180.0 * H;
+    double lat1 = LatOf(MercY(lat0) + dx);               // the same distance north
+    double lon1 = lon0 + dlon;
+
+    var json = $$"""
+    {"name":"Synthetic","bbox":[{{lat0.ToString(CultureInfo.InvariantCulture)}},{{lon0.ToString(CultureInfo.InvariantCulture)}},{{lat1.ToString(CultureInfo.InvariantCulture)}},{{lon1.ToString(CultureInfo.InvariantCulture)}}],
+     "buildings":[],
+     "streets":[{"r":[[{{lon0.ToString(CultureInfo.InvariantCulture)}},{{lat0.ToString(CultureInfo.InvariantCulture)}}],[{{lon1.ToString(CultureInfo.InvariantCulture)}},{{lat1.ToString(CultureInfo.InvariantCulture)}}]]}]}
+    """;
+
+    using var synthetic = new MemoryStream(Encoding.UTF8.GetBytes(json));
+    engine.Scene = CityScene.Load(synthetic, cars: 1, walkers: 0);
+    engine.ShowMovers = true;
+    engine.TerrainOptions.Enabled = false;               // nothing to bury the car in
+    engine.Camera.CenterX = engine.Scene.Anchor.X;
+    engine.Camera.CenterY = engine.Scene.Anchor.Y;
+    engine.Camera.Resolution = 0.11;                     // about 60 m across, a car some 65 px
+    engine.Camera.Pitch = 0;
+    engine.Camera.Bearing = 0;
+    engine.Camera.Projection = ProjectionMode.Orthographic;
+    engine.InvalidateNow();
+    SettleFully();
+    gl.Finish();
+    var withCar = Path.Combine(outDir, "64-yaw-car.png");
+    SavePng(gl, width, height, withCar);
+
+    engine.ShowMovers = false;
+    engine.InvalidateNow();
+    SettleFully();
+    gl.Finish();
+    var withoutCar = Path.Combine(outDir, "65-yaw-nocar.png");
+    SavePng(gl, width, height, withoutCar);
+    engine.ShowMovers = true;
+
+    carAxisDegrees = LongAxisDegrees(withCar, withoutCar);
+    Console.WriteLine($"   a car on a north-east street lies along {carAxisDegrees:F1} deg " +
+                      $"(45 is correct, -45 would be crosswise)");
+}
+
+{
+    // The district loaded, but the camera on another continent: nothing of it can be on screen,
+    // and nothing about it should keep asking for frames.
+    if (File.Exists(cityPath))
+    {
+        using var stream = File.OpenRead(cityPath);
+        engine.Scene = CityScene.Load(stream);
+        engine.TerrainOptions.Enabled = true;
+        engine.Camera.CenterX = -8237642; engine.Camera.CenterY = 4970241;   // New York
+        engine.Camera.Resolution = 2;
+        engine.Camera.Pitch = 55;
+        engine.Camera.Projection = ProjectionMode.Perspective;
+        engine.InvalidateNow();
+        SettleFully();
+        farInstances = engine.LastFrame.SceneInstancesDrawn;
+        Console.WriteLine($"   over New York with Amsterdam loaded: {farInstances} instances");
+    }
+}
+
+{
+    // Terrain off, nothing can be underground; terrain on, the traffic has to stand on it. If the
+    // second marks far fewer pixels than the first, the cars are buried in the ground.
+    if (File.Exists(cityPath))
+    {
+        using var stream = File.OpenRead(cityPath);
+        engine.Scene = CityScene.Load(stream);
+        foreach (var terrainOn in new[] { false, true })
+        {
+            engine.TerrainOptions.Enabled = terrainOn;
+            engine.Camera.CenterX = engine.Scene.Anchor.X;
+            engine.Camera.CenterY = engine.Scene.Anchor.Y;
+            engine.Camera.Resolution = 0.8;
+            engine.Camera.Pitch = 55;
+            engine.Camera.Bearing = 20;
+            engine.Camera.Projection = ProjectionMode.Perspective;
+
+            engine.ShowMovers = true; engine.InvalidateNow(); SettleFully(); gl.Finish();
+            var on = Path.Combine(outDir, terrainOn ? "66-movers-terrain.png" : "67-movers-flat.png");
+            SavePng(gl, width, height, on);
+            engine.ShowMovers = false; engine.InvalidateNow(); SettleFully(); gl.Finish();
+            var off = Path.Combine(outDir, terrainOn ? "68-static-terrain.png" : "69-static-flat.png");
+            SavePng(gl, width, height, off);
+            engine.ShowMovers = true;
+
+            var fraction = ChangedFraction(on, off);
+            if (terrainOn) moversWithTerrain = fraction; else moversWithoutTerrain = fraction;
+        }
+        Console.WriteLine($"   traffic visible: {moversWithoutTerrain:P2} on flat ground, " +
+                          $"{moversWithTerrain:P2} on terrain");
+    }
+}
+
+failures += Check("spinning in place does not refetch what it already has",
+    spin2 <= Math.Max(5, spin1 / 10),
+    $"second turn fetched {spin2} tiles against {spin1} on the first");
+failures += Check("spinning fast, with everything on, settles too",
+    fast3 <= Math.Max(10, fast1 / 5),
+    $"third fast turn fetched {fast3} against {fast1} on the first");
+if (File.Exists(cityPath))
+{
+    failures += Check("the city draws its buildings, cars and people",
+        cityInstances > 400, $"{cityInstances} instances drawn");
+    failures += Check("buildings draw on their own when the traffic is switched off",
+        cityNoMovers == 1, $"{cityNoMovers} instances with movers off");
+    // The instance count alone is not evidence of anything: cars that are submitted but drawn
+    // underground report exactly the same number as cars on the street. Both of those happened
+    // while this was being built, so each layer is checked against the frame without it.
+    failures += Check("buildings put pixels on the screen",
+        Diff(cityStatic, cityOff) > 2.0, $"diff against no city at all = {Diff(cityStatic, cityOff):F2}");
+    failures += Check("the traffic puts pixels on the screen, not just instances in a buffer",
+        // Only a fraction of a percent, because at this angle the buildings hide most of the
+        // streets. It is still hundreds of pixels against none at all when the traffic is buried,
+        // which is the failure this is here to catch.
+        ChangedFraction(cityOn, cityStatic) > 0.0002,
+        $"{ChangedFraction(cityOn, cityStatic):P2} of pixels differ from buildings alone");
+    failures += Check("models stop drawing when they are smaller than a pixel",
+        idleWhenFar, $"{cityZoomedOut} instances drawn at 40 m/px");
+}
+
+failures += Check("a vehicle faces along its street, not across it",
+    Math.Abs(carAxisDegrees - 45) < 22,
+    $"long axis at {carAxisDegrees:F1} deg, wanted about 45");
+
+if (File.Exists(cityPath))
+{
+    failures += Check("a city on another continent draws nothing and keeps nothing awake",
+        farInstances == 0, $"{farInstances} instances drawn from New York");
+    failures += Check("the traffic stands on the terrain rather than inside it",
+        moversWithTerrain > moversWithoutTerrain * 0.5,
+        $"{moversWithTerrain:P2} with terrain against {moversWithoutTerrain:P2} on flat ground");
+}
+
+failures += Check("a jump to a new place still draws something, not background",
+    worstJump >= 90, $"worst first-frame coverage {worstJump}%");
+
+// Roads: an image diff alone is too forgiving, because a mostly-transparent overlay changes few
+// pixels. Count the tiles that actually resolved an overlay texture instead.
+failures += Check("the road overlay changes the picture", Diff(aerialNoRoads, aerialRoads) > 0.3,
+    $"diff = {Diff(aerialNoRoads, aerialRoads):F2}");
+failures += Check("every drawn tile gets the road overlay",
+    roadsDrawn > 0 && roadsCovered >= roadsDrawn,
+    $"{roadsCovered} with roads of {roadsDrawn} drawn");
+failures += Check("roads survive zooming past the overlay's deepest level",
+    deepDrawn > 0 && deepCovered >= deepDrawn,
+    $"{deepCovered} with roads of {deepDrawn} drawn, past z19");
+failures += Check("adding an overlay does not disturb the basemap",
+    Math.Abs(roadsDrawn - aerialDrawn) <= Math.Max(2, aerialDrawn / 10),
+    $"{aerialDrawn} tiles without roads vs {roadsDrawn} with");
+failures += Check("without the filter, the grey no-data tile fills the view",
+    greyUnfiltered > 0.5, $"placeholder grey covers {greyUnfiltered:P1}");
+failures += Check("the filter keeps the grey no-data tile off the screen",
+    greyFiltered < 0.01, $"placeholder grey covers {greyFiltered:P1}");
+failures += Check("and falls back to real coarse imagery rather than going blank",
+    oceanDrawn > 0, $"{oceanDrawn} tiles drawn");
+
+failures += Check("changing opacity and re-setting the same source refetches nothing",
+    ovAfterOpacity >= ovBefore && coveredAfterOpacity >= coveredBefore,
+    $"textures {ovBefore} -> {ovAfterOpacity}, covered {coveredBefore} -> {coveredAfterOpacity}");
+failures += Check("turning roads off and on again comes back fully covered",
+    coveredWithRoadsOff == 0 && drawnAfterToggle > 0 && coveredAfterToggle >= drawnAfterToggle,
+    $"{coveredWithRoadsOff} off, then {coveredAfterToggle} of {drawnAfterToggle}");
+
+// With terrain on, the camera sees the same ground as with it off, so it must not suddenly demand
+// levels that do not exist. A fixed relief allowance above the eye used to send this to level 21.
+failures += Check("relief shading changes a flat-coloured basemap",
+    Diff(shadeOff, shadeNw) > 2.0, $"diff = {Diff(shadeOff, shadeNw):F2}");
+failures += Check("strength 0 is pixel-identical to no shading at all",
+    Diff(shadeOff, shadeZero) < 0.01, $"diff = {Diff(shadeOff, shadeZero):F2}");
+failures += Check("changing strength relights without rebuilding a mesh",
+    shadeFrames > 0 && meshesAfterShade == meshesBeforeShade,
+    $"{shadeFrames} frames, meshes {meshesBeforeShade} -> {meshesAfterShade}");
+// The decisive one for the sign of the slope: a north-west light has to brighten the north-west
+// face of a cone and darken the south-east. Flip either gradient and this reverses.
+failures += Check("shading does not burn the basemap to white or crush it to black",
+    blownOn.High - blownOff.High < 0.02 && blownOn.Low - blownOff.Low < 0.02,
+    $"white {blownOff.High:P2} -> {blownOn.High:P2}, black {blownOff.Low:P2} -> {blownOn.Low:P2}");
+failures += Check("a north-west light brightens the north-west slopes",
+    nwLight > seLight, $"nw={nwLight:F1} vs se={seLight:F1}");
+failures += Check("moving the light to the south-east swaps which side is lit",
+    seDark > nwDark, $"nw={nwDark:F1} vs se={seDark:F1}");
+failures += Check("relief shading adds no straight seam of its own",
+    seamScore - seamControl < 3.0,
+    $"straight-edge {seamControl:F2} unshaded -> {seamScore:F2} shaded");
+// The targeted one: look only at the column where two elevation tiles meet, and compare the
+// brightness step there with the columns just either side. A seam makes that column stand out.
+failures += Check("an elevation tile boundary is no worse than an ordinary tile edge",
+    boundaryColumns.Count > 0 && boundarySeam <= Math.Max(plainSeam, 1.2) + 0.15,
+    $"elevation boundary {boundarySeam:F2}x vs ordinary tile edge {plainSeam:F2}x");
+
+failures += Check("terrain does not inflate the level of detail",
+    terrainOnDeepest <= 19 && terrainOnFailed == 0,
+    $"deepest level {terrainOnDeepest}, {terrainOnFailed} failed requests");
+Console.WriteLine(failures == 0 ? "ALL SHOTS OK" : $"{failures} CHECK(S) FAILED");
+return failures == 0 ? 0 : 2;
+
+static int Check(string what, bool ok, string detail)
+{
+    Console.WriteLine($"  [{(ok ? "PASS" : "FAIL")}] {what}  ({detail})");
+    return ok ? 0 : 1;
+}
+
+static unsafe void SavePng(GL gl, int w, int h, string path)
+{
+    var pixels = new byte[w * h * 4];
+    gl.PixelStore(PixelStoreParameter.PackAlignment, 1);
+    fixed (byte* p = pixels) gl.ReadPixels(0, 0, (uint)w, (uint)h, PixelFormat.Rgba, PixelType.UnsignedByte, p);
+
+    var flipped = new byte[pixels.Length];
+    int stride = w * 4;
+    for (int y = 0; y < h; y++) Array.Copy(pixels, (h - 1 - y) * stride, flipped, y * stride, stride);
+
+    var info = new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+    using var bmp = new SKBitmap();
+    var handle = System.Runtime.InteropServices.GCHandle.Alloc(flipped, System.Runtime.InteropServices.GCHandleType.Pinned);
+    try
+    {
+        bmp.InstallPixels(info, handle.AddrOfPinnedObject(), stride);
+        using var image = SKImage.FromBitmap(bmp);
+        using var data = image.Encode(SKEncodedImageFormat.Png, 90);
+        using var fs = File.Create(path);
+        data.SaveTo(fs);
+    }
+    finally { handle.Free(); }
+}
+
+/// <summary>
+/// Fraction of the frame showing Esri's "Map data not yet available" tile, which is a flat
+/// RGB(204,204,204) grey with darker lettering.
+/// </summary>
+static double PlaceholderGrey(string path)
+{
+    using var bmp = SKBitmap.Decode(path);
+    if (bmp is null) return 0;
+    int hits = 0, total = 0;
+    for (int y = 0; y < bmp.Height; y += 3)
+        for (int x = 0; x < bmp.Width; x += 3)
+        {
+            var c = bmp.GetPixel(x, y);
+            total++;
+            if (Math.Abs(c.Red - 204) <= 6 && Math.Abs(c.Green - 204) <= 6 && Math.Abs(c.Blue - 204) <= 6)
+                hits++;
+        }
+    return total == 0 ? 0 : (double)hits / total;
+}
+
+/// <summary>
+/// Mean brightness of the north-west and south-east quadrants. With the camera looking straight
+/// down at a cone, these are the two faces a directional light has to separate.
+/// </summary>
+static (double Nw, double Se) Quadrants(string path)
+{
+    using var bmp = SKBitmap.Decode(path);
+    if (bmp is null) return (0, 0);
+    double nw = 0, se = 0; int nwN = 0, seN = 0;
+    int cx = bmp.Width / 2, cy = bmp.Height / 2;
+    // A band around the summit: far enough out to be on the slopes, not the flat surroundings.
+    for (int y = 0; y < bmp.Height; y += 2)
+        for (int x = 0; x < bmp.Width; x += 2)
+        {
+            double dx = x - cx, dy = y - cy;
+            var r = Math.Sqrt(dx * dx + dy * dy);
+            if (r < bmp.Height * 0.08 || r > bmp.Height * 0.32) continue;
+            var c = bmp.GetPixel(x, y);
+            var luma = 0.2126 * c.Red + 0.7152 * c.Green + 0.0722 * c.Blue;
+            if (dx < 0 && dy < 0) { nw += luma; nwN++; }        // screen y grows south
+            else if (dx > 0 && dy > 0) { se += luma; seN++; }
+        }
+    return (nwN > 0 ? nw / nwN : 0, seN > 0 ? se / seN : 0);
+}
+
+/// <summary>
+/// Looks for the artefact relief shading is most likely to introduce: a straight horizontal or
+/// vertical line where two elevation tiles meet.
+///
+/// Measuring the brightness step down a whole column is not enough, because relief shading
+/// legitimately produces strong directional gradients — with a north-west light every
+/// east-facing slope darkens — and on ground with a dominant grain whole columns then share a
+/// sign. A seam is instead a *spike*: one column whose step stands far above the columns either
+/// side of it. This scores the largest such spike, in grey levels.
+/// </summary>
+static double SeamScore(string path)
+{
+    using var bmp = SKBitmap.Decode(path);
+    if (bmp is null) return 0;
+    double Luma(int x, int y)
+    {
+        var c = bmp.GetPixel(x, y);
+        return 0.2126 * c.Red + 0.7152 * c.Green + 0.0722 * c.Blue;
+    }
+
+    int mx = bmp.Width / 10, my = bmp.Height / 10;
+
+    double Spike(Func<int, double> profile, int from, int to, string axis, ref string where)
+    {
+        const int window = 6;      // columns either side that a real seam does not disturb
+        double worst = 0;
+        for (int i = from + window; i < to - window; i++)
+        {
+            double around = 0; int n = 0;
+            for (int k = -window; k <= window; k++)
+                if (Math.Abs(k) > 1) { around += profile(i + k); n++; }
+            var spike = Math.Abs(profile(i) - (n > 0 ? around / n : 0));
+            if (spike > worst) { worst = spike; where = $"{axis}={i}"; }
+        }
+        return worst;
+    }
+
+    double Column(int x)
+    {
+        double sum = 0; int n = 0;
+        for (int y = my; y < bmp.Height - my; y += 2) { sum += Luma(x + 1, y) - Luma(x - 1, y); n++; }
+        return n > 0 ? sum / n : 0;
+    }
+    double Row(int y)
+    {
+        double sum = 0; int n = 0;
+        for (int x = mx; x < bmp.Width - mx; x += 2) { sum += Luma(x, y + 1) - Luma(x, y - 1); n++; }
+        return n > 0 ? sum / n : 0;
+    }
+
+    string where = "none";
+    var worstCol = Spike(Column, mx, bmp.Width - mx, "column x", ref where);
+    var worstRow = Spike(Row, my, bmp.Height - my, "row y", ref where);
+    var worst = Math.Max(worstCol, worstRow);
+    Console.WriteLine($"   worst straight-edge spike: {worst:F2} at {where}");
+    return worst;
+}
+
+/// <summary>
+/// How much the brightness step at the given columns stands above the columns just either side,
+/// as a ratio. Uses the *magnitude* of the step: the mismatch at an elevation tile boundary is a
+/// curvature term whose sign flips along the edge, so a signed average cancels it out.
+/// </summary>
+static double BoundarySeam(string path, IReadOnlyList<int> columns)
+{
+    using var bmp = SKBitmap.Decode(path);
+    if (bmp is null || columns.Count == 0) return 0;
+    double Luma(int x, int y)
+    {
+        var c = bmp.GetPixel(x, y);
+        return 0.2126 * c.Red + 0.7152 * c.Green + 0.0722 * c.Blue;
+    }
+    double Step(int x)
+    {
+        double sum = 0; int n = 0;
+        for (int y = bmp.Height / 10; y < bmp.Height - bmp.Height / 10; y++) { sum += Math.Abs(Luma(x + 1, y) - Luma(x - 1, y)); n++; }
+        return n > 0 ? sum / n : 0;
+    }
+
+    double worst = 0;
+    foreach (var x in columns)
+    {
+        double around = 0; int n = 0;
+        for (int k = -8; k <= 8; k++)
+            if (Math.Abs(k) >= 3) { around += Step(x + k); n++; }
+        var baseline = n > 0 ? around / n : 0;
+        if (baseline > 1e-6) worst = Math.Max(worst, Step(x) / baseline);
+    }
+    return worst;
+}
+
+/// <summary>Fraction of the frame at the very top and very bottom of the tone range.</summary>
+static (double High, double Low) Clipping(string path)
+{
+    using var bmp = SKBitmap.Decode(path);
+    if (bmp is null) return (0, 0);
+    int n = 0, high = 0, low = 0;
+    for (int y = 0; y < bmp.Height; y += 2)
+        for (int x = 0; x < bmp.Width; x += 2)
+        {
+            var c = bmp.GetPixel(x, y);
+            var l = 0.2126 * c.Red + 0.7152 * c.Green + 0.0722 * c.Blue;
+            n++;
+            if (l >= 250) high++;
+            if (l <= 5) low++;
+        }
+    return n == 0 ? (0, 0) : (high / (double)n, low / (double)n);
+}
+
+/// <summary>
+/// Clusters of pixels that differ between two shots, with each cluster's centre and width.
+///
+/// This is how a marker's drawn position is checked against the position the hit test uses. The
+/// two were computed by separate code paths that disagreed — the hit test left the Mercator
+/// stretch out of a pin's height — and no check that asked the hit test where to click could ever
+/// have noticed, because it agreed with itself. Reading the pixels is the only way out of that.
+/// </summary>
+static List<(double X, double Y, double Width, int Pixels)> ChangedBlobs(string before, string after, int minPixels = 25)
+{
+    using var a = SKBitmap.Decode(before);
+    using var b = SKBitmap.Decode(after);
+    if (a is null || b is null || a.Width != b.Width || a.Height != b.Height) return [];
+
+    int w = a.Width, h = a.Height;
+    var mask = new bool[w * h];
+    for (int y = 0; y < h; y++)
+        for (int x = 0; x < w; x++)
+        {
+            var pa = a.GetPixel(x, y);
+            var pb = b.GetPixel(x, y);
+            var d = Math.Abs(pa.Red - pb.Red) + Math.Abs(pa.Green - pb.Green) + Math.Abs(pa.Blue - pb.Blue);
+            mask[y * w + x] = d > 24;
+        }
+
+    var blobs = new List<(double, double, double, int)>();
+    var seen = new bool[w * h];
+    var stack = new Stack<int>();
+    for (int start = 0; start < mask.Length; start++)
+    {
+        if (!mask[start] || seen[start]) continue;
+        stack.Clear(); stack.Push(start); seen[start] = true;
+        long sx = 0, sy = 0; int n = 0, minX = w, maxX = 0;
+
+        while (stack.Count > 0)
+        {
+            var i = stack.Pop();
+            int x = i % w, y = i / w;
+            sx += x; sy += y; n++;
+            if (x < minX) minX = x;
+            if (x > maxX) maxX = x;
+            foreach (var (nx, ny) in new[] { (x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1) })
+            {
+                if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+                var j = ny * w + nx;
+                if (mask[j] && !seen[j]) { seen[j] = true; stack.Push(j); }
+            }
+        }
+        if (n >= minPixels) blobs.Add(((double)sx / n, (double)sy / n, maxX - minX + 1, n));
+    }
+    return blobs;
+}
+
+static double Coverage(string path)
+{
+    using var bmp = SKBitmap.Decode(path);
+    if (bmp is null) return 0;
+    int hits = 0, total = 0;
+    for (int y = 0; y < bmp.Height; y += 3)
+        for (int x = 0; x < bmp.Width; x += 3)
+        {
+            var c = bmp.GetPixel(x, y);
+            total++;
+            if (Math.Abs(c.Red - 23) + Math.Abs(c.Green - 28) + Math.Abs(c.Blue - 36) > 24) hits++;
+        }
+    return total == 0 ? 0 : (double)hits / total;
+}
+
+/// The direction the pixels added by `a` over `b` are longest in, in degrees anticlockwise from
+/// screen right. For a single vehicle this is which way it is pointing.
+static double LongAxisDegrees(string a, string b)
+{
+    using var ba = SKBitmap.Decode(a);
+    using var bb = SKBitmap.Decode(b);
+    if (ba is null || bb is null || ba.Width != bb.Width || ba.Height != bb.Height) return double.NaN;
+
+    double sx = 0, sy = 0; long n = 0;
+    var xs = new List<double>(); var ys = new List<double>();
+    for (int y = 0; y < ba.Height; y++)
+        for (int x = 0; x < ba.Width; x++)
+        {
+            var p = ba.GetPixel(x, y); var q = bb.GetPixel(x, y);
+            if (Math.Abs(p.Red - q.Red) + Math.Abs(p.Green - q.Green) + Math.Abs(p.Blue - q.Blue) <= 18) continue;
+            xs.Add(x); ys.Add(y); sx += x; sy += y; n++;
+        }
+    if (n < 20) return double.NaN;
+
+    double mx = sx / n, my = sy / n, cxx = 0, cyy = 0, cxy = 0;
+    for (int i = 0; i < xs.Count; i++)
+    {
+        var ex = xs[i] - mx; var ey = ys[i] - my;
+        cxx += ex * ex; cyy += ey * ey; cxy += ex * ey;
+    }
+    // The principal axis of the covariance. Screen y grows downward, so it is negated to give an
+    // ordinary anticlockwise angle with north up.
+    var angle = 0.5 * Math.Atan2(2 * cxy, cxx - cyy);
+    var deg = -angle * 180.0 / Math.PI;
+    while (deg <= -90) deg += 180;
+    while (deg > 90) deg -= 180;
+    return deg;
+}
+
+/// The fraction of pixels that changed at all. For small objects this is far steadier than a
+/// mean difference: a few hundred cars move a lot of pixels a little, which averages away to
+/// almost nothing across a frame but is unmistakable when counted.
+static double ChangedFraction(string a, string b)
+{
+    using var ba = SKBitmap.Decode(a);
+    using var bb = SKBitmap.Decode(b);
+    if (ba is null || bb is null || ba.Width != bb.Width || ba.Height != bb.Height) return 0;
+    long changed = 0, n = 0;
+    for (int y = 0; y < ba.Height; y++)
+        for (int x = 0; x < ba.Width; x++)
+        {
+            var p = ba.GetPixel(x, y); var q = bb.GetPixel(x, y);
+            if (Math.Abs(p.Red - q.Red) + Math.Abs(p.Green - q.Green) + Math.Abs(p.Blue - q.Blue) > 18) changed++;
+            n++;
+        }
+    return n == 0 ? 0 : (double)changed / n;
+}
+
+/// Mean absolute per-channel difference, 0-255.
+static double Diff(string a, string b)
+{
+    using var ba = SKBitmap.Decode(a);
+    using var bb = SKBitmap.Decode(b);
+    if (ba is null || bb is null || ba.Width != bb.Width || ba.Height != bb.Height) return double.MaxValue;
+    long sum = 0; long n = 0;
+    for (int y = 0; y < ba.Height; y += 2)
+        for (int x = 0; x < ba.Width; x += 2)
+        {
+            var p = ba.GetPixel(x, y); var q = bb.GetPixel(x, y);
+            sum += Math.Abs(p.Red - q.Red) + Math.Abs(p.Green - q.Green) + Math.Abs(p.Blue - q.Blue);
+            n += 3;
+        }
+    return n == 0 ? 0 : (double)sum / n;
+}

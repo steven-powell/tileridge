@@ -1,0 +1,96 @@
+# Third-party notices
+
+MapGl's own source is under the MIT licence in [LICENSE](LICENSE). That licence does **not** cover
+everything in this repository: the baked map data below carries its own terms, and the tile
+services the samples use are not licensed by this project at all.
+
+## Dependencies
+
+All are permissively licensed and compatible with MIT. BruTile is Apache-2.0, which adds an
+express patent grant and a requirement to preserve its notices; the rest are MIT.
+
+| Package | Licence |
+|---|---|
+| [Mapsui](https://github.com/Mapsui/Mapsui) | MIT |
+| [BruTile](https://github.com/BruTile/BruTile) | Apache-2.0 |
+| [SkiaSharp](https://github.com/mono/SkiaSharp) | MIT |
+| [Silk.NET](https://github.com/dotnet/Silk.NET) | MIT |
+| [Avalonia](https://github.com/AvaloniaUI/Avalonia) (incl. Avalonia.Browser) | MIT |
+| [OpenTK.GLWpfControl](https://github.com/opentk/GLWpfControl) | MIT |
+
+## Map data in this repository
+
+`samples/Shared/cities/*.json` holds building footprints, heights and street centrelines baked
+from OpenStreetMap by `tools/MapGl.BakeCity`.
+
+> © OpenStreetMap contributors, available under the
+> [Open Database Licence](https://opendatacommons.org/licenses/odbl/) (ODbL).
+
+**The MIT licence does not apply to those files.** They are a derivative database, and ODbL's
+share-alike terms travel with them.
+
+The reading this repository works from — not legal advice, and the
+[licence text](https://opendatacommons.org/licenses/odbl/1-0/) governs — is that publishing a
+modified version of that data, or a database derived from it, means releasing it under ODbL with
+attribution, while using the data to *render* a map produces a "Produced Work", which need only
+carry the attribution above.
+
+## Tile services the samples use
+
+These are fetched at runtime and are **not** redistributed here. This project grants you no rights
+to them; each is the provider's to license, and the terms are theirs to change.
+
+- **OpenStreetMap** tiles — © OpenStreetMap contributors. Subject to the
+  [tile usage policy](https://operations.osmfoundation.org/policies/tiles/). The public servers are
+  volunteer-funded and are for development, not for production traffic.
+- **Esri World Imagery** — *Source: Esri, Vantor, Earthstar Geographics, and the GIS User
+  Community* (`Basemaps.EsriWorldImageryAttribution`).
+- **Esri World Transportation** — *Esri, HERE, Garmin, (c) OpenStreetMap contributors*
+  (`Basemaps.EsriWorldTransportationAttribution`).
+- **Esri World Topographic** — *Esri, and the GIS User Community.*
+
+  All three are subject to Esri's
+  [terms of use](https://doc.arcgis.com/en/arcgis-online/reference/terms-of-use.htm), which are the
+  authority. The reading this repository works from, taken from Esri's published summary rather
+  than from the binding Master Agreement, is that they permit only temporary caching while
+  connected and bar harvesting basemap tiles outside Esri's own content packages — which is why
+  the samples do not write Esri tiles to the disk cache. Satisfy yourself before relying on it;
+  there are also claims that non-Esri clients need an ArcGIS subscription, which this project has
+  not verified.
+- **Sentinel-2 cloudless 2016** (EOX) — attribution is a licence condition, and the wording is
+  prescribed, so reproduce it exactly:
+
+  > EOxCloudless https://cloudless.eox.at by EOX IT Services GmbH (Contains modified Copernicus
+  > Sentinel data 2016)
+
+  Released under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), per the layer's own
+  WMTS capabilities. That is the licence on the *data*; EOX's terms for the *tile service* that
+  hosts it are separate, and are the authority on how heavily it may be used. **Only the 2016 layer is CC BY.** Every EOX layer from 2018 onwards declares
+  [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/) and may not be used
+  commercially; `Basemaps.Sentinel2Cloudless()` requests the 2016 one for that reason. Exposed as
+  `Basemaps.Sentinel2CloudlessAttribution`.
+- **Canada Base Map – Transportation** (Natural Resources Canada) — under the
+  [Open Government Licence – Canada](https://open.canada.ca/en/open-government-licence-canada),
+  as declared by the
+  [dataset record](https://open.canada.ca/data/en/dataset/296de17c-001c-4435-8f9a-f5acab632e85).
+  The required credit, verbatim from the service's own `copyrightText`:
+
+  > © His Majesty the King in Right of Canada, as represented by the Minister of Natural
+  > Resources Canada
+
+  Exposed as `Basemaps.CanadaBaseMapAttribution`, with `(c)` in place of the © so the constant
+  stays plain ASCII. The licence identifier comes from the dataset record; its text sets out the
+  attribution wording and conditions, and is the authority.
+- **USGS The National Map** (imagery and topographic) — works of the United States federal
+  government are generally in the public domain, which is the basis this repository proceeds on;
+  USGS's own policy pages are the authority and some products carry third-party material. The
+  services' `copyrightText` fields read *"USDA, USGS The National Map: Orthoimagery"* and a longer
+  dataset list beginning *"USGS The National Map"*; the constants on `Basemaps` are shortened from
+  those and shown in the samples as a courtesy rather than as a requirement.
+- **AWS Terrain Tiles** (Mapzen Terrarium) — open data via the
+  [AWS Open Data programme](https://registry.opendata.aws/terrain-tiles/), carrying data from SRTM,
+  GMTED2010, NED, Natural Earth and others. See the dataset page for the full source list and its
+  attribution requirements.
+
+If you ship something built on this, display the attribution for whichever sources you use. The
+strings are exposed as constants on `Basemaps` and shown in every sample.

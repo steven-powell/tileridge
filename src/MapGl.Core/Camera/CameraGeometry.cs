@@ -1,0 +1,161 @@
+using System.Numerics;
+using Mapsui;
+
+namespace MapGl.Camera;
+
+/// <summary>
+/// Screen/ground conversions for a tilted camera. Mapsui's <c>ScreenToWorld</c> is only correct at
+/// pitch 0, so panning, zoom-at-cursor, hit-testing and tile selection all go through here instead.
+/// </summary>
+public static class CameraGeometry
+{
+    /// <summary>A ray from the eye through a screen point, in world metres.</summary>
+    public readonly record struct Ray((double X, double Y, double Z) Origin, (double X, double Y, double Z) Direction);
+
+    /// <summary>Builds the world-space ray through a screen point (device-independent pixels, origin top-left).</summary>
+    public static Ray ScreenToRay(this MapCamera cam, double screenX, double screenY)
+    {
+        var origin = (cam.CenterX, cam.CenterY);
+        var vp = cam.GetViewProjection(origin);
+        Matrix4x4.Invert(vp, out var inv);
+
+        var ndcX = (float)(2.0 * screenX / cam.Width - 1.0);
+        var ndcY = (float)(1.0 - 2.0 * screenY / cam.Height);
+
+        var pNear = Unproject(inv, new Vector3(ndcX, ndcY, -1f));
+        var pFar = Unproject(inv, new Vector3(ndcX, ndcY, 1f));
+
+        var dir = Vector3.Normalize(pFar - pNear);
+        return new Ray(
+            (pNear.X + origin.CenterX, pNear.Y + origin.CenterY, pNear.Z),
+            (dir.X, dir.Y, dir.Z));
+    }
+
+    private static Vector3 Unproject(Matrix4x4 invViewProj, Vector3 ndc)
+    {
+        var v = Vector4.Transform(new Vector4(ndc, 1f), invViewProj);
+        return new Vector3(v.X / v.W, v.Y / v.W, v.Z / v.W);
+    }
+
+    /// <summary>
+    /// Intersects the ray through a screen point with the ground plane.
+    /// Returns null when the point is at or above the horizon, which is a real case on a tilted view
+    /// and must be handled by callers rather than clamped silently.
+    /// </summary>
+    public static MPoint? TryScreenToGround(this MapCamera cam, double screenX, double screenY)
+        => cam.TryScreenToPlane(screenX, screenY, cam.GroundHeight);
+
+    /// <summary>Intersects the ray through a screen point with a horizontal plane at the given height.</summary>
+    public static MPoint? TryScreenToPlane(this MapCamera cam, double screenX, double screenY, double planeHeight)
+    {
+        var ray = cam.ScreenToRay(screenX, screenY);
+        if (ray.Direction.Z > -1e-9) return null;             // pointing up or parallel: no ground hit
+        var t = (planeHeight - ray.Origin.Z) / ray.Direction.Z;
+        if (t < 0) return null;
+        return new MPoint(ray.Origin.X + ray.Direction.X * t, ray.Origin.Y + ray.Direction.Y * t);
+    }
+
+    /// <summary>Projects a ground point to screen coordinates. <c>Visible</c> is false when it is behind the eye.</summary>
+    /// <summary>
+    /// Convenience for one-off queries; rebuilds the camera matrices each call. Use a
+    /// <see cref="GroundProjector"/> for anything repeated.
+    /// </summary>
+    public static (double X, double Y, bool Visible) GroundToScreen(this MapCamera cam, double worldX, double worldY)
+        => new GroundProjector(cam).ToScreen(worldX, worldY);
+
+    /// <summary>
+    /// Ground metres covered by one device-independent pixel at a given ground point.
+    /// This is what drives per-tile level of detail: near the bottom of a tilted view it approaches
+    /// the camera resolution, and it grows without bound towards the horizon.
+    /// </summary>
+    /// <summary>
+    /// Convenience for one-off queries. Anything calling this in a loop should build a
+    /// <see cref="GroundProjector"/> once instead: this rebuilds the camera matrices every call.
+    /// </summary>
+    public static double GroundResolutionAt(this MapCamera cam, double worldX, double worldY)
+        => new GroundProjector(cam).ResolutionAt(worldX, worldY);
+
+    /// <summary>
+    /// The visible ground polygon, as a quad in world metres.
+    /// Rays through the top corners can miss the ground entirely on a tilted view, so each corner is
+    /// capped at <paramref name="maxGroundDistance"/> metres from the centre; without that cap the
+    /// footprint and the tile count diverge as pitch approaches the horizon.
+    /// </summary>
+    /// <summary>
+    /// Visible ground as a polygon. With relief, the footprint is the union of the footprints on a
+    /// plane below and above the reference height, because terrain rising towards the camera pulls
+    /// nearer tiles into view than a single flat plane predicts.
+    /// </summary>
+    public static MPoint[] GetGroundPolygon(this MapCamera cam, double maxGroundDistance)
+    {
+        var atCentre = cam.GetGroundQuad(maxGroundDistance, cam.GroundHeight);
+        if (cam.ReliefRange <= 0) return atCentre;
+
+        var low = cam.GetGroundQuad(maxGroundDistance, cam.GroundHeight - cam.ReliefRange);
+        var high = cam.GetGroundQuad(maxGroundDistance, cam.GroundHeight + cam.ReliefRange);
+        return [.. atCentre, .. low, .. high];
+    }
+
+    public static MPoint[] GetGroundQuad(this MapCamera cam, double maxGroundDistance)
+        => cam.GetGroundQuad(maxGroundDistance, cam.GroundHeight);
+
+    public static MPoint[] GetGroundQuad(this MapCamera cam, double maxGroundDistance, double planeHeight)
+    {
+        Span<(double x, double y)> corners = stackalloc (double, double)[4];
+        corners[0] = (0, cam.Height);                           // bottom-left (nearest on a tilted view)
+        corners[1] = (cam.Width, cam.Height);                   // bottom-right
+        corners[2] = (cam.Width, 0);                            // top-right
+        corners[3] = (0, 0);                                    // top-left
+
+        var result = new MPoint[4];
+        for (int i = 0; i < 4; i++)
+        {
+            var (sx, sy) = corners[i];
+            var ray = cam.ScreenToRay(sx, sy);
+            MPoint pt;
+            if (ray.Direction.Z > -1e-9)
+            {
+                pt = CapAlongRay(cam, ray, maxGroundDistance);  // above the horizon
+            }
+            else
+            {
+                var t = (planeHeight - ray.Origin.Z) / ray.Direction.Z;
+                var gx = ray.Origin.X + ray.Direction.X * t;
+                var gy = ray.Origin.Y + ray.Direction.Y * t;
+                var dist = Math.Sqrt((gx - cam.CenterX) * (gx - cam.CenterX) + (gy - cam.CenterY) * (gy - cam.CenterY));
+                pt = dist > maxGroundDistance
+                    ? CapAlongRay(cam, ray, maxGroundDistance)
+                    : new MPoint(gx, gy);
+            }
+            result[i] = pt;
+        }
+        return result;
+    }
+
+    private static MPoint CapAlongRay(MapCamera cam, Ray ray, double maxGroundDistance)
+    {
+        // Flatten the ray onto the ground and walk the capped distance from the centre.
+        var dx = ray.Direction.X;
+        var dy = ray.Direction.Y;
+        var len = Math.Sqrt(dx * dx + dy * dy);
+        if (len < 1e-12) return new MPoint(cam.CenterX, cam.CenterY);
+        return new MPoint(cam.CenterX + dx / len * maxGroundDistance, cam.CenterY + dy / len * maxGroundDistance);
+    }
+
+    /// <summary>Default ground cap: a multiple of the untilted view height, which keeps tile counts sane.</summary>
+    public static double DefaultMaxGroundDistance(this MapCamera cam, double factor = 6.0)
+        => Math.Max(cam.Height, 1) * cam.Resolution * factor;
+
+    /// <summary>Axis-aligned bounds of the visible ground, for coarse culling and data fetching.</summary>
+    public static MRect GetVisibleExtent(this MapCamera cam, double? maxGroundDistance = null)
+    {
+        var quad = cam.GetGroundPolygon(maxGroundDistance ?? cam.DefaultMaxGroundDistance());
+        double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
+        foreach (var p in quad)
+        {
+            minX = Math.Min(minX, p.X); maxX = Math.Max(maxX, p.X);
+            minY = Math.Min(minY, p.Y); maxY = Math.Max(maxY, p.Y);
+        }
+        return new MRect(minX, minY, maxX, maxY);
+    }
+}

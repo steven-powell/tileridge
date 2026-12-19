@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>MapGl — Avalonia on WebAssembly</title>
+  <link rel="preload" id="webassembly" />
+  <script type="importmap"></script>
+  <script type="module" src="main.js"></script>
+  <style>
+    html, body { margin: 0; height: 100%; overflow: hidden; background: #16181d; }
+    /* Avalonia draws into its own canvas, so the map gets one of its own beside it.
+       Avalonia's browser backend does not hand a GL context to a custom control — see
+       docs/web-spikes.md — which is why the map is not inside an Avalonia control here. */
+    #shell { display: flex; height: 100vh; }
+    /* Avalonia's canvas is position:absolute, so its container must establish a positioning
+       context or it escapes to the whole viewport and covers the map. */
+    #avalonia-panel { width: 390px; flex: 0 0 390px; height: 100vh; position: relative; overflow: hidden; }
+    #mapgl { flex: 1 1 auto; height: 100vh; display: block; outline: none; }
+  </style>
+</head>
+<body>
+  <div id="shell">
+    <div id="avalonia-panel"></div>
+    <canvas id="mapgl"></canvas>
+  </div>
+</body>
+</html>

@@ -1,0 +1,158 @@
+// Page furniture for the standalone sample: the buttons that drive the map.
+//
+// The map itself needs none of this — it is one canvas. This file exists to show how a host page
+// talks to it: C# exports a couple of methods, the page imports them and wires them to ordinary
+// HTML, which is exactly what a Razor page or an MVC view would do.
+
+let exports = null;
+
+export function setExports(e) { exports = e; }
+
+export function setPlaces(newlineSeparatedNames) {
+  const host = document.getElementById('mapgl-places');
+  if (!host) return;
+  host.textContent = '';
+  newlineSeparatedNames.split('\n').forEach((name, i) => {
+    const b = document.createElement('button');
+    b.textContent = name;
+    b.onclick = () => exports?.Program.GoToPlace(i);
+    host.appendChild(b);
+  });
+}
+
+export function wireSpin() {
+  const b = document.getElementById('mapgl-spin');
+  if (!b) return;
+  b.onclick = () => {
+    const rate = Number(document.getElementById('mapgl-spin-rate')?.value ?? 12);
+    const on = exports?.Program.ToggleSpin(rate);
+    b.textContent = on ? 'Stop spinning' : 'Spin';
+    b.classList.toggle('on', !!on);
+  };
+}
+
+// Free sources first; Esri is last in the cycle. The label comes back from C# so the page never
+// has to keep its own copy of the list.
+export function wireBasemap() {
+  const sel = document.getElementById('mapgl-basemap');
+  if (!sel) return;
+
+  // Options come from the C# table, so the list cannot drift out of step with what the
+  // engine will actually load.
+  const labels = (exports?.Program.BasemapLabels() ?? '').split('\n').filter((s) => s.length);
+  sel.replaceChildren(
+    ...labels.map((label, i) => {
+      const o = document.createElement('option');
+      o.value = String(i);
+      o.textContent = label;
+      return o;
+    }),
+  );
+  sel.selectedIndex = exports?.Program.BasemapIndex() ?? 0;
+
+  const show = (text) => {
+    if (!text) return;
+    const [label, attribution] = text.split('\n');
+    const i = labels.indexOf(label);
+    if (i >= 0) sel.selectedIndex = i;
+    const a = document.getElementById('mapgl-attribution');
+    if (a) a.textContent = attribution ?? '';
+  };
+  sel.onchange = () => {
+    show(exports?.Program.SetBasemap(Number(sel.value)));
+    // Hand focus back, or the arrow keys walk the list instead of turning the camera.
+    document.getElementById('mapgl')?.focus();
+  };
+  // The credit line for the source already showing, not only for one chosen later: the default
+  // imagery is CC BY, so the attribution is a licence condition from the first frame.
+  show(exports?.Program.CurrentBasemap());
+}
+
+// ---- streamed 3D buildings --------------------------------------------------
+
+export function wireWorldBuildings() {
+  const b = document.getElementById('mapgl-world-buildings');
+  if (!b) return;
+  let on = false;
+  let poll = null;
+  b.onclick = async () => {
+    on = !on;
+    b.disabled = true;
+    setBuildingStatus(on ? 'resolving tile URL\u2026' : 'off');
+    const result = await exports?.Program.SetWorldBuildings(on);
+    // The buildings carry their own credit line, so the attribution has to be re-read.
+    refreshAttribution();
+    b.disabled = false;
+    b.textContent = on ? 'Hide world buildings' : 'World buildings';
+    b.classList.toggle('on', on);
+    if (result !== 'on' && on) { on = false; b.textContent = 'World buildings'; b.classList.remove('on'); }
+    setBuildingStatus(result);
+
+    // Tiles arrive over a few seconds; poll briefly so the count is not frozen at zero.
+    if (poll) { clearInterval(poll); poll = null; }
+    if (on) {
+      poll = setInterval(() => {
+        const s = exports?.Program.WorldBuildingStatus();
+        setBuildingStatus(s);
+        if (s === 'off') { clearInterval(poll); poll = null; }
+      }, 1000);
+    }
+  };
+}
+
+/// Re-reads the credit line. Exported so the buildings toggle can call it: the streamed
+/// footprints are OpenStreetMap's under ODbL and must be credited while they are on screen.
+export function refreshAttribution() {
+  const text = exports?.Program.CurrentBasemap();
+  if (!text) return;
+  const a = document.getElementById('mapgl-attribution');
+  if (a) a.textContent = text.split('\n')[1] ?? '';
+}
+
+function setBuildingStatus(text) {
+  const label = document.getElementById('mapgl-world-building-status');
+  if (label) label.textContent = text ?? '';
+}
+
+// ---- markers ---------------------------------------------------------------
+//
+// This is the pattern an ASP.NET page would use: the page owns the data, calls AddMarker for each
+// pin, and is told which one was clicked. Nothing here knows anything about the renderer.
+
+export function wireMarkers() {
+  const b = document.getElementById('mapgl-markers');
+  if (!b) return;
+  let on = false;
+  b.onclick = () => {
+    on = !on;
+    const count = exports?.Program.ShowDemoMarkers(on) ?? 0;
+    b.textContent = on ? 'Hide markers' : 'Show markers';
+    b.classList.toggle('on', on);
+    setMarkerStatus(on ? `${count} pins \u2014 click one` : 'Markers off');
+  };
+}
+
+export function markerClicked(id, x, y, groundMetres) {
+  setMarkerStatus(`Clicked: ${id || '(unnamed)'}${groundMetres ? ` at ${Math.round(groundMetres)} m` : ''}`);
+}
+
+function setMarkerStatus(text) {
+  const label = document.getElementById('mapgl-marker-status');
+  if (label) label.textContent = text;
+}
+
+// The city arrives after the map is already drawing, so its button is only wired up once the
+// baked district has actually loaded.
+export function setCity(description) {
+  const label = document.getElementById('mapgl-city');
+  if (label) label.textContent = description;
+  const b = document.getElementById('mapgl-traffic');
+  if (!b) return;
+  b.disabled = false;
+  b.classList.add('on');
+  b.onclick = () => {
+    const on = exports?.Program.ToggleTraffic();
+    b.textContent = on ? 'Hide traffic' : 'Show traffic';
+    b.classList.toggle('on', !!on);
+  };
+}

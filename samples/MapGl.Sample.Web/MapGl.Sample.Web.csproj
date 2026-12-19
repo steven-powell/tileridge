@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk.WebAssembly">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-browser</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
+    <!-- Skia's native build has to be linked in for tile decoding to work in the browser. -->
+    <WasmBuildNative>true</WasmBuildNative>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\MapGl.Web\MapGl.Web.csproj" />
+    <PackageReference Include="SkiaSharp.NativeAssets.WebAssembly" Version="4.151.2" />
+  </ItemGroup>
+
+
+  <!-- The baked district of buildings and streets.
+       It is copied into this project's own wwwroot before the build rather than linked in:
+       a linked Content item reaches the output folder but never joins the static web asset
+       manifest, and the dev server then answers requests for it with 200 and an empty body. -->
+  <Target Name="CopyBakedCities" BeforeTargets="BeforeBuild">
+    <ItemGroup>
+      <BakedCity Include="$(MSBuildProjectDirectory)\..\Shared\cities\*.json" />
+    </ItemGroup>
+    <Copy SourceFiles="@(BakedCity)" DestinationFolder="$(MSBuildProjectDirectory)\wwwroot\cities" SkipUnchangedFiles="true" />
+  </Target>
+  <ItemGroup>
+    <!-- Shared by all four heads so the marker demo cannot drift between them. -->
+    <Compile Include="..\Shared\DemoMarkers.cs" Link="DemoMarkers.cs" />
+  </ItemGroup>
+
+</Project>

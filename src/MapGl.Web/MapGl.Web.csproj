@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk.Razor">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0-browser</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <LangVersion>latest</LangVersion>
+    <!-- Ships its wwwroot as static web assets, so a host page finds the JS at
+         _content/MapGl.Web/mapgl-webgl.js without copying anything by hand. -->
+    <StaticWebAssetBasePath>_content/MapGl.Web</StaticWebAssetBasePath>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\MapGl.Core\MapGl.Core.csproj" />
+  </ItemGroup>
+
+</Project>

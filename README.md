@@ -1,0 +1,1178 @@
+# MapGl
+
+An OpenGL map renderer for **Avalonia** and **WPF**, built on **Mapsui**'s map model and
+**BruTile**'s tile sources, supporting multiple viewing perspectives — classic 2D, or tilted
+to 30/45/60 degrees with true perspective.
+
+![perspectives](docs/perspectives.png)
+
+## Why this is a renderer rather than a Mapsui back end
+
+Mapsui's `Viewport` is `(CenterX, CenterY, Resolution, Rotation, Width, Height)`. There is no
+pitch field, and `IMapRenderer.Render` is built around that viewport, so a tilted view cannot be
+expressed through it. Implementing `IMapRenderer` in OpenGL would also mean reimplementing every
+style and widget renderer Mapsui has.
+
+MapGl therefore keeps Mapsui as the **model and tile pipeline** — `Map`, `TileLayer`, projections,
+`MPoint`/`MRect`, BruTile schemas and sources — and supplies its **own camera and GL renderer**.
+2D is not a separate path: it is simply `Pitch = 0`, and unit tests hold it to Mapsui's own
+`ScreenToWorld`/`WorldToScreen` to sub-pixel tolerance.
+
+## What it does and does not draw
+
+**Scope in one line:** this is a BruTile-fed OpenGL tile renderer with a Mapsui interop shim.
+It is *not* an OpenGL back end for Mapsui — Mapsui's own renderers, styles, widgets and
+`Navigator` are not involved in drawing.
+
+| | |
+|---|---|
+| ✅ Raster tile layers | BruTile `ITileSource` over a **power-of-two quadtree in EPSG:3857** (see below) |
+| ✅ 2D, tilted and animated perspectives | orthographic or perspective, pitch 0–85, bearing |
+| ✅ Per-tile level of detail | fine near the viewer, coarse towards the horizon |
+| ✅ 3D terrain | real elevation, from AWS Terrain Tiles or any Terrarium-encoded source |
+| ✅ Aerial imagery | Sentinel-2 cloudless by default, Esri selectable — see [Basemaps and overlays](#basemaps-and-overlays) |
+| ✅ One transparent overlay | roads and labels composited over the basemap in the same pass |
+| ✅ Relief shading | directional hillshade from the elevation data, with light direction |
+| ✅ 3D buildings, cars and people | extruded OpenStreetMap footprints with instanced traffic — see [The 3D city](#the-3d-city) |
+| ✅ Streamed 3D buildings worldwide | vector tiles from OpenFreeMap, anywhere the data exists — see [Buildings anywhere](#buildings-anywhere) |
+| ✅ Markers you can click | pins that stand on the terrain and hit-test in screen space — see [Markers](#markers) |
+| ✅ Runs in a browser | the same engine on WebGL2, via WebAssembly — see [On the web](#on-the-web) |
+| ❌ Vector layers, labels, widgets | **not rendered** — see [Limitations](#limitations) |
+
+### Free sources, and why they are the default
+
+Every source below is keyless and CORS-enabled. The samples open on a free one and keep Esri
+selectable rather than removing it, because Esri's imagery is genuinely better — the trade is a
+licensing one, not a quality one.
+
+| Source | Coverage | Levels | Licence | Cached to disk |
+|---|---|---|---|---|
+| **Sentinel-2 cloudless 2016** (EOX) — *default* | global | 0–18 | CC BY 4.0 | yes |
+| OpenStreetMap | global | 0–19 | ODbL | yes, 30 days |
+| **Canada Base Map** (NRCan) | Canada | 0–15 | Open Government Licence – Canada | yes |
+| USGS Imagery | United States | 0–16 | US public domain | yes |
+| USGS Topo | US to 16, elsewhere to 12 | 0–16 | US public domain | yes |
+| Esri World Imagery / Transportation / Topo | global | 0–19/21 | Esri's terms | **no** |
+
+Two of those need care, and both were settled by reading the services themselves rather than
+documentation about them:
+
+- **EOX publishes a layer per year, and only one of them is free of a non-commercial clause.**
+  The unyeared `s2cloudless_3857` — titled "Sentinel-2 cloudless layer for 2016" — declares
+  CC BY 4.0 in its own WMTS capabilities. Every layer from 2018 on declares CC BY-NC-SA 4.0.
+  `Basemaps.Sentinel2Cloudless()` uses the 2016 one deliberately. It is a 10 m mosaic, so past
+  about level 14 it is upsampled and visibly softer than Esri's aerial.
+- **USGS *imagery* does not 404 outside the United States** — not at first. To level 12 it
+  answers HTTP 200 with a byte-identical pure white JPEG, which would be drawn as white over the
+  whole of Canada; it is rejected by hash, the same mechanism as Esri's grey placeholder. Past
+  level 12 it answers a real 404, which needs no filter. **USGS *topo* is different**: measured
+  over Ottawa, Vancouver and Yellowknife it draws real cartography to level 12, so it carries no
+  filter at all.
+
+The licences above are the identifiers each provider publishes — EOX's in its own WMTS
+capabilities, Canada's in its dataset record, USGS's by virtue of being a US federal work. The
+hosted *services* carry their own usage terms, which are not the same thing as the data licence
+and are the provider's to change; read them before you depend on any of this in production. That
+distinction is what the Esri caching carve-out below turns on.
+
+### Canada, and why the obvious service does not work
+
+Natural Resources Canada's best-known basemaps — `CBMT3978`, `CBCT3978` — are published in
+**EPSG:3978, Canada Atlas Lambert**. Their WMTS advertises one tile matrix set, `default028mm`,
+and no Web Mercator. Addressed as a Mercator XYZ tile the service returns **HTTP 200 and a fully
+transparent image**, so it fails silently rather than visibly.
+
+The renderer assumes a Web Mercator power-of-two quadtree everywhere — camera, ground plane,
+elevation tile keys — so 3978 is a projection change, not a configuration change.
+
+NRCan also publishes **`CBMT_CBCT_GEOM_3857`**, which is the same cartography on the standard
+Web Mercator grid: verified 256 pixels, levels 0–23 advertised, origin
+`(-20037508.343, 20037508.343)` and a top resolution of `156543.0339`. That is exactly what the
+tile selector expects, so it needs no new code at all. `Basemaps.CanadaBaseMap()` uses it.
+
+Lettering is a separate service, `CBMT_TXT_3857`, which suits the overlay slot: it shares one
+quadtree with the geometry, so tile selection is identical for both. `Basemaps.CanadaBaseMapLabels()`
+returns it, and `CanadaBaseMapLabels(french: true)` returns the French service.
+
+Two limits found by probing, not by reading: tiles stop at **level 15** (about 4.8 m per pixel),
+and coverage is Canada only, answering a clean **404** elsewhere. The 404 is the good kind of
+failure — the loader treats it as permanent and falls back to a coarser tile.
+
+### Which tile sources actually work
+
+The renderer assumes the common web-map arrangement: contiguous integer zoom levels where each
+level has twice the linear resolution of the one above it, in EPSG:3857. That covers OSM, most
+XYZ/TMS services, `GlobalSphericalMercator` WMTS layers and MBTiles built on that grid.
+
+It is **not** a general WMTS client: a schema with non-power-of-two level ratios, non-contiguous
+levels, or a different CRS will mis-select tiles, because `TileKey.Parent`, the child indices and
+the camera all assume that grid. **Verified against OpenStreetMap, Esri World Topo, Esri World
+Imagery and Esri World Transportation**; treat anything else as untested.
+
+## Basemaps and overlays
+
+`MapGl.Tiles.Basemaps` has keyless sources, all 256-pixel EPSG:3857 quadtrees in OSM row order:
+
+```csharp
+engine.SetTileSource(Basemaps.Sentinel2Cloudless(userAgent));          // free aerial, CC BY 4.0
+engine.SetOverlaySource(Basemaps.EsriWorldTransportation(userAgent));  // roads + labels, transparent
+engine.OverlayOpacity = 0.8f;                                          // fade without unloading
+engine.ClearOverlaySource();                                           // remove
+```
+
+Bing and HERE imagery are deliberately absent: both need an API key.
+
+**The overlay is composited in the same draw pass**, as a second sampler, rather than drawn as a
+second pass over the same geometry. A second pass would apply the distance fade twice, redraw the
+skirts, and depend on depth-equal behaviour that Avalonia's 16-bit depth buffer makes risky.
+
+Three things about overlays are worth knowing before you point one at another service:
+
+- **It must share the basemap's quadtree.** Tile selection runs once, against the basemap's
+  schema, and the overlay is looked up by the same keys.
+- **It may stop shallower.** Esri's roads end at level 19 and return *fully transparent* tiles past
+  it rather than finer ones, so the overlay's deepest tile is stretched over deeper imagery
+  instead of the roads simply vanishing.
+- **It is decoded premultiplied.** Esri's road tiles store RGB(0,0,0) under every clear pixel, so
+  with straight alpha a (200,200,190) road pixel interpolates to (100,100,95) at its antialiased
+  edge — a dark fringe along every road, made worse by mipmapping.
+- **Its labels are raster, so they tilt with the ground.** Street names are baked into the tiles
+  and are draped on the terrain like everything else: they lean away towards the horizon and
+  stretch over slopes. Upright, screen-facing labels would need vector text, which this renderer
+  does not draw.
+- **It does not turn itself off for a labelled basemap.** Roads stay on over OpenStreetMap and
+  Esri Topographic, which already have their own roads and labels, so names appear twice. The
+  overlay is aimed at aerial imagery; turn it off (`O` in the samples) for the others.
+
+### Aerial coverage is uneven, and the gaps are not 404s
+
+Esri's World Imagery answers **every** out-of-coverage request with HTTP 200 and a byte-identical
+grey "Map data not yet available" JPEG. Nothing downstream can tell that from imagery, so it would
+be cached and drawn over the perfectly good coarser tile that should show instead.
+
+`PlaceholderTileFilter` rejects it by SHA-256, which turns it into a permanent failure, and the
+renderer then falls back to the nearest ancestor that does have imagery. Measured depth where
+imagery runs out: **London 19, Manhattan 20, Amsterdam 21**, open ocean 13. Asking past that costs
+one rejected request per tile, remembered thereafter.
+
+If a server changes its placeholder the hash stops matching and the tile is merely drawn as
+before, so a stale entry costs nothing.
+
+## On the web
+
+The same engine runs in a browser. Nothing is ported to JavaScript: `MapGl.Core` is compiled to
+WebAssembly and draws through WebGL2, which is GLES 3.0, so the shaders are the ones the desktop
+already uses under ANGLE.
+
+```bash
+dotnet publish samples/MapGl.Sample.Web -c Release          # the embeddable control
+dotnet publish samples/MapGl.Sample.Avalonia.Web -c Release # Avalonia, in the browser
+```
+
+Serve the resulting `bin/Release/net10.0-browser/publish/wwwroot` from any static web server that
+sends `application/wasm` for `.wasm`. Requires the `wasm-tools` workload.
+
+### Embedding it
+
+The integration surface is one canvas:
+
+```html
+<canvas id="mapgl" style="width:100%; height:100%"></canvas>
+<script type="module" src="main.js"></script>
+```
+
+Copy the published `wwwroot` into your site — a Razor Page, an MVC view or a plain HTML file — and
+the map attaches itself. `_content/MapGl.Web/` carries the two JavaScript modules; module paths
+resolve relative to the application base, so mounting the app under `/maps/` works unchanged.
+There is no server-side .NET requirement: the output is static files.
+
+```csharp
+var view = await MapGlView.CreateAsync("mapgl");   // null when the browser has no WebGL2
+view.UseDefaultSources();
+view.GoTo(centerX: -13554253, centerY: 5912730, resolution: 24, pitch: 55);
+```
+
+### What is different in a browser
+
+- **The draw list crosses into JavaScript once per frame, not once per GL call.** A crossing costs
+  about 4.6 microseconds — 47x a WebGL call made from JavaScript — and the renderer issues roughly
+  thirteen calls per tile. Mirroring GL would have spent ~13 ms a frame on interop alone at 220
+  tiles. `IGlDevice` is therefore shaped around the renderer, not around OpenGL: bounded work
+  (texture uploads, buffer writes) stays one-for-one, and the per-tile loop is a single call.
+- **Smaller budgets.** 100 tiles rather than 220, and a texture cache comfortably larger than the
+  selection — if the cache is smaller than a frame's working set the map re-uploads forever.
+- **Decoding costs about 8 ms a tile** through Skia on the one browser thread, against roughly 1 ms
+  on the desktop, so fewer tiles are uploaded per frame to keep the page responsive while they
+  stream in.
+- **Frame time is about 2 ms standing still and 9 ms while panning**, for 150 tiles on the Mono
+  interpreter. Drawing is 0.3 ms of that — WebGL and the interop boundary were never the cost.
+  Publishing with `-p:RunAOTCompilation=true` takes panning to 7.3 ms, for three times the
+  download (2.8 MB to 8.5 MB brotli) and about two and a half extra minutes of build. The default
+  stays interpreted. See [docs/web-spikes.md](docs/web-spikes.md).
+- **It idles.** The page draws only when something asks it to, exactly as the desktop hosts do.
+
+### The Avalonia WebAssembly sample
+
+`Avalonia.Browser` does **not** give a custom control a GL context — `OnOpenGlInit` never fires,
+verified with a laid-out, visible control and WebGL2 confirmed active on Avalonia's own canvas
+(docs/web-spikes.md). So the map keeps its own `<canvas>` and Avalonia renders its UI beside it,
+in the same page and the same WebAssembly module. Avalonia controls drive the map through the
+same `MapGlView` API.
+
+One consequence worth knowing: because they are two separate canvases, Avalonia controls cannot
+overlap the map. Panels sit beside it, not floating on top of it.
+
+## Quick start
+
+```csharp
+// Avalonia
+var map = new MapGl.Avalonia.MapGlControl();
+map.SetTileSource(MapsuiInterop.OpenStreetMapSource("MyApp/1.0 (+https://example.com)"));
+map.Camera.CenterX = 544000;      // EPSG:3857 metres
+map.Camera.CenterY = 6868000;
+map.Camera.Resolution = 19.1;     // metres per pixel
+map.SetPerspective(MapPerspective.Tilted45);
+```
+
+```csharp
+// WPF — same engine, same behaviour
+var map = new MapGl.Wpf.MapGlControl();
+map.SetTileSource(MapsuiInterop.OpenStreetMapSource("MyApp/1.0 (+https://example.com)"));
+map.SetPerspective(MapPerspective.Tilted45);
+```
+
+Reuse an existing Mapsui map, or any BruTile source:
+
+```csharp
+var source = existingMapsuiMap.FindTileSource();         // first TileLayer in the map
+var source = KnownTileSources.Create(KnownTileSource.EsriWorldTopo).ToByteSource();
+foreach (var l in existingMapsuiMap.UnsupportedLayers()) // vector layers this renderer skips
+    Console.WriteLine($"not drawn: {l.Name}");
+```
+
+## Perspectives
+
+`MapPerspective` presets: `TopDown2D` (orthographic), `TopDownPerspective`, `Tilted30`,
+`Tilted45`, `Tilted60`. Transitions are eased by default (`CameraAnimator`), with zoom
+interpolated geometrically and bearing turning the short way round.
+
+Pitch is continuous — `engine.SetPitch(37.5)` — and clamped to `Camera.MaxPitch` (default 60).
+The clamp is deliberate: past roughly 60 degrees the visible ground runs towards the horizon and
+the tile count diverges.
+
+## Architecture
+
+```
+MapGl.Core                     no UI dependency; fully testable
+├── Camera/MapCamera           centre, resolution, bearing + pitch; view/projection matrices
+├── Camera/CameraGeometry      screen↔ground rays, ground footprint, per-point resolution
+├── Camera/CameraAnimator      eased transitions between perspectives
+├── Tiles/TilePyramid          quadtree descent → per-tile level of detail, budgeted
+├── Tiles/TileLoader           async fetch + Skia decode off-thread, cancellation, dedupe
+├── Rendering/TileRenderer     one shared unit quad, per-tile uniforms, coarse→fine
+├── Rendering/TileTextureStore GL textures with LRU eviction (GL thread only)
+├── Gl/GlProcLoader            one Silk.NET GL for both hosts (Avalonia proc table, or WGL)
+└── Interop/MapsuiInterop      Viewport ↔ camera, Mapsui/BruTile sources
+
+MapGl.Avalonia   OpenGlControlBase shell   │  MapGl.Wpf   GLWpfControl shell
+```
+
+Both controls are thin: all behaviour lives in `MapGlEngine`, so the two hosts render identically.
+
+### Per-tile level of detail
+
+This is what makes tilt viable. A 45-degree view sees a trapezoid far larger than the 2D extent;
+requesting it at one uniform resolution needs hundreds of tiles. (Mapsui's own `TileLayer` caps
+this and returns *zero* fetch jobs past its limit, so the naive approach silently renders nothing.)
+
+`TilePyramid` instead descends the quadtree and stops where a tile is already detailed enough for
+the screen area it covers. Measured on a 1280×720 view over Amsterdam:
+
+| pitch | tiles | levels used |
+|---|---|---|
+| 0°  | 66  | 14 |
+| 30° | 54  | 13–14 |
+| 45° | 64  | 13–14 |
+| 60° | 107 | 12–15 |
+
+Selection is budgeted (`TileSelectionOptions.MaxTiles`, default 220) and breadth-first, so running
+out of budget leaves a complete coarser layer rather than a half-finished fine one with holes.
+Missing tiles fall back to a resident coarser ancestor, so the map degrades to blur, never to gaps.
+
+## Verified contexts
+
+The same renderer and shaders were run on both back ends:
+
+| Host | Context reported |
+|---|---|
+| WPF (GLWpfControl) | `GL 3.3 — NVIDIA GeForce RTX 2070` (desktop GL via WGL), **24-bit depth** |
+| Avalonia (Windows) | `GLES 3.0 — ANGLE / Direct3D11`, **16-bit depth** |
+
+The depth buffer differs by host: WPF hands over 24 bits, Avalonia/ANGLE only 16. The engine probes
+`GL_FRAMEBUFFER_ATTACHMENT_DEPTH_SIZE` on its first frame and raises the near plane when depth is
+shallow, because terrain needs a usable depth range rather than all the precision spent in the
+first few metres.
+
+On both hosts the following were exercised live, not merely compiled: tilting to 45° and 65°,
+holding tilt against its clamp, swapping the tile source at runtime, and detaching and
+re-attaching the control.
+
+The 3D city was opened and looked at on **all four heads** — WPF on desktop GL, Avalonia on
+ANGLE, the standalone page and Avalonia on WebAssembly, both of those on WebGL2 in Chrome. The
+instanced draw path is the same code in every case; only the backend implementation differs.
+
+`GlCapabilities` queries the driver at runtime and selects the matching GLSL header
+(`#version 330 core` or `#version 300 es`), rather than assuming either.
+
+## 3D terrain
+
+![terrain](docs/terrain.png)
+
+```csharp
+map.Engine.SetTerrainSource(TerrainSource.AwsTerrarium("MyApp/1.0 (+https://example.com)"));
+map.Engine.TerrainOptions.Exaggeration = 1.5;   // 1.0 is true to life
+```
+
+Elevation comes from [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) (the Mapzen
+*Terrarium* encoding): public, keyless, levels 0–15. Any XYZ source using the same encoding works.
+
+**How it fits together**
+
+- Heights are decoded **on the CPU**, never sampled as a colour texture. Terrarium packs elevation
+  across RGB as `(R*256 + G + B/256) - 32768`, so mipmapping or filtering it as an image turns a
+  256 m carry in the red channel into a ±128 m spike. The CPU copy is needed anyway, for the camera.
+- Each tile takes heights from the elevation tile **three levels coarser**, sampled over a
+  sub-rectangle. That yields exactly 32 posts across a 32-quad mesh, lets one elevation tile serve
+  64 imagery tiles, and makes imagery past level 15 need no special case.
+- Every tile draws **its own extent**, even when borrowing a coarser tile's texture or heights.
+  Nothing overlaps, so depth testing is enough; an ancestor drawn across its own children would
+  z-fight once the geometry is displaced.
+- Tiles carry **skirts** — a ring of vertices dropped below each edge. Neighbours are drawn at
+  different detail levels by design, so without skirts the mismatch shows as cracks to the sky.
+- Heights are scaled by **1/cos(latitude)**. Web Mercator stretches horizontal distance, so raw
+  metres would show relief at about 68% of true steepness at Rainier, and worse nearer the poles.
+- The camera's reference plane **rides the terrain** under the centre of the view. Left at zero,
+  the eye ends up inside the mountain: at 2 m/px and 45° it sits ~1.2 km up, and Rainier is 4.4 km.
+- Imagery is never held back for elevation. Tiles draw flat and are rebuilt when heights arrive.
+
+**Options** (`Engine.TerrainOptions`): `Enabled`, `Exaggeration`, `ClampBelowSeaLevelTo`,
+`MaxLevel`, `LevelOffset`, `GridResolution`, `SkirtFactor`, `MinSkirtMetres`.
+
+### Relief shading
+
+```csharp
+engine.HillshadeStrength = 0.7;      // 0..1
+engine.SetLight(315, 45);            // azimuth clockwise from north, altitude above horizon
+```
+
+Both are **draw-time uniforms**: moving them re-lights the view without refetching a tile or
+rebuilding a mesh. The default is 0, because the engine cannot tell what a tile source is and the
+right answer depends on it:
+
+- **Flat-coloured basemaps gain the most.** OpenStreetMap and topographic tiles carry no lighting
+  of their own, so shading is the only thing that makes the ground read as three-dimensional from
+  directly above.
+- **Aerial photography is already lit.** The sun was shining when the photograph was taken, so
+  shading it again double-darkens every slope. The samples set strength per basemap for this
+  reason: 0 for aerial, 0.7 for OpenStreetMap, 0.6 for topographic.
+- **315° (north-west) is the cartographic convention.** Lit from the south-east, most people read
+  the relief inverted — valleys look like ridges.
+
+#### How it works, and why it survives the exaggeration slider
+
+Each vertex stores the ground's **slope** alongside its height — `(height, dh/du, dh/dv)`, with u
+east and v north across the tile — rather than a finished normal. The shader scales height and
+slope by the same vertical factor, so exaggeration changes the lighting as well as the shape, and
+the slider still rebuilds nothing. Shading is applied to the basemap *before* the overlay is
+composited, so road labels stay legible on dark slopes.
+
+Slope is differenced one elevation pixel either side of each vertex, in elevation-tile space
+rather than between mesh vertices. Past imagery level 18 the vertices are closer together than
+the elevation pixels, and differencing between them would shade the interpolation facets instead
+of the ground.
+
+At an elevation tile's own edge both the height and that difference reach past the tile, and
+clamping there is what used to draw a thin line down every elevation tile boundary. Each side read
+its own outermost pixel centre, a whole pixel apart — about 38 m of ground at level 12 — so the
+two surfaces met at different heights, roughly 11 m apart on a steep slope, and the skirt covering
+that step became visible once the ground was lit.
+
+`HeightNeighbours` supplies the adjacent elevation tiles where they are already resident, and
+sampling interpolates across the join instead of clamping at it, so both sides compute the same
+height *and* the same slope. Measured on Rainier's flank: the brightness step at the boundary fell
+from **1.65x** the surrounding columns to **1.12x**, against **1.07x** at an ordinary tile edge.
+Removing the neighbours takes it to **8.57x**, which is what the harness check guards.
+
+A mesh is rebuilt when a neighbour that was missing arrives — only ever when the set *grows*, so a
+tile at the edge of the loaded area whose neighbour never comes does not rebuild forever. Only the
+sides a tile's sub-rectangle actually touches are requested, so the 36 interior tiles of every 64
+need no neighbour and are never rebuilt for one.
+
+#### Shading only darkens
+
+The lighting factor is clamped to `[0.30, 1.0]`. Letting it brighten burns out light basemaps:
+unclamped it reaches `1/sin(altitude)`, about 1.41 at 45 degrees, and Rainier's snow on
+OpenStreetMap already sits near 240, so even a 1.18 ceiling pushed **a quarter of the frame to
+pure white**. Relief still reads, because the slopes facing away darken — this is how a
+cartographic hillshade works. The floor is ambient light, keeping those slopes off black. Level
+ground has a ratio of exactly 1 and passes through untouched at any strength.
+
+## The 3D city
+
+Press **Amsterdam 3D** in any sample. You get extruded building footprints with traffic and
+pedestrians moving along the real street centrelines, on all four heads — WPF, Avalonia, the
+standalone web page and Avalonia on WebAssembly.
+
+![Amsterdam in 3D](docs/city.png)
+
+That shot is on Esri's aerial, which is sharper than the Sentinel-2 default — press `S` to reach
+it. On the free imagery expect a softer picture at street level: Sentinel-2 is a 10 m mosaic and
+the city view runs at about 0.25 m per pixel.
+
+### Why Amsterdam, and why that zoom
+
+The place and the zoom are not a matter of taste; they are the only combination that shows both
+things at once, and the arithmetic says so.
+
+A car is 4.4 m long. `Camera.Resolution` is **map units** per pixel, and Mercator stretches those
+by 1.64 at this latitude, so a car is `4.4 x 1.64 / resolution` pixels across:
+
+| `Camera.Resolution` | metres/pixel | frame width | a car is |
+|---|---|---|---|
+| 0.25 | 0.15 | 137 m | 29 px |
+| 0.8 | 0.49 | 440 m | 9 px |
+| 2.0 | 1.22 | 1100 m | 4 px |
+| 24 (the default view) | 14.6 | 13 km | **0.3 px** |
+
+So vehicles need roughly 1 m/pixel or closer. But the camera also has to clear the rooftops: at
+`resolution` 0.25 and 55° of pitch the eye sits about **63 m** above the ground. The tallest
+building in a Times Square extract is **81 m**, so a Manhattan street-level view puts the camera
+*inside* a block. Amsterdam's buildings run to a median of 15.5 m and a 99th percentile of 29.5 m,
+which the eye clears at every zoom worth using.
+
+`Amsterdam 3D` therefore opens at `resolution` **0.8** — 440 m across, cars 9 px, eye ~200 m up.
+
+### Where the data comes from
+
+`tools/MapGl.BakeCity` queries [Overpass](https://overpass-api.de/) once and writes a compact
+file. It is a **build-time** tool: Overpass takes 35–60 seconds for a few blocks, which is fine
+once and unusable at run time, so nothing fetches it while the map is running.
+
+```
+dotnet run --project tools/MapGl.BakeCity -- Amsterdam 52.3655 4.8920 52.3710 4.9010 \
+    samples/Shared/cities/amsterdam.json
+```
+
+The shipped district is 825 buildings and 122 streets in 266 KB. Heights come from the `height`
+tag where present (86% of them here), then `building:levels` x 3.2 m, then an 8 m default.
+
+### Objects have to stand on the ground, and the ground is noisy
+
+Over this district the elevation data spans **4.3 m to 13.8 m**, about 9.5 m — and a car is 1.5 m
+tall. Placing the whole district at one height, sampled at its centre, buried **every single
+vehicle** at the district view. The instance count still read a cheerful 481.
+
+That spread is not relief. Amsterdam is flat and close to sea level; probing the dataset shows
+open water at 3.6–8.7 m and a dense block reading *lower* than an open square:
+
+| | elevation |
+|---|---|
+| IJ, wide open water | 3.7 m |
+| Oosterdok, open water | 3.6 m |
+| Amstel, mid-channel | 8.7 m |
+| Dam square, open paving | 13.7 m |
+| dense block, Nieuwmarkt | 6.5 m |
+
+Water cannot have a building on it, so this is dataset error, not buildings and not terrain —
+several metres of it, over a city that is genuinely flat. The renderer still has to follow it,
+because the ground it *draws* has those bumps in it, and anything that does not follow them is
+underground. So each vertex of the building mesh carries its own ground elevation, and each
+vehicle samples the street it is on.
+
+The practical consequence: **over flat cities the ground under the district is bumpier than
+reality**, and vehicles rise and fall by a metre or two as they drive. Switch the 3D ground off
+and everything sits on a flat plane, which for Amsterdam is closer to the truth.
+
+### Using it yourself
+
+```csharp
+engine.Scene = CityScene.TryLoad("cities/amsterdam.json");   // null if the file is not there
+engine.ShowMovers = false;                                   // buildings only
+engine.MinModelPixels = 1.5;                                 // below this, models stop drawing
+```
+
+In the browser, `MapGlView.LoadCityAsync("cities/amsterdam.json")` fetches it instead.
+
+### What to know before relying on it
+
+- **Only the baked districts have buildings.** There is no streaming of footprints; bake another
+  bounding box to add one. A large bbox makes Overpass time out — a few blocks at a time.
+- **`way[building]` misses multipolygon relations**, so a handful of buildings with courtyards or
+  inner holes are absent, and any that are present are drawn without their holes.
+- **Every street vertex and every building has its own ground height**, sampled from the same
+  elevation the terrain mesh is built from. That is not a refinement — see below.
+- **Traffic is decorative, not a simulation.** Vehicles follow street centrelines offset to one
+  side at a constant speed. They pass through each other, and ignore junctions and traffic lights.
+  On reaching the end of a street a vehicle does not turn — it **disappears and reappears** at the
+  start of another one, chosen at random.
+- **The traffic re-uploads every instance every frame**, which is one interop crossing per mesh in
+  the browser. Hundreds are fine; tens of thousands would need a different approach.
+- **Extrusions over aerial photography double up**: the photo already shows the buildings, leaning
+  away from the camera. Press **S** for the OpenStreetMap basemap, where the footprints and the
+  extrusions are the same data and agree exactly.
+
+## Buildings anywhere
+
+`CityScene` draws a district somebody baked into a file. `BuildingTileLayer` draws buildings
+wherever the source has them, by fetching vector tiles:
+
+```csharp
+var source = await BuildingSources.OpenFreeMapAsync();
+if (source is not null) engine.SetBuildingSource(source);
+```
+
+Measured live: **102,441 buildings over Manhattan in 35 tiles at 3.0 ms a frame in Chrome**, and
+35,376 in 12 tiles on the desktop at a closer zoom. Nothing is baked at either.
+
+### Where the footprints come from
+
+Two keyless sources were measured at Manhattan, Toronto and Amsterdam before either was chosen —
+not recalled, fetched and decoded:
+
+| | latency | tile size | buildings in a Manhattan z14 tile | heights |
+|---|---|---|---|---|
+| **OpenFreeMap** (used) | 0.12–0.16 s | 0.58–0.92 MB | 1,537 features | `render_height` on **100%** |
+| VersaTiles | 0.94–1.09 s | 0.43–0.68 MB | 4,777 features | `height` on 95% |
+
+Both answer `Access-Control-Allow-Origin: *`, so the browser build needs no proxy, and both are a
+Web Mercator quadtree, so the existing loader, retry logic and disk cache apply unchanged.
+
+OpenFreeMap wins on latency by about 7× and carries `render_height` on every footprint — the
+OpenMapTiles schema resolves building levels into metres for you, which is why there are no gaps.
+Heights are real: the tallest at Manhattan reads 444 m, at Toronto 298 m, which is First Canadian
+Place almost exactly.
+
+**Its URL cannot be written down.** The tile path carries the stamp of the planet build it came
+from — `/planet/20261214_190122_pt/{z}/{x}/{y}.pbf` — and changes when they republish. The
+unstamped path answers **HTTP 200 with an empty body**, which is the worst kind of wrong answer:
+it looks exactly like a tile with no buildings in it. `OpenFreeMapAsync` reads the current path
+from the TileJSON document, so a failure happens once, at setup, where it can be reported.
+
+### The decoder is written out rather than taken from a package
+
+`VectorTileReader` is about 350 lines and reads only what is needed: building polygons and two
+numeric tags. Every .NET vector tile library brings a geometry stack with it, and the browser
+build pays for that in download size and in startup time on the interpreter. Decoding is also the
+one part of this path that runs per tile on the browser's single thread.
+
+It is tested against an **unmodified OpenFreeMap tile over Whitehorse, Yukon** (52 KB, in
+`tests/.../assets`), whose expected numbers were established with an independent decoder written
+in Python rather than by running this one and writing down what it said: 18 features in the
+building layer, 4 of them tagged `hide_3d`, the rest expanding to **622 outer rings** — most from
+a single feature holding 546 merged polygons, which is what a tile generator does to a street of
+small buildings.
+
+### Two things the format does that are easy to get wrong
+
+**Holes are dropped, not extruded.** A polygon's inner rings are courtyards.
+`AddExtrudedPolygon` measures a ring's winding and flips it, so a hole handed through would be
+built as a solid block filling the courtyard. Dropping it leaves the courtyard filled in — wrong
+and invisible — rather than putting a block where the gap should be.
+
+**Each footprint is claimed by exactly one tile.** Tiles carry a buffer of their neighbours'
+geometry, so a building near an edge appears in both; two coincident sets of walls fight in the
+depth buffer and flicker. Ownership goes by the ring's centroid.
+
+Measured on a 2×2 block of real Manhattan tiles: **20,462 rings seen, 18,729 claimed, 0 claimed
+twice.** No ring is wider than a tile, so the double-claim case does not arise at z14.
+
+The cost is small and worth stating: around the shared seams, **68 of roughly 1,970 claimed rings
+have no claimed twin within their own diameter** — buildings whose centre sits almost exactly on
+a tile boundary and whose clipped copies both fall outside. That is roughly 3% in the seam band
+and well under 1% of a view. The median unclaimed ring is 2 tile units from its claimed twin, so
+almost every one of them *is* drawn, by the neighbour.
+
+### What this does not give you
+
+- **One fixed level, overzoomed.** Buildings are fetched at z14 because that is as deep as the
+  free sources publish. Zooming closer stretches the same footprints; it does not refine them.
+- **Buildings only.** No streets, no routes, so the traffic and pedestrians still come from the
+  baked district and appear nowhere else.
+- **A tile at a time.** One `DrawScene` call per resident tile, because the scene uniforms carry a
+  single anchor and each tile's mesh is relative to its own corner.
+- **Over a baked district the baked buildings step aside.** They are the same OpenStreetMap
+  buildings from the same data; drawing both would put two sets of coincident walls in the depth
+  buffer. The streets, traffic and people are unaffected.
+
+## Markers
+
+Pins that stand on the terrain, keep their size on screen, and answer clicks:
+
+```csharp
+engine.Markers.Add(new MapMarker(x, y, id: "depot-7"));
+engine.MarkerClicked += marker => Console.WriteLine(marker.Id);
+```
+
+From a web page, with no .NET on the page at all:
+
+```js
+mapgl.AddMarkerLonLat('empire-state', -73.9857, 40.7484, '#28a745');
+// and the page is told what was clicked, by id
+```
+
+Verified live in Chrome: three pins added from page JavaScript, a real click returning
+`Clicked: times-square at 15 m`, and the same in the Avalonia WebAssembly head
+(`Clicked: pin 2 at 3 m`).
+
+### No billboard shader, on purpose
+
+A pin is a **surface of revolution**, so it looks the same from every bearing and goes through
+the same instanced pipeline as the cars and the buildings — on all four hosts, with no new GL
+plumbing. It is a real solid, so the depth buffer hides one behind a ridge, and the hit test
+rejects a pin it can no longer see.
+
+### Two bugs worth recording
+
+**The hit test aimed about 200 pixels below the pin.** Drawing multiplied a pin's elevation by
+the Mercator stretch at its latitude; hit-testing did not. At Rainier that is a factor of 1.46 on
+a 4,384 m summit. No check that asked the hit test where to click could ever have caught it,
+because it agreed with itself. The harness now finds each pin's **actual pixels** in the frame and
+compares: worst offset **1.5 px**, worst width error **0.4 px** against the 15.6 px it asks for.
+Both heights now come from one function, `MarkerLayer.GroundUnits`.
+
+**Pins were sized from `GroundResolutionAt`, which swings with bearing.** It takes the larger of
+two ground-axis displacements, so a pin sized from it grows and shrinks by about √2 as the camera
+turns. The scale is now derived analytically from the depth along the view axis, which is exact at
+any bearing, pitch and projection. Tests pin the drawn width at bearings 0, 45, 135, 215 and 250,
+at resolutions from 0.25 to 20,000 m/px, and far off centre.
+
+## Mapsui vector layers: measured, not built
+
+This is the biggest remaining gap, and the question it turns on has been answered: **Mapsui's own
+Skia renderer runs here, including in the browser.**
+
+| | result |
+|---|---|
+| Desktop, SkiaSharp 4.151.2 | polygons, labels and symbols render to a bitmap |
+| `net10.0-browser`, published and run in Chrome | `POLYGON RENDER OK` 61.7 ms, `LABEL RENDER OK` 32.4 ms |
+
+That matters because `Mapsui.Rendering.Skia` 5.3.0 declares a dependency on **SkiaSharp 3.119.4**
+while this project is pinned to **4.151.2** (forced by `Avalonia.Browser`, and a WebAssembly app
+can link only one native Skia). NuGet unifies the reference upward; whether the API it was built
+against survived the major version bump is not something the compiler can tell you. It does.
+
+What remains is the integration, and it is not small:
+
+- Those figures are **per 256 px tile**, on the interpreter. A view of 150 tiles cannot each cost
+  30 ms; this needs a cache and a much smaller set of tiles than the basemap uses.
+- The tile shader has **two raster slots** and both are taken — basemap and overlay. A third
+  would need another sampler or a second pass.
+- Labels and symbols would **drape flat onto the ground**, tilting and stretching with it, as the
+  road overlay already does.
+- Rendering needs a gutter, or symbols and labels are cut at tile seams.
+
+The spike projects are not in the repository; the findings are here and in `docs/web-spikes.md`.
+
+## Picking follows the terrain
+
+Screen-to-ground used to intersect a horizontal plane through the view centre's elevation. On
+steep ground that is the wrong surface: measured at Rainier, a click landed **2,614 map units**
+from the pixel it was aimed at. `TerrainPicker` marches the ray against the heightfield instead,
+and the same pick drives panning and zoom-at-cursor.
+
+Measured through the engine on the real DEM: the terrain pick recovers a point on the flank from
+its own pixel **to 0.0 units**, in **1.9 ms**; dragging puts the grabbed ground under the cursor
+to **0.01 px**, and zooming keeps it there to **0.01 px**. With terrain off, picking is bit-for-bit
+the plane it always was.
+
+Three things in it are deliberate, and each was a bug first:
+
+- **An upward ray is still marched.** Plane picking returns null the moment a ray points above
+  horizontal, which is right for a plane and wrong for terrain — ground rising ahead can meet a
+  ray that leaves the eye climbing. This only arises above about 62° of tilt, because at the
+  default 60° cap with a 45° field of view no pixel on the screen has an upward ray at all.
+- **The step is sized to the elevation raster and then grows.** A step coarser than the height
+  samples tunnels through ridges. A *fixed* step cannot cross a shallow view: at 8 m/px on a
+  1400 DIP window the ground stays visible to 118,000 units at 65° while 600 steps of 76 reach
+  45,862, and past that the march found nothing and **silently fell back to the plane**. The step
+  grows by 1% a time, which covers about 40,000 times the base distance within the same ceiling.
+- **The distance cap is measured from the camera centre, not along the ray.** The ray starts at
+  the near plane, which on a tilted view is well behind the centre — 12,181 units at 65° on that
+  window. Treating the cap as a ray length stopped the march short by exactly that much.
+
+Both of the last two are pinned by `A_far_target_on_a_tall_view_is_still_found_on_the_terrain`,
+which fails if either is reverted.
+
+**One pick per gesture.** `Drag` and `ZoomAt` take a single terrain hit and then work on the
+horizontal plane through it. Picking both ends of a drag independently makes the view jump,
+because the two hits can be on ground at different elevations and the difference becomes a
+spurious pan.
+
+### What picking still does not do
+
+- **It does not pick buildings.** A click returns the ground under the pixel, not the roof of the
+  tower drawn there. Markers are hit-tested separately, in screen space.
+- **It is a march, not an exact intersection.** Tolerance is one bisection below the step, and far
+  from the camera the step is large — but so is the ground that one pixel covers there.
+
+## Keeping what it already fetched
+
+Turning on the spot used to reload the map on every revolution, because of two separate things
+that each hid the other:
+
+- **Fetches were cancelled the instant their tile left the view.** A fetch takes tens of frames,
+  so while turning, nine in ten were abandoned before they landed — 331 of 356 on one measured
+  revolution — and nothing ever reached the cache. `TileLoader.CancelGrace` (2 s) now has to pass
+  before a fetch is given up on.
+- **The cache was smaller than a turn sweeps.** One frame shows a wedge; a full turn sweeps the
+  disc. Measured: **612 distinct tiles against a per-frame budget of about 130.** The caches are
+  now sized from the budget — `TextureCacheSweepFactor` (5) times the effective tile count, capped
+  by `TextureCacheSize` — instead of a fixed number.
+
+On the desktop a second and third revolution now fetch **nothing at all**. In a browser they do
+not, and cannot reasonably: each texture with mipmaps is about 350 KB, so holding a whole
+revolution for basemap and overlay together would run past half a gigabyte. Reach for
+`MaxGroundDistanceFactor` first if you want to close that gap — the sweep grows with its square.
+
+## Keeping tiles between runs
+
+Everything above is in memory and dies with the process, so every launch used to refetch the whole
+view. `WithDiskCache` keeps fetched bytes on disk instead:
+
+```csharp
+// OpenStreetMap is edited continuously, so its tiles are given a lifetime.
+engine.SetTileSource(MapsuiInterop.OpenStreetMapSource(userAgent)
+    .WithDiskCache(expiry: TimeSpan.FromDays(30)));
+
+// Elevation is revised every few years; indefinite is reasonable.
+engine.SetTerrainSource(TerrainSource.AwsTerrarium(userAgent).WithDiskCache());
+```
+
+Measured on the Avalonia sample, launched twice on the same view: the first run wrote **118
+OpenStreetMap tiles and 8 elevation tiles**; the second drew the identical scene and rewrote
+**none of them**, because every tile came off the disk.
+
+It is opt-in, per source, and there is no global switch. The decorator goes **outermost**, so a
+rejected placeholder arrives here as an empty body and is never stored.
+
+### Not every source may be cached
+
+This is a licensing question, not a technical one, and the samples follow it:
+
+| Source | Cached | Why |
+|---|---|---|
+| Sentinel-2 cloudless 2016 | yes | CC BY 4.0 |
+| OpenStreetMap | yes, 30 days | the [tile usage policy](https://operations.osmfoundation.org/policies/tiles/) asks clients to cache |
+| Canada Base Map (NRCan) | yes | Open Government Licence – Canada |
+| USGS Imagery / Topo | yes | a work of the US federal government, so public domain |
+| AWS Terrain Tiles | yes | open data |
+| Esri basemaps | **no** | Esri's terms permit only temporary caching while connected, and bar harvesting basemap tiles outside their own content packages |
+
+Esri's own [terms of use](https://doc.arcgis.com/en/arcgis-online/reference/terms-of-use.htm) are
+the authority; check them before changing this, because the library will cache whatever you hand
+it. Nothing stops you wrapping an Esri source — it simply is not something this repository does.
+
+### What it guards against
+
+A cache is only worth having if a damaged one costs a refetch rather than a blank tile. Three
+behaviours of BruTile's `FileCache` were measured rather than assumed, and all three are handled:
+
+- **Writes are not atomic.** Watching an 8 MB write, the destination file was observable at less
+  than its final length, so a process killed mid-write leaves a truncated tile. `DiskTileCache`
+  writes to a temporary file in the same folder and moves it into place.
+- **A zero-length file comes back as an empty array**, and the loader reads an empty body as "this
+  tile does not exist" and stops asking. One truncated file would otherwise blank that tile on
+  every launch until it expired. Empty reads are treated as a miss and deleted.
+- **The constructor throws when the folder is unusable.** A cache must never stop an application
+  starting, so a cache that cannot be opened reports `IsUsable == false` and every operation
+  degrades to a miss.
+
+Bytes that do not decode are dropped from the cache too, through `IEvictableTileSource`. Where
+they came from decides what happens next: if eviction removed something the cache was the suspect,
+so the tile is retried from the server in the same session; if nothing was cached, the server
+really did send bytes that will not decode and the tile is given up on as before.
+
+### Things to know
+
+- **One folder per source.** The layout below a cache folder is `level/col/row.ext` with nothing
+  naming the source, so two sources sharing a folder would silently serve each other's tiles. The
+  folder is named from the source's `Name` plus a hash of it; pass `cacheKey` if two of your
+  sources might share a name.
+- **There is no size limit.** Caches live under `%LOCALAPPDATA%\MapGl\tiles` (and the equivalent
+  elsewhere); `DiskTileCache.SizeBytes()` measures one and `Clear()` empties it. Panning a city at
+  high zoom will happily fill a gigabyte.
+- **Tiles do not expire unless you say so**, and the default — indefinite — is wrong for a source
+  that changes. BruTile does not surface the response headers, so the server's own `Expires` and
+  `Cache-Control` cannot be honoured; pass `expiry` instead. The samples give OpenStreetMap 30 days
+  and leave elevation indefinite.
+- **It does nothing in a browser.** WebAssembly's filesystem is in memory and gone when the tab
+  closes, so `WithDiskCache` returns the source unchanged there rather than duplicating the
+  browser's own HTTP cache in the one place memory is tightest.
+- **A cache doing nothing looks like one that works.** Both desktop samples show `cache <hits>h
+  <misses>m <writes>w` in the status line and print each cache's location at startup.
+
+## Keeping the view covered
+
+Two things stop the map showing background where tiles have not arrived:
+
+- **A coarse stand-in is always requested.** When a tile has neither its own texture nor a resident
+  ancestor, `RasterLayer` also asks for its ancestor at `CoarseCoverageLevel` (6). A handful of
+  those cover an entire screen, so a jump somewhere new fills in within a fraction of a second
+  instead of staying empty until the exact level arrives.
+- **Coarse tiles are evicted last.** `TileTextureStore` orders eviction by level first, so the
+  stand-ins survive pressure. Losing them is what makes panning flash black.
+
+Do not call `ClearCache()` when moving the camera. It throws the stand-ins away too, and the view
+goes empty until the network answers — the samples used to do this on every "Go to" button and it
+was the single biggest cause of black tiles.
+
+### Terrain limitations
+
+- **Ocean depth is clamped to 0 by default.** Terrarium carries bathymetry, so without clamping the
+  North Sea renders as a seabed ~46 m down. Clamping also flattens genuine land below sea level
+  (Death Valley reads −86 m). Set `ClampBelowSeaLevelTo = null` for true depth.
+- **Picking is against a plane, not the surface.** Panning and zoom-at-cursor intersect a
+  horizontal plane at the centre's elevation, so they slip slightly on steep ground. Ray-marching
+  the heightfield would fix it and is not implemented.
+- **Elevation stops at level 15.** Deeper imagery reuses level-15 heights, so terrain gets smoother
+  as you zoom in past it.
+- **The relief allowance is bounded by the eye height.** Tile selection widens its footprint by
+  `Camera.ReliefRange` to allow for ground rising above the reference plane, but that plane has to
+  stay below the eye: above it the rays that should strike the ground escape instead, the footprint
+  becomes enormous, and the measured resolution near those points collapses towards zero, so
+  selection demands the finest level everywhere. The allowance is therefore
+  `min(3000 m, eye height above ground / 2)`. A fixed 3000 m took a Manhattan view at 2 m/px from
+  110 tiles across levels 15-18 to 220 tiles with 179 of them at level 21 — a level Esri does not
+  serve there — so every one of those failed and fell back to a blurrier ancestor.
+- **Shading is per-vertex, not per-pixel of elevation.** Normals come from the 33x33 mesh grid, so
+  relief finer than a mesh quad is not shaded. Sampling a normal texture at fragment rate would
+  sharpen it.
+- **Shading changes across level-of-detail boundaries.** Each imagery level reads elevation three
+  levels coarser, so neighbouring tiles at different levels shade from different elevation
+  resolutions. The geometry already differs there — that is what the skirts hide — but shading
+  makes it easier to see.
+- **OSM row order only.** Elevation tile keys and ancestor-texture UVs are derived from tile
+  indices, which assumes `YAxis.OSM`. A TMS-row source (some MBTiles files) would pair imagery
+  with the wrong elevation. Terrain is only supported on OSM-row sources.
+- **Elevation tiles are capped in memory** (`TerrainProvider.CacheCapacity`, 192 tiles at roughly
+  256 KB each). Panning far evicts the oldest rather than growing without bound.
+
+## If the WPF window comes up blank
+
+A WPF window that renders white — the map *and* the control panel, with no exception, a healthy
+GL context and layout reporting correct sizes — is a failure of WPF's own hardware compositor,
+not of this renderer. It was reproduced here with the map control removed from the window
+entirely, leaving only a coloured grid and some buttons, and it still came up white; forcing
+`RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly` drew everything correctly.
+
+It appears after heavy GPU use and under memory pressure, and clears on its own or after a
+restart. Avalonia is unaffected because it goes through ANGLE/Direct3D 11 rather than WPF's
+compositor. If you hit it, check it the same way before suspecting the map: software rendering
+drawing a correct window is the tell.
+
+## A trap if you subclass `OpenGlControlBase`
+
+`OpenGlControlBase` derives from plain `Control` and paints through OpenGL rather than a
+`DrawingContext`. Avalonia therefore finds **no geometry to hit-test**, and silently routes every
+pointer event past the control to whatever is behind it. Keyboard input keeps working and the map
+keeps rendering, so it looks like "only the mouse is broken".
+
+`MapGlControl` fixes this by implementing `ICustomHitTest`:
+
+```csharp
+public class MapGlControl : OpenGlControlBase, ICustomHitTest
+{
+    public bool HitTest(Point point) => new Rect(Bounds.Size).Contains(point);
+}
+```
+
+`tests/MapGl.Avalonia.Tests` guards it by driving the control through Avalonia's real input stack
+headlessly. Removing the interface fails all eight of those tests.
+
+## Running the samples
+
+```bash
+dotnet run --project samples/MapGl.Sample.Avalonia
+dotnet run --project samples/MapGl.Sample.Wpf
+```
+
+Drag to pan · wheel to zoom at the cursor · right-drag to tilt and rotate ·
+keys `2`/`3` for 2D/45°, `PgUp`/`PgDn` for pitch, arrows for bearing ·
+`T` 3D ground · `H` hillshade · `O` labels overlay · `S` steps through the basemaps ·
+`Space` spin · `C` traffic and people · `B` world buildings · `M` markers ·
+`R` detach/re-attach.
+
+Both desktop samples take `--at x,y,resolution[,pitch]` in EPSG:3857, `--basemap <n>` and
+`--shade 0..1`, so a launcher can open either one on a chosen view without anybody clicking:
+
+```
+mapsgui3d_wpf.cmd --at 545076,6866986,0.8,55          # straight to the 3D city
+```
+
+**Spin** rotates the view at a set number of degrees per second. It is a property on the engine
+(`SpinDegreesPerSecond`) rather than a timer in each sample, so it advances from the frame delta
+the host already passes in and turns at the same rate whatever the frame rate is.
+
+**Go to** lists the places in `NotablePlaces`, Canadian ones first. Each coordinate was checked
+against the elevation dataset rather than taken on trust — Mount Logan reads 5943 m against 5959 m
+published, Moraine Lake 1920 m against 1885 m — because a transposed digit puts the camera in the
+sea without saying anything about it.
+
+Both samples open on Mount Rainier with the free Sentinel-2 aerial and no labels overlay.
+
+```bash
+dotnet run --project samples/MapGl.Sample.Avalonia -- --at -8237550,4970400,1.2,55   # Manhattan
+dotnet run --project samples/MapGl.Sample.Avalonia -- --basemap 1 --shade 0.8        # OSM, shaded
+dotnet run --project samples/MapGl.Sample.Avalonia -- --basemap 2 --at -8426574,5688124,12,45   # Ottawa, NRCan
+```
+
+`--basemap` indexes the list below; `--shade` takes 0..1 and overrides that basemap's own default.
+
+| `--basemap` | Source |
+|---|---|
+| `0` | `Sentinel-2 aerial · world · free` — **the default** |
+| `1` | `OpenStreetMap · world · free` |
+| `2` | `Canada NRCan · Canada · free` |
+| `3` | `USGS Topo · US, z12 world · free` |
+| `4` | `USGS Imagery · US only · free` |
+| `5` | `Esri aerial · world · Esri terms` |
+| `6` | `Esri topo · world · Esri terms` |
+
+**Pick the basemap from the drop-down list.** It is built from the same table the engine loads
+from, so it cannot drift out of step with what is actually drawn, and each entry states its
+coverage. On the desktop samples `S` still steps through the list and `--basemap <n>` still opens
+on one; both move the selection, so the list always names the source on screen. The web heads have
+no `S` shortcut — the list is the control there.
+
+#### A screenful of 404s is coverage, not a fault
+
+Choosing a basemap and then looking somewhere it does not cover *at the depth you are viewing*
+produces one `404` per tile.
+Nothing in MapGl logs these — not `TileLoader`, not `BruTileByteSource`, not the samples or the
+browser host. What you see is Visual Studio reporting a first-chance `HttpRequestException`, or
+Chrome's console and network panel, each of which prints a line per response however gracefully
+it is handled.
+
+Measured through tile selection and the loader, one stationary view at a time:
+
+| Basemap | Where | Tiles | `404` total | distinct |
+|---|---|---:|---:|---:|
+| Canada — NRCan | Mount Rainier | 176 | 120 | 120 |
+| Canada — NRCan | Moraine Lake | 176 | **0** | 0 |
+| Canada labels | Mount Rainier | 176 | **0** | 0 |
+| Canada labels | Moraine Lake | 176 | **0** | 0 |
+| USGS Topo | Ottawa, past z12 | 104 | 104 | 104 |
+| USGS Imagery | Amsterdam | 184 | 184 | 184 |
+| Sentinel-2 | Amsterdam | 184 | **0** | 0 |
+
+**There is one cause, and it is not a border.** None of these services simply stops at a
+coastline: the coarse levels cover the world and the depth falls away as you leave the area they
+are made for. A source's *declared* level range is respected — `TilePyramid` clamps selection to
+the levels the schema advertises, so Canada is never asked past 15 — but a declared range is one
+number for the whole world, and real coverage is not. Probed level by level:
+
+| Source | Declared | Mount Rainier | Ottawa | Amsterdam |
+|---|---|---|---|---|
+| Canada — NRCan | 0–15 | real to **11**, 404 from 12 | full depth | — |
+| USGS Topo | 0–16 | full depth | real to **12**, 404 from 13 | — |
+| USGS Imagery | 0–16 | full depth | white 200 to **12**, 404 from 13 | real to **9**, 404 from 10 |
+
+Nothing in the schema says any of that, so every tile past the real limit is asked for once. It
+is also why USGS Imagery needs the placeholder filter *and* the 404 handling: over Canada it
+fails by serving blank white, over Europe by answering 404.
+
+Not every service does this. **NRCan's labels answered 200 at both places measured** — Moraine
+Lake and Mount Rainier — which is why the overlay contributed no `404`s at either.
+
+**Within one loader each absent tile is asked for exactly once.** `TileLoader.Request` returns
+early for a key already recorded as failed, and a `404` is recorded as permanent;
+`An_absent_tile_is_fetched_once_however_often_it_is_asked_for` holds that, and fails if the
+early return is removed.
+
+**That knowledge does not outlive the loader.** Changing basemap disposes the old loader and
+builds a new one with an empty failure map, and nothing persists an absent tile between them, so
+returning to the same view asks again:
+
+```
+pass 1 (new loader, same view)   404 total 120
+pass 2 (new loader, same view)   404 total 120
+pass 3 (new loader, same view)   404 total 120
+404s across three visits to the same view: 360
+```
+
+This is the one worth knowing about, and it is why the old cycling button was worse than it
+looked: reaching the sixth basemap meant passing through every one before it, each building a
+loader and each re-asking. Picking from the list goes straight there. Persisting absent tiles
+across loaders, or declining to refine beneath a tile already known to be absent, would close the
+rest of the gap; neither is implemented.
+
+A bounding box is the obvious fix and it is the wrong one. `TilePyramid` does cull against
+`schema.Extent`, and `GlobalSphericalMercator` sets that to the whole world, so today it prunes
+nothing — but giving each source its country's box would also throw away the coarse tiles these
+services really do serve worldwide, and those are exactly what the renderer falls back to. Prune
+Amsterdam out of USGS Imagery and you lose the level-9 tiles it answers there, and the view goes
+blank rather than blurry. The shape that fits the measurements is per-tile, not per-source: stop
+refining beneath a tile already known to be absent. That is not implemented.
+
+**What a no-coverage view looks like.** Not black: the coarse levels still resolve, so you get an
+ancestor tile stretched over the view. NRCan's own cartography covers the world at low zoom in a
+very pale style, so the Canadian basemap over Washington State reads as near-white ground with
+the hillshade doing most of the work.
+
+**The labels overlay belongs to the basemap.** `O` turns it on, and what it turns on depends on
+what is underneath: over the Canadian basemap it is NRCan's own lettering service, which is free
+and shares the same quadtree; over anything else it is Esri's, which is why it is off by default
+and why the checkbox disables itself for basemaps that already carry their own labels.
+
+### Tests
+
+```bash
+dotnet test MapGl.sln
+```
+
+`MapGl.Core.Tests` covers the camera (including parity with Mapsui at pitch 0), tile selection and
+budgets, and the loader's retry behaviour. `MapGl.Avalonia.Tests` uses `Avalonia.Headless` to drive
+real pointer input — pan, wheel zoom, right-drag tilt — with no window on screen.
+
+### Offscreen render checks
+
+`tools/MapGl.Shoot` renders the map headlessly at each perspective and writes PNGs, so rendering
+changes can be reviewed as images rather than inferred from a passing build:
+
+```bash
+dotnet run --project tools/MapGl.Shoot -- shots
+```
+
+It fails with a non-zero exit code if a frame comes back mostly empty, and it asserts what a clean
+build cannot: that terrain changes the picture, that exaggeration changes it, that exaggeration 0
+collapses back to exactly the flat plane, that orthographic 2D is pixel-identical with terrain on
+or off, and that the framebuffer has a depth buffer at all.
+
+Relief shading gets its own shots so the existing ones stay at strength 0. The decisive one is
+directional: with a north-west light the north-west face of Rainier must be brighter than the
+south-east face, and moving the light to the south-east must swap them — flip either slope
+component and that reverses. Seams are scored against the *same view unshaded*, because real
+terrain and basemaps already contain long straight features, and the score counts only localised
+spikes: hillshading legitimately produces strong directional gradients, so a whole-column
+brightness step measures the effect rather than any defect.
+
+Terrain shots are taken over **Mount Rainier**, not Amsterdam: Amsterdam is flat, so every shot
+there would pass with terrain completely broken.
+
+Overlay and coverage shots are taken over **Manhattan** (dense roads, imagery to level 20) and the
+**mid-Atlantic** (no imagery past level 13). The placeholder check is differential — the same view
+rendered with the filter and without it — because the deep-ocean tile it should fall back to is
+almost exactly the background colour, so only the difference between the two proves the filter
+does anything: **97.3% grey without it, 0.0% with it**.
+
+It also drives the engine **on demand** — rendering only when `InvalidateRequested` fires, the way
+both hosts actually do — and counts terrain meshes and overlay-covered tiles rather than comparing
+images. That distinction matters: a per-frame cap that forgets to request another frame strands
+most tiles flat or without roads, and the resulting picture is close enough that an image
+comparison passes while the map is visibly wrong on screen.
+
+For the same reason the overlay is measured **with terrain off**, and the loop never re-prods the
+engine while measuring. Both are deliberate: a terrain mesh rebuild asks for a frame of its own,
+and an outer loop that re-kicks the engine each round repairs the exact stall the check exists to
+catch. Each check was verified by reintroducing its bug — an overlay whose loader is not wired
+into the redraw path reports `0 with roads of 67 drawn`, and a loader that records failures
+silently reports `0 tiles drawn` over the ocean.
+
+## Limitations
+
+These are real and worth knowing before you adopt it:
+
+- **Traffic and pedestrians exist only in a baked district.** Buildings now stream worldwide, but
+  the cars and the people need streets and routes, which only the baked file has. The traffic is
+  decorative rather than simulated. See [The 3D city](#the-3d-city) for the full list.
+- **One overlay, sharing the basemap's quadtree.** There is a single overlay slot, not a layer
+  stack, and selection runs only against the basemap's schema. Two overlays (roads *and* separate
+  place labels) would need a third sampler or a second pass.
+- **Vector layers, labels, symbols and Mapsui widgets are not drawn.** Only raster tiles are.
+  `map.UnsupportedLayers()` lists what a given Mapsui map would lose.
+
+  The way to close this is to rasterise Mapsui's own styles to textures and drape them per tile.
+  That route has been **proved to work but is not built** — see
+  [Mapsui vector layers: measured, not built](#mapsui-vector-layers-measured-not-built).
+- **No globe.** Tiles are drawn on a flat EPSG:3857 ground plane, so at very low zoom the
+  projection distortion towards the poles is the usual Web Mercator distortion, not a sphere.
+- **Terrain is a displaced plane, not a surface model.** Elevation comes from a single DEM at up
+  to level 15 and the ground is still a flat EPSG:3857 grid underneath. See
+  [Terrain limitations](#terrain-limitations) for the full list.
+- **Pitch is capped.** `Camera.MaxPitch` defaults to 60° and is itself capped at
+  `MapCamera.PitchCeiling` (85°), because at 90° the eye lies in the ground plane. Tilt input is
+  clamped rather than allowed to raise the ceiling.
+- **No world wrapping.** Panning past the antimeridian does not repeat the map.
+- **Mapsui's `Navigator` is not the source of truth** — the camera is. `MapsuiInterop.SyncTo`
+  pushes camera state onto a Mapsui map if you need to keep a 2D Mapsui view in step.
+- **Only the first `TileLayer` of a Mapsui map is used.** `FindTileSource()` takes one raster
+  source; a multi-layer Mapsui map is not composited.
+- **No in-memory tile expiry.** Tiles held in memory are dropped only by LRU eviction or
+  `ClearCache()`, so a source that updates its tiles will not refresh on its own within a session.
+  The disk cache does take an `expiry`; see [Keeping tiles between runs](#keeping-tiles-between-runs).
+- **The control is not disposed on detach.** Detaching releases GL but keeps the engine, so a
+  tab switch does not blank the map. Call `Dispose()` when you are finished with the control.
+
+Failed tiles *are* retried: a transient error (429, 503, a dropped connection) backs off
+exponentially from `TileLoader.RetryBaseDelay` for up to `MaxAttempts`, while a 404 or an empty
+or undecodable body is treated as permanent and not retried.
+
+That was the intent for a long time before it was true. `Request` tested the failure map for
+membership rather than calling `HasFailed`, so a key stayed out for the rest of the session
+whatever its backoff said, and a tile lost to one dropped connection never came back. The test
+that was meant to cover it only asserted that `HasFailed` went false, never that a fetch
+followed. `A_tile_that_failed_transiently_is_actually_fetched_again` asserts the second fetch.
+
+**The retry rides the next frame.** Nothing wakes the renderer when a backoff window expires —
+there is no timer, and `TileReady` fires when a tile fails or arrives, not when it becomes
+eligible again. Both hosts draw on demand, so a tile whose window passes is refetched the next
+time a frame is drawn for some other reason: the camera moving, another tile landing, the spin
+running. On a completely still view it waits for one.
+
+## Licence
+
+MapGl's source is MIT — see [LICENSE](LICENSE).
+
+That does not cover everything here. The baked city data under `samples/Shared/cities` is derived
+from OpenStreetMap and carries the **Open Database Licence**, not MIT, and the tile services the
+samples fetch from are licensed by their providers rather than by this project.
+[THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) sets out all of it.
+
+## Attribution
+
+- Map imagery © [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors.
+- Esri World Imagery: *Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community.*
+- Esri World Transportation: *Esri, HERE, Garmin, © OpenStreetMap contributors.*
+  Both strings are exposed as constants on `Basemaps` and shown in the samples; display them
+  wherever the tiles are shown.
+- Building footprints, heights and street centrelines from
+  [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, available under the
+  [Open Database Licence](https://opendatacommons.org/licenses/odbl/). The baked district in
+  `samples/Shared/cities` is derived from that data and carries the same licence.
+- Streamed 3D buildings from [OpenFreeMap](https://openfreemap.org/), whose tiles are built with
+  [OpenMapTiles](https://openmaptiles.org/) from OpenStreetMap data under the same licence. The
+  required string is `BuildingSources.OpenFreeMapAttribution`; display it wherever the buildings
+  are shown. The test fixture `tests/MapGl.Core.Tests/assets/openfreemap-whitehorse-14-2045-4691.pbf`
+  is an unmodified tile from that service and carries the same licence.
+- Elevation from [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/), which carries
+  data from SRTM, GMTED2010, NED, Natural Earth and others; see the dataset page for the full list
+  and its attribution requirements.
+
+## Tile usage
+
+The samples use OpenStreetMap's and Esri's public tile services. OSM is volunteer-funded and has a
+[tile usage policy](https://operations.osmfoundation.org/policies/tiles/). Esri's ArcGIS Online
+basemaps are reached here through keyless endpoints; **check Esri's current terms of use yourself
+before relying on them** — this project makes no claim about what they permit. Both are fine for
+development; use your own tile source or a commercial provider for anything real. Always pass a
+user agent that identifies **your application** — never the person using it.
+
+## Requirements
+
+.NET 9 · Mapsui 5.3 · BruTile 6.0 · Silk.NET 2.23 · SkiaSharp 4.151 · Avalonia 12.2 ·
+OpenTK.GLWpfControl 4.3
+
+SkiaSharp is on 4.151.2 rather than 3.x deliberately: `Avalonia.Browser` requires 4.151.2, and a
+WebAssembly app can link only one SkiaSharp native build. Moving the desktop to the same version
+keeps one engine for every host. It was a drop-in — no source changes, and the full suite passes
+on it.
