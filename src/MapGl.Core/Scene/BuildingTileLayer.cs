@@ -58,6 +58,14 @@ public sealed class BuildingTileLayer : IDisposable
     private readonly Action _onReady;
     private readonly Dictionary<TileKey, Resident> _resident = new();
     private readonly Queue<Decoded> _pending = new();
+    /// <summary>
+    /// The keys in <see cref="_pending"/>, so a tile waiting to be built is not asked for again.
+    ///
+    /// Build takes more decoded tiles off the loader than it uploads in one frame, and in between
+    /// a tile is in neither the loader's ready set nor <see cref="_resident"/>. Without this it
+    /// looks missing and is refetched — the same hole the loader's own ready set exists to close.
+    /// </summary>
+    private readonly HashSet<TileKey> _queued = new();
     private readonly object _pendingLock = new();
     private long _tick;
 
@@ -104,6 +112,7 @@ public sealed class BuildingTileLayer : IDisposable
         get
         {
             lock (_pendingLock) if (_pending.Count > 0) return true;
+
             var version = GroundVersion?.Invoke() ?? long.MinValue;
             foreach (var r in _resident.Values)
                 if (r.Provisional && r.Footprints is not null && r.GroundVersion != version) return true;
@@ -116,7 +125,7 @@ public sealed class BuildingTileLayer : IDisposable
         _loader?.Dispose();
         _loader = null;
         _schema = null;
-        lock (_pendingLock) _pending.Clear();
+        lock (_pendingLock) { _pending.Clear(); _queued.Clear(); }
         _clearPending = true;
 
         if (source is null) return;
@@ -267,6 +276,7 @@ public sealed class BuildingTileLayer : IDisposable
                     var key = new TileKey(Level, col, row);
                     wanted.Add(key);
                     if (_resident.TryGetValue(key, out var res)) { res.LastUsed = ++_tick; continue; }
+                    lock (_pendingLock) if (_queued.Contains(key)) continue;   // decoded, awaiting its turn
                     if (!TilePyramid.TryGetExtent(_schema, key, out var extent)) continue;
                     _loader.Request(key, extent);
                 }
@@ -298,13 +308,17 @@ public sealed class BuildingTileLayer : IDisposable
 
         if (_loader is not null)
             foreach (var decoded in _loader.TakeDecoded(MaxBuildsPerFrame * 2))
-                lock (_pendingLock) _pending.Enqueue(decoded);
+                lock (_pendingLock) { _pending.Enqueue(decoded); _queued.Add(decoded.Key); }
 
         int built = 0;
         while (built < MaxBuildsPerFrame)
         {
             Decoded? next;
-            lock (_pendingLock) { if (!_pending.TryDequeue(out next)) break; }
+            lock (_pendingLock)
+            {
+                if (!_pending.TryDequeue(out next)) break;
+                _queued.Remove(next.Key);
+            }
             if (next is null) break;
             Upload(device, next);
             _builtCount++;
@@ -443,7 +457,7 @@ public sealed class BuildingTileLayer : IDisposable
     public void Forget()
     {
         _resident.Clear();
-        lock (_pendingLock) _pending.Clear();
+        lock (_pendingLock) { _pending.Clear(); _queued.Clear(); }
         _device = null;
     }
 
