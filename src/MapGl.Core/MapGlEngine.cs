@@ -273,6 +273,12 @@ public sealed class MapGlEngine : IDisposable
         BuildingTiles.SetGroundSampler(source is null
             ? null
             : (x, y) => TerrainOptions.Enabled ? _terrainProvider.SampleHeightMetres(x, y) : 0f);
+        // Terrain off is a settled state of its own: the sampler answers 0 for everything, so a
+        // tile waiting for ground must still be allowed one attempt and then left alone. Folding
+        // the flag into the version does that without a second code path.
+        BuildingTiles.GroundVersion = source is null
+            ? null
+            : () => _terrainProvider.Version * 2 + (TerrainOptions.Enabled ? 1 : 0);
         InvalidateRequested?.Invoke();
     }
 
@@ -402,7 +408,9 @@ public sealed class MapGlEngine : IDisposable
 
         var visible = Camera.GetVisibleExtent(maxGround);
         BuildingTiles.Request(new MRectLike(visible.MinX, visible.MinY, visible.MaxX, visible.MaxY));
-        BuildingTiles.Build(device);          // again, so tiles asked for above can start arriving
+        // Deliberately not built a second time here. A request made above cannot have arrived by
+        // the next line anyway, and the second call doubled the per-frame cap: MaxBuildsPerFrame
+        // of 2 became four mesh builds, on the thread that has to finish the frame.
 
         var exaggerationNow = TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0;
         var groundUnits = MercatorElevation.UnitsPerMetre(Camera.CenterY) * exaggerationNow;

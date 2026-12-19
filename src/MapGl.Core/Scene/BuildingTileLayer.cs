@@ -44,6 +44,12 @@ public sealed class BuildingTileLayer : IDisposable
         public long LastUsed;
         /// <summary>Elevation was not available when this was built, so it will be rebuilt.</summary>
         public bool Provisional;
+        /// <summary>The terrain version at the last ground attempt. Equal to the current version
+        /// means nothing has changed since, so retrying would produce the same mesh.</summary>
+        public long GroundVersion = -1;
+        /// <summary>How many probe points inside this tile had elevation at the last attempt. A
+        /// retry is only worth its triangulation if more of them resolve than last time.</summary>
+        public int GroundResolved = -1;
         /// <summary>Held only while provisional; dropped once the tile is built on real ground.</summary>
         public List<TileBuilding>? Footprints;
         public int TileExtent;
@@ -85,13 +91,22 @@ public sealed class BuildingTileLayer : IDisposable
     public long RequestCount => _loader?.RequestCount ?? 0;
     public long NotFoundCount => _loader?.NotFoundCount ?? 0;
 
-    /// <summary>True while tiles are decoded but not yet built, so the host must ask for another frame.</summary>
+    /// <summary>
+    /// True while there is building work a further frame would actually advance.
+    ///
+    /// Provisional tiles only count while the elevation under them has moved since their last
+    /// attempt. Counting every provisional tile kept this true forever whenever one of them was
+    /// waiting on ground that was never coming, so the host re-rendered at full rate on a view
+    /// nobody was touching.
+    /// </summary>
     public bool WorkRemaining
     {
         get
         {
             lock (_pendingLock) if (_pending.Count > 0) return true;
-            foreach (var r in _resident.Values) if (r.Provisional) return true;
+            var version = GroundVersion?.Invoke() ?? long.MinValue;
+            foreach (var r in _resident.Values)
+                if (r.Provisional && r.Footprints is not null && r.GroundVersion != version) return true;
             return false;
         }
     }
@@ -197,6 +212,39 @@ public sealed class BuildingTileLayer : IDisposable
     /// <summary>Where to read ground elevation. Set by the engine; null means flat.</summary>
     public void SetGroundSampler(Func<double, double, float?>? sample) => _sampleGround = sample;
 
+    /// <summary>
+    /// Reads the elevation version, so a tile waiting for ground is only reconsidered when the
+    /// heightfield has actually changed. Null means "always changed", the old behaviour.
+    /// </summary>
+    public Func<long>? GroundVersion { get; set; }
+
+    /// <summary>Probe points per axis when testing whether more of a tile now has elevation.</summary>
+    private const int ProbeGrid = 4;
+
+    /// <summary>
+    /// How many of a grid of points across this tile currently have elevation.
+    ///
+    /// This is the cheap question that replaces an expensive one. Re-triangulating a tile to find
+    /// out whether its ground has arrived costs a full extrude of every footprint in it — 25 ms and
+    /// several megabytes for a dense tile — and the answer is usually "no". Sixteen samples answer
+    /// it for nothing.
+    /// </summary>
+    private int ProbeGround(in Extent extent)
+    {
+        var sample = _sampleGround;
+        if (sample is null) return 0;
+
+        int resolved = 0;
+        for (int iy = 0; iy < ProbeGrid; iy++)
+            for (int ix = 0; ix < ProbeGrid; ix++)
+            {
+                var x = extent.MinX + extent.Width * (ix + 0.5) / ProbeGrid;
+                var y = extent.MinY + extent.Height * (iy + 0.5) / ProbeGrid;
+                if (sample(x, y) is not null) resolved++;
+            }
+        return resolved;
+    }
+
     /// <summary>Asks for the tiles covering a visible extent, and forgets the rest.</summary>
     public void Request(MRectLike visible)
     {
@@ -228,6 +276,15 @@ public sealed class BuildingTileLayer : IDisposable
         _loader.CancelExcept(wanted);
     }
 
+    /// <summary>Meshes uploaded from a freshly decoded tile.</summary>
+    public long BuiltCount => _builtCount;
+    /// <summary>Meshes re-triangulated because elevation arrived after the tile was first built.
+    /// A counter that keeps climbing on a settled view means tiles are never getting their
+    /// ground and are being rebuilt for nothing.</summary>
+    public long RebuildCount => _rebuildCount;
+    private long _builtCount, _rebuildCount;
+
+
     /// <summary>Builds queued meshes, capped per frame. Returns how many were built.</summary>
     public int Build(IGlDevice device)
     {
@@ -250,24 +307,50 @@ public sealed class BuildingTileLayer : IDisposable
             lock (_pendingLock) { if (!_pending.TryDequeue(out next)) break; }
             if (next is null) break;
             Upload(device, next);
+            _builtCount++;
             built++;
         }
 
         // A tile built before its elevation arrived is rebuilt from the footprints it kept, one
         // per frame. Refetching it instead would go back to the network for bytes already decoded,
         // and would do so every time another elevation tile landed.
+        //
+        // Two things decide whether that retry happens at all, and both were learned the hard way.
+        // A tile near the horizon is inside the visible extent but outside the selected tiles that
+        // elevation is requested for, so its ground is never coming. Retrying unconditionally meant
+        // one such tile took the single rebuild slot on every frame for as long as it stayed
+        // resident — measured at 604 rebuilds in nine seconds, 30 ms and 26 MB of them per frame,
+        // while the tiles behind it in the dictionary never got their turn.
         if (built < MaxBuildsPerFrame && _sampleGround is not null)
         {
+            var version = GroundVersion?.Invoke() ?? long.MinValue;
+
+            // Most recently used first, so what the camera is looking at is fixed before anything
+            // that only lingers in the cache - and never the same tile twice while others wait.
             Resident? stale = null;
             foreach (var res in _resident.Values)
-                if (res.Provisional && res.Footprints is not null) { stale = res; break; }
+            {
+                if (!res.Provisional || res.Footprints is null) continue;
+                if (res.GroundVersion == version) continue;      // elevation has not moved since
+                if (stale is null || res.LastUsed > stale.LastUsed) stale = res;
+            }
 
             if (stale is not null)
             {
-                var rebuilt = Build(stale.Key, stale.Extent, stale.Footprints!, stale.TileExtent);
-                if (rebuilt is not null) Upload(device, rebuilt);
-                else stale.Provisional = false;          // nothing left to build; stop retrying
-                built++;
+                // Sixteen samples instead of a full extrude: unless more of the tile has elevation
+                // than last time, the mesh would come out exactly as it is.
+                var resolved = ProbeGround(stale.Extent);
+                stale.GroundVersion = version;
+
+                if (resolved > stale.GroundResolved)
+                {
+                    stale.GroundResolved = resolved;
+                    var rebuilt = Build(stale.Key, stale.Extent, stale.Footprints!, stale.TileExtent);
+                    _rebuildCount++;
+                    if (rebuilt is not null) Upload(device, rebuilt);
+                    else stale.Provisional = false;      // nothing left to build; stop retrying
+                    built++;
+                }
             }
         }
 
@@ -277,8 +360,14 @@ public sealed class BuildingTileLayer : IDisposable
 
     private void Upload(IGlDevice device, Decoded decoded)
     {
+        // What the previous mesh learned about its ground has to survive being replaced, or the
+        // rebuild gate resets to -1 every time and the treadmill starts again.
+        long groundVersion = -1;
+        int groundResolved = -1;
         if (_resident.TryGetValue(decoded.Key, out var existing))
         {
+            groundVersion = existing.GroundVersion;
+            groundResolved = existing.GroundResolved;
             Release(device, existing);
             _resident.Remove(decoded.Key);
         }
@@ -303,6 +392,8 @@ public sealed class BuildingTileLayer : IDisposable
             Provisional = decoded.NeedsGround,
             Footprints = decoded.Footprints,
             TileExtent = decoded.TileExtent,
+            GroundVersion = groundVersion,
+            GroundResolved = groundResolved,
         };
     }
 

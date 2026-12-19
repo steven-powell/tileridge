@@ -92,8 +92,22 @@ public sealed class TerrainProvider : IDisposable
             }
             n++;
         }
+        if (n > 0) System.Threading.Interlocked.Increment(ref _version);
         return n;
     }
+
+    private long _version;
+
+    /// <summary>
+    /// Bumped whenever elevation actually changes, so anything built on the heightfield can tell
+    /// whether retrying is worth it.
+    ///
+    /// Without this, work that wants a height it cannot have is retried on every frame forever:
+    /// <see cref="Scene.BuildingTileLayer"/> re-triangulated one tile 604 times in nine seconds
+    /// because the elevation under it was never going to arrive. A version compared against the
+    /// last attempt turns that into one try per actual change.
+    /// </summary>
+    public long Version => System.Threading.Interlocked.Read(ref _version);
 
     /// <summary>The elevation tile an imagery tile should ideally use.</summary>
     public TileKey IdealKeyFor(TileKey imagery)
