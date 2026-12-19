@@ -301,6 +301,11 @@ Missing tiles fall back to a resident coarser ancestor, so the map degrades to b
 
 ## Verified contexts
 
+Run on all four heads after the performance work: Avalonia and WPF on the desktop, and both web
+pages in Chrome, where a settled view over Manhattan with 78,528 streamed buildings and terrain on
+draws no frame at all for six seconds together and asks for nothing further.
+
+
 The same renderer and shaders were run on both back ends:
 
 | Host | Context reported |
@@ -746,6 +751,10 @@ a quiet building tile is a few thousand mesh floats, a dense one is 2.6 million 
 `CreateMesh` takes 22 to 30 ms on it. Uploads are budgeted by `MaxMeshFloatsPerFrame` instead, and
 the rebuild itself runs on a worker so the render thread only pays for the upload.
 
+Each row is the same leg of the same scripted pan, before and after; they are single runs on one
+machine against live tile servers, so treat them as the size of the change rather than as figures
+to reproduce exactly.
+
 | travelling across Manhattan, cold cache | before | after |
 |---|---|---|
 | frame, median | 34.6 ms | 6.9 ms |
@@ -754,7 +763,6 @@ the rebuild itself runs on a worker so the render thread only pays for the uploa
 | first-chance exceptions | 392/s | 0/s |
 | render-thread allocation | 26 MB/frame | 0.7 MB/frame |
 | gen2 collections over 5 s | 102 | 5 |
-| fetches started | 1,026 | 227 |
 | tiles drawn, of those selected | 57 of 219 | 156 of 218 |
 
 One theory that the measurements killed rather than confirmed: redraw requests reach the UI thread
@@ -763,9 +771,17 @@ coalesces them at about 120 a second. That looks like it would starve pointer in
 240 such posts delay an input item by about 2 ms, because posting is cheap and the handler only
 asks for a frame. `InvalidationPriorityTests` keeps that measurement as a guard.
 
-If you are reading this because it still stutters for you, check whether it does so outside the
-debugger. The exception storm above cost nothing measurable with no debugger attached and seconds
-at a time with one, which is a large enough difference to be the whole of what you are seeing.
+Two things are worth being straight about. The worst frame actually reproduced here was 224 ms, not
+the several seconds that prompted this — the debugger is the likeliest explanation for the rest,
+since every one of those 392 exceptions a second stops all threads when one is attached, but that
+was never measured with a debugger attached and so remains a theory. **If it still stutters for
+you, run it once with Ctrl+F5 as well as F5**; the difference between them is the test.
+
+And ordering is not what limits coverage while travelling. Six concurrent fetches is about 45 tiles
+a second against a frame that wants 130 new ones, so most of a fast pan is drawn from coarse
+ancestors however the queue is sorted: measured, the view centre holds its own texture 0 to 16% of
+the time while travelling. The lever is the loader's `maxConcurrentRequests`, and it is pointed at
+somebody else's free tile server, so it is deliberately left where it is.
 
 ## Keeping what it already fetched
 
