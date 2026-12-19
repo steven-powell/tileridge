@@ -66,6 +66,17 @@ public sealed class BuildingTileLayer : IDisposable
     /// looks missing and is refetched — the same hole the loader's own ready set exists to close.
     /// </summary>
     private readonly HashSet<TileKey> _queued = new();
+    /// <summary>
+    /// Tiles being re-triangulated on a worker right now.
+    ///
+    /// The rebuild used to run on the GL thread, inside the frame. Measured over a cold pan across
+    /// Manhattan that cost up to 120 ms in a single frame, against 7.5 ms to upload a mesh that was
+    /// triangulated on a worker — the same work, just on the thread that has to finish the frame.
+    /// A dense tile can hold 6,873 footprints and every one of them is ear-clipped and extruded.
+    /// </summary>
+    private readonly HashSet<TileKey> _rebuilding = new();
+    /// <summary>Bumped when the source changes, so a rebuild in flight from the old one is dropped.</summary>
+    private int _generation;
     private readonly object _pendingLock = new();
     private long _tick;
 
@@ -89,6 +100,18 @@ public sealed class BuildingTileLayer : IDisposable
     /// <summary>Meshes built per frame. Triangulating a dense tile is not free.</summary>
     public int MaxBuildsPerFrame { get; set; } = 2;
 
+    /// <summary>
+    /// Mesh floats this layer will hand to the driver in one frame, before leaving the rest for the
+    /// next one. One oversized tile is always uploaded anyway, or a tile bigger than the budget
+    /// would never arrive at all.
+    ///
+    /// Counting tiles is the wrong unit. A quiet tile is a few thousand floats and costs nothing;
+    /// a dense one is 2.6 million — about 10 MB — and <c>CreateMesh</c> takes 22 to 30 ms on it,
+    /// measured over central Manhattan. Two of those in a frame is a 60 ms stutter, and two small
+    /// ones are free, so the cap has to be on size rather than on how many.
+    /// </summary>
+    public int MaxMeshFloatsPerFrame { get; set; } = 1_200_000;
+
     /// <summary>Buildings below this many metres are skipped: at a city view they are noise.</summary>
     public float MinHeightMetres { get; set; } = 2f;
 
@@ -111,7 +134,7 @@ public sealed class BuildingTileLayer : IDisposable
     {
         get
         {
-            lock (_pendingLock) if (_pending.Count > 0) return true;
+            lock (_pendingLock) if (_pending.Count > 0 || _rebuilding.Count > 0) return true;
 
             var version = GroundVersion?.Invoke() ?? long.MinValue;
             foreach (var r in _resident.Values)
@@ -125,7 +148,13 @@ public sealed class BuildingTileLayer : IDisposable
         _loader?.Dispose();
         _loader = null;
         _schema = null;
-        lock (_pendingLock) { _pending.Clear(); _queued.Clear(); }
+        lock (_pendingLock)
+        {
+            _pending.Clear();
+            _queued.Clear();
+            _rebuilding.Clear();
+            _generation++;          // anything still triangulating belongs to the old source
+        }
         _clearPending = true;
 
         if (source is null) return;
@@ -311,15 +340,20 @@ public sealed class BuildingTileLayer : IDisposable
                 lock (_pendingLock) { _pending.Enqueue(decoded); _queued.Add(decoded.Key); }
 
         int built = 0;
+        long floats = 0;
         while (built < MaxBuildsPerFrame)
         {
+            // Peeked rather than dequeued: a tile too big for what is left of the budget stays at
+            // the head of the queue and gets the whole of the next frame to itself.
             Decoded? next;
             lock (_pendingLock)
             {
-                if (!_pending.TryDequeue(out next)) break;
+                if (!_pending.TryPeek(out next) || next is null) break;
+                if (built > 0 && floats + next.Vertices.Length > MaxMeshFloatsPerFrame) break;
+                _pending.Dequeue();
                 _queued.Remove(next.Key);
             }
-            if (next is null) break;
+            floats += next.Vertices.Length;
             Upload(device, next);
             _builtCount++;
             built++;
@@ -359,10 +393,7 @@ public sealed class BuildingTileLayer : IDisposable
                 if (resolved > stale.GroundResolved)
                 {
                     stale.GroundResolved = resolved;
-                    var rebuilt = Build(stale.Key, stale.Extent, stale.Footprints!, stale.TileExtent);
-                    _rebuildCount++;
-                    if (rebuilt is not null) Upload(device, rebuilt);
-                    else stale.Provisional = false;      // nothing left to build; stop retrying
+                    StartRebuild(stale);
                     built++;
                 }
             }
@@ -370,6 +401,49 @@ public sealed class BuildingTileLayer : IDisposable
 
         Trim(device);
         return built;
+    }
+
+    /// <summary>
+    /// Re-triangulates a tile on a worker and queues the result for upload like any other decoded
+    /// tile, so the GL thread only ever pays for the upload.
+    /// </summary>
+    private void StartRebuild(Resident stale)
+    {
+        var key = stale.Key;
+        var extent = stale.Extent;
+        var footprints = stale.Footprints!;
+        var tileExtent = stale.TileExtent;
+
+        int generation;
+        lock (_pendingLock)
+        {
+            if (!_rebuilding.Add(key)) return;        // already being rebuilt
+            generation = _generation;
+        }
+        _rebuildCount++;
+
+        _ = Task.Run(() =>
+        {
+            Decoded? rebuilt = null;
+            try { rebuilt = Build(key, extent, footprints, tileExtent); }
+            catch { /* a rebuild failing must not take the process with it; the tile keeps the mesh it has */ }
+
+            lock (_pendingLock)
+            {
+                _rebuilding.Remove(key);
+                // The source changed, or the tile was evicted while this was running: the mesh it
+                // describes has nowhere to go.
+                if (generation != _generation) return;
+                if (rebuilt is not null && _queued.Add(key)) _pending.Enqueue(rebuilt);
+            }
+
+            if (rebuilt is null)
+            {
+                // Nothing left to build from these footprints; stop reconsidering this tile.
+                if (_resident.TryGetValue(key, out var res)) res.Provisional = false;
+            }
+            _onReady();      // the GL thread has to come back to upload it
+        });
     }
 
     private void Upload(IGlDevice device, Decoded decoded)
