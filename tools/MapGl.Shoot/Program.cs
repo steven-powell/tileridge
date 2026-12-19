@@ -654,6 +654,57 @@ Console.WriteLine();
                           layer.RequestCount == askedBefore,
                           $"{layer.RequestCount - askedBefore} more requests while standing still");
 
+        // A tile built before its elevation arrives keeps its footprints and is rebuilt once the
+        // ground shows up. Tiles near the horizon never get elevation — they sit inside the visible
+        // extent but outside the selected tiles it is requested for — so a retry that is not gated
+        // on the heightfield having moved runs for as long as the tile stays resident. Measured at
+        // 604 rebuilds of one tile in nine seconds, a full extrude of 1,224 footprints each time,
+        // on the thread that has to finish the frame. Nothing in an image shows it: the buildings
+        // look right throughout, the frame is just four times slower.
+        //
+        // Denver, not Manhattan: at sea level a tile that silently fell back to ground zero would
+        // look perfectly correct, so a city a mile up is the one that can fail honestly.
+        {
+            var denver = ToMercator(-104.9903, 39.7392);
+            engine.Camera.CenterX = denver.X; engine.Camera.CenterY = denver.Y;
+            engine.Camera.Resolution = 1.2; engine.Camera.Pitch = 55;
+            engine.SetTerrainEnabled(true);
+            Volatile.Write(ref dirty, true);
+            SettleFully();
+            SettleOnDemand();
+
+            var rebuiltBefore = engine.BuildingTiles.RebuildCount;
+            var idleFrames = SettleOnDemand();
+            var rebuilds = engine.BuildingTiles.RebuildCount - rebuiltBefore;
+            Console.WriteLine($"   Denver: {engine.BuildingTiles.BuildingCount} buildings in"
+                            + $" {engine.BuildingTiles.ResidentTiles} tiles;"
+                            + $" standing still cost {idleFrames} frames and {rebuilds} rebuilds");
+            failures += Check("a settled view stops rebuilding building tiles",
+                              rebuilds == 0,
+                              $"{rebuilds} rebuilds while standing still");
+
+            // And panning must not reintroduce it: a rebuild per tile that gains elevation is the
+            // point, a rebuild per frame is the bug. Driven in real time, since the gate turns on
+            // elevation arriving.
+            var pannedFrom = engine.BuildingTiles.RebuildCount;
+            var panClock = Stopwatch.StartNew();
+            int panFrames = 0;
+            while (panClock.Elapsed < TimeSpan.FromSeconds(8))
+            {
+                engine.Drag((width / 2.0, height / 2.0), (width / 2.0 - 24, height / 2.0 - 6));
+                engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+                panFrames++;
+                Thread.Sleep(16);
+            }
+            var panRebuilds = engine.BuildingTiles.RebuildCount - pannedFrom;
+            Console.WriteLine($"   panning Denver for 8s: {panFrames} frames,"
+                            + $" {panRebuilds} rebuilds ({panRebuilds / (double)panFrames:F2}/frame),"
+                            + $" {engine.BuildingTiles.BuiltCount} built in all");
+            failures += Check("panning rebuilds tiles that gained ground, not every tile every frame",
+                              panRebuilds < panFrames / 4.0,
+                              $"{panRebuilds} rebuilds over {panFrames} frames");
+        }
+
         // Somewhere with no buildings at all must come back empty rather than wrong.
         engine.Camera.CenterX = rainier.X; engine.Camera.CenterY = rainier.Y;
         engine.Camera.Resolution = 2;
