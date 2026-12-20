@@ -8,6 +8,9 @@
     <RootNamespace>MapGl.VulkanProbe</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../../src/MapGl.Vulkan/MapGl.Vulkan.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="Avalonia.Desktop" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="$(AvaloniaVersion)" />
     <PackageReference Include="Silk.NET.Vulkan" Version="2.23.0" />

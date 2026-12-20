@@ -4,7 +4,7 @@ using Silk.NET.Vulkan;
 using Silk.NET.Vulkan.Extensions.EXT;
 using Silk.NET.Vulkan.Extensions.KHR;
 
-namespace VkPresent;
+namespace MapGl.Vulkan;
 
 /// <summary>
 /// The smallest Vulkan setup that can hand a rendered image to someone else's compositor:
@@ -21,6 +21,20 @@ public sealed unsafe class VulkanContext : IDisposable
     public uint QueueFamily;
     public KhrExternalMemoryWin32 MemWin32 = null!;
     public KhrExternalSemaphoreWin32 SemWin32 = null!;
+    public KhrPushDescriptor PushDescriptor = null!;
+    public bool HasMemoryBudget;
+    public bool SupportsAnisotropy;
+    public float MaxAnisotropy = 1f;
+    public int MaxSampleCount = 1;
+    public float TimestampPeriodNs = 1f;
+
+    /// <summary>Highest power-of-two sample count in a mask of supported counts.</summary>
+    private static uint SampleCountOf(SampleCountFlags flags)
+    {
+        for (uint n = 64; n >= 1; n >>= 1)
+            if ((flags & (SampleCountFlags)n) != 0) return n;
+        return 1;
+    }
     public string DeviceName = "";
     public byte[] DeviceUuid = new byte[16];
 
@@ -47,7 +61,7 @@ public sealed unsafe class VulkanContext : IDisposable
             SType = StructureType.ApplicationInfo,
             PApplicationName = appName,
             PEngineName = appName,
-            ApiVersion = Vk.Version12,
+            ApiVersion = Vk.Version13,
         };
         // Needed to read a device's UUID/LUID so the right GPU can be picked, and to negotiate
         // external memory at all.
@@ -146,16 +160,59 @@ public sealed unsafe class VulkanContext : IDisposable
             QueueCount = 1,
             PQueuePriorities = &priority,
         };
-        var devExt = new[]
+        // What is available, asked of the device rather than assumed.
+        uint extCount = 0;
+        Api.EnumerateDeviceExtensionProperties(Physical, (byte*)null, ref extCount, null);
+        var available = new ExtensionProperties[extCount];
+        fixed (ExtensionProperties* p = available)
+            Api.EnumerateDeviceExtensionProperties(Physical, (byte*)null, ref extCount, p);
+        var have = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var e in available)
+            have.Add(SilkMarshal.PtrToString((nint)e.ExtensionName) ?? "");
+
+        var devExtList = new List<string>
         {
             "VK_KHR_external_memory", "VK_KHR_external_memory_win32",
             "VK_KHR_external_semaphore", "VK_KHR_external_semaphore_win32",
             "VK_KHR_dedicated_allocation", "VK_KHR_get_memory_requirements2",
+            // Per-tile textures without a descriptor pool to size, reset and overflow.
+            "VK_KHR_push_descriptor",
         };
+        // Free video memory on any vendor, unlike the NVIDIA-only query the GL backend uses.
+        HasMemoryBudget = have.Contains("VK_EXT_memory_budget");
+        if (HasMemoryBudget) devExtList.Add("VK_EXT_memory_budget");
+        devExtList.RemoveAll(e => !have.Contains(e) && e != "VK_KHR_push_descriptor");
+
+        var devExt = devExtList.ToArray();
         var devExtPtr = (byte**)SilkMarshal.StringArrayToPtr(devExt);
+
+        // Dynamic rendering is core in 1.3 but still has to be switched on.
+        var v13 = new PhysicalDeviceVulkan13Features
+        {
+            SType = StructureType.PhysicalDeviceVulkan13Features,
+            DynamicRendering = true,
+            Synchronization2 = true,
+        };
+        Api.GetPhysicalDeviceFeatures(Physical, out var supported);
+        var features = new PhysicalDeviceFeatures
+        {
+            // Optional in Vulkan, so it must be asked for. The ground is unreadable at a shallow
+            // angle without it, which is the whole point of a tilted map.
+            SamplerAnisotropy = supported.SamplerAnisotropy,
+            FillModeNonSolid = supported.FillModeNonSolid,
+        };
+        SupportsAnisotropy = supported.SamplerAnisotropy;
+        Api.GetPhysicalDeviceProperties(Physical, out var limits);
+        MaxAnisotropy = limits.Limits.MaxSamplerAnisotropy;
+        MaxSampleCount = (int)SampleCountOf(limits.Limits.FramebufferColorSampleCounts
+                                          & limits.Limits.FramebufferDepthSampleCounts);
+        TimestampPeriodNs = limits.Limits.TimestampPeriod;
+
         var dci = new DeviceCreateInfo
         {
             SType = StructureType.DeviceCreateInfo,
+            PNext = &v13,
+            PEnabledFeatures = &features,
             QueueCreateInfoCount = 1,
             PQueueCreateInfos = &qci,
             EnabledExtensionCount = (uint)devExt.Length,
@@ -170,6 +227,8 @@ public sealed unsafe class VulkanContext : IDisposable
             throw new InvalidOperationException("VK_KHR_external_memory_win32 not available");
         if (!Api.TryGetDeviceExtension(Instance, Device, out SemWin32))
             throw new InvalidOperationException("VK_KHR_external_semaphore_win32 not available");
+        if (!Api.TryGetDeviceExtension(Instance, Device, out PushDescriptor))
+            throw new InvalidOperationException("VK_KHR_push_descriptor not available");
     }
 
     private uint OnValidationMessage(DebugUtilsMessageSeverityFlagsEXT severity,
@@ -182,6 +241,26 @@ public sealed unsafe class VulkanContext : IDisposable
         Console.Error.WriteLine($"[vulkan {severity}] {text}");
         return Vk.False;
     }
+
+    /// <summary>The best depth format this device actually supports, highest precision first.</summary>
+    public Format PickDepthFormat()
+    {
+        foreach (var f in new[] { Format.D32Sfloat, Format.X8D24UnormPack32, Format.D24UnormS8Uint, Format.D16Unorm })
+        {
+            Api.GetPhysicalDeviceFormatProperties(Physical, f, out var props);
+            if ((props.OptimalTilingFeatures & FormatFeatureFlags.DepthStencilAttachmentBit) != 0) return f;
+        }
+        throw new InvalidOperationException("no usable depth format");
+    }
+
+    /// <summary>Depth bits the chosen format carries, for the engine's near-plane decision.</summary>
+    public static int DepthBitsOf(Format f) => f switch
+    {
+        Format.D32Sfloat or Format.D32SfloatS8Uint => 32,
+        Format.X8D24UnormPack32 or Format.D24UnormS8Uint => 24,
+        Format.D16Unorm or Format.D16UnormS8Uint => 16,
+        _ => 0,
+    };
 
     public uint FindMemoryType(uint typeBits, MemoryPropertyFlags want)
     {

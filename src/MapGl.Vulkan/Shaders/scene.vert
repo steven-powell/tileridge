@@ -1,0 +1,50 @@
+#version 450
+// Solid models — vehicles, people, extruded buildings. Same arithmetic as the GL version in
+// MapGl.Core/Rendering/SceneShaders.cs. Everything per-call lives in push constants, because the
+// building layer draws one tile at a time, each anchored somewhere different.
+
+layout(location = 0) in vec3 aPos;      // model space, metres: x east, y north, z up
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in float aGround;  // metres of ground elevation under this vertex
+layout(location = 3) in vec3 iPos;      // metres from the scene anchor; z is ground height
+layout(location = 4) in float iYaw;     // radians, clockwise from north
+layout(location = 5) in float iScale;
+layout(location = 6) in vec3 iColor;
+
+// 112 bytes, inside the 128 every implementation guarantees.
+layout(push_constant) uniform ScenePush {
+    mat4 viewProj;
+    vec4 anchor;      // xy = anchor, z = units per metre, w = ground units per metre
+    vec4 light;       // xyz = direction, w = base shade metres
+    vec4 fade;        // x = start, y = end
+} pc;
+
+layout(location = 0) out vec3 vNormal;
+layout(location = 1) out vec3 vColor;
+layout(location = 2) out float vFade;
+layout(location = 3) out float vUp;
+
+void main()
+{
+    // Clockwise, because iYaw is a compass bearing: a model faces north at zero, and turning to
+    // a bearing of 90 degrees should point it east.
+    float c = cos(iYaw), s = sin(iYaw);
+    vec3 p = aPos * iScale;
+    vec3 r = vec3(p.x * c + p.y * s, -p.x * s + p.y * c, p.z);
+    vec3 n = vec3(aNormal.x * c + aNormal.y * s, -aNormal.x * s + aNormal.y * c, aNormal.z);
+
+    vec2 world = pc.anchor.xy + (iPos.xy + r.xy) * pc.anchor.z;
+    float z = (iPos.z + aGround) * pc.anchor.w + r.z * pc.anchor.z;
+
+    vNormal = n;
+    vColor = iColor;
+    vUp = p.z;
+    float d = length(world);
+    vFade = 1.0 - clamp((d - pc.fade.x) / max(pc.fade.y - pc.fade.x, 1.0), 0.0, 1.0);
+    gl_Position = pc.viewProj * vec4(world, z, 1.0);
+    // The camera builds an OpenGL projection, whose clip depth runs -w to w. Vulkan's runs 0 to
+    // w. Corrected here, in the backend's own shader, rather than in the camera the other two
+    // backends share. The Y flip is handled by a negative viewport height instead, which leaves
+    // triangle winding alone.
+    gl_Position.z = (gl_Position.z + gl_Position.w) * 0.5;
+}

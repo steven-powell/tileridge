@@ -1,0 +1,281 @@
+using System.Reflection;
+using Silk.NET.Vulkan;
+
+namespace MapGl.Vulkan;
+
+public sealed unsafe partial class VulkanGlDevice
+{
+    private DescriptorSetLayout _tileFrameLayout;    // set 0: the per-frame uniform block
+    private DescriptorSetLayout _tileTextureLayout;  // set 1: pushed, two samplers per tile
+    private PipelineLayout _tileLayout, _sceneLayout;
+    private Pipeline _tilePipeline, _scenePipeline;
+    private int _pipelineSamples = -1;
+
+    private static byte[] Spv(string name)
+    {
+        var asm = Assembly.GetExecutingAssembly();
+        var full = asm.GetManifestResourceNames().First(n => n.EndsWith(name, StringComparison.Ordinal));
+        using var s = asm.GetManifestResourceStream(full)!;
+        var bytes = new byte[s.Length];
+        s.ReadExactly(bytes);
+        return bytes;
+    }
+
+    private ShaderModule Module(string name)
+    {
+        var code = Spv(name);
+        fixed (byte* p = code)
+        {
+            var ci = new ShaderModuleCreateInfo
+            {
+                SType = StructureType.ShaderModuleCreateInfo,
+                CodeSize = (nuint)code.Length,
+                PCode = (uint*)p,
+            };
+            VulkanContext.Check(_vk.CreateShaderModule(_c.Device, &ci, null, out var m), "vkCreateShaderModule");
+            return m;
+        }
+    }
+
+    private void CreateLayouts()
+    {
+        // set 0: the tile pass's per-frame block, read by both stages.
+        var frameBinding = new DescriptorSetLayoutBinding
+        {
+            Binding = 0,
+            DescriptorType = DescriptorType.UniformBuffer,
+            DescriptorCount = 1,
+            StageFlags = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
+        };
+        var fci = new DescriptorSetLayoutCreateInfo
+        {
+            SType = StructureType.DescriptorSetLayoutCreateInfo,
+            BindingCount = 1,
+            PBindings = &frameBinding,
+        };
+        VulkanContext.Check(_vk.CreateDescriptorSetLayout(_c.Device, &fci, null, out _tileFrameLayout), "frame layout");
+
+        // set 1: the two textures, pushed per draw. A pool would have to be sized for the worst
+        // frame and reset every frame; pushing has neither problem.
+        var texBindings = stackalloc DescriptorSetLayoutBinding[2];
+        for (uint i = 0; i < 2; i++)
+            texBindings[i] = new DescriptorSetLayoutBinding
+            {
+                Binding = i,
+                DescriptorType = DescriptorType.CombinedImageSampler,
+                DescriptorCount = 1,
+                StageFlags = ShaderStageFlags.FragmentBit,
+            };
+        var tci = new DescriptorSetLayoutCreateInfo
+        {
+            SType = StructureType.DescriptorSetLayoutCreateInfo,
+            Flags = DescriptorSetLayoutCreateFlags.PushDescriptorBitKhr,
+            BindingCount = 2,
+            PBindings = texBindings,
+        };
+        VulkanContext.Check(_vk.CreateDescriptorSetLayout(_c.Device, &tci, null, out _tileTextureLayout), "texture layout");
+
+        var tileSets = stackalloc DescriptorSetLayout[2] { _tileFrameLayout, _tileTextureLayout };
+        var tilePush = new PushConstantRange { StageFlags = ShaderStageFlags.VertexBit, Offset = 0, Size = TilePushBytes };
+        var tlci = new PipelineLayoutCreateInfo
+        {
+            SType = StructureType.PipelineLayoutCreateInfo,
+            SetLayoutCount = 2,
+            PSetLayouts = tileSets,
+            PushConstantRangeCount = 1,
+            PPushConstantRanges = &tilePush,
+        };
+        VulkanContext.Check(_vk.CreatePipelineLayout(_c.Device, &tlci, null, out _tileLayout), "tile pipeline layout");
+
+        // The scene pass has no descriptors at all: everything it needs fits in push constants.
+        var scenePush = new PushConstantRange
+        {
+            StageFlags = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
+            Offset = 0,
+            Size = ScenePushBytes,
+        };
+        var slci = new PipelineLayoutCreateInfo
+        {
+            SType = StructureType.PipelineLayoutCreateInfo,
+            PushConstantRangeCount = 1,
+            PPushConstantRanges = &scenePush,
+        };
+        VulkanContext.Check(_vk.CreatePipelineLayout(_c.Device, &slci, null, out _sceneLayout), "scene pipeline layout");
+    }
+
+    private const uint TilePushBytes = 64;     // four vec4
+    private const uint ScenePushBytes = 112;   // mat4 plus three vec4
+
+    /// <summary>
+    /// Builds both pipelines for a sample count. Multisampling is baked into a pipeline, so
+    /// changing it rebuilds them — which is why the count is remembered.
+    /// </summary>
+    private void EnsurePipelines(int samples)
+    {
+        if (_pipelineSamples == samples && _tilePipeline.Handle != 0) return;
+        DestroyPipelines();
+        _pipelineSamples = samples;
+
+        var entry = (byte*)System.Runtime.InteropServices.Marshal.StringToHGlobalAnsi("main");
+        var tileVert = Module("tile.vert.spv");
+        var tileFrag = Module("tile.frag.spv");
+        var sceneVert = Module("scene.vert.spv");
+        var sceneFrag = Module("scene.frag.spv");
+
+        // ---- tile pipeline ----
+        var tileBindings = stackalloc VertexInputBindingDescription[2]
+        {
+            new() { Binding = 0, Stride = 3 * sizeof(float), InputRate = VertexInputRate.Vertex },  // aGrid
+            new() { Binding = 1, Stride = 3 * sizeof(float), InputRate = VertexInputRate.Vertex },  // aTerrain
+        };
+        var tileAttrs = stackalloc VertexInputAttributeDescription[2]
+        {
+            new() { Location = 0, Binding = 0, Format = Format.R32G32B32Sfloat, Offset = 0 },
+            new() { Location = 1, Binding = 1, Format = Format.R32G32B32Sfloat, Offset = 0 },
+        };
+        _tilePipeline = BuildPipeline(tileVert, tileFrag, entry, _tileLayout,
+            tileBindings, 2, tileAttrs, 2, samples,
+            // Tiles are drawn with their skirts, whose inside faces the camera from some angles.
+            cull: CullModeFlags.None, depthWrite: true, blend: true);
+
+        // ---- scene pipeline ----
+        var sceneBindings = stackalloc VertexInputBindingDescription[2]
+        {
+            new() { Binding = 0, Stride = 7 * sizeof(float), InputRate = VertexInputRate.Vertex },
+            new() { Binding = 1, Stride = 8 * sizeof(float), InputRate = VertexInputRate.Instance },
+        };
+        var sceneAttrs = stackalloc VertexInputAttributeDescription[7]
+        {
+            new() { Location = 0, Binding = 0, Format = Format.R32G32B32Sfloat, Offset = 0 },                 // aPos
+            new() { Location = 1, Binding = 0, Format = Format.R32G32B32Sfloat, Offset = 3 * sizeof(float) }, // aNormal
+            new() { Location = 2, Binding = 0, Format = Format.R32Sfloat,       Offset = 6 * sizeof(float) }, // aGround
+            new() { Location = 3, Binding = 1, Format = Format.R32G32B32Sfloat, Offset = 0 },                 // iPos
+            new() { Location = 4, Binding = 1, Format = Format.R32Sfloat,       Offset = 3 * sizeof(float) }, // iYaw
+            new() { Location = 5, Binding = 1, Format = Format.R32Sfloat,       Offset = 4 * sizeof(float) }, // iScale
+            new() { Location = 6, Binding = 1, Format = Format.R32G32B32Sfloat, Offset = 5 * sizeof(float) }, // iColor
+        };
+        _scenePipeline = BuildPipeline(sceneVert, sceneFrag, entry, _sceneLayout,
+            sceneBindings, 2, sceneAttrs, 7, samples,
+            // Solids have an inside that should never be drawn.
+            cull: CullModeFlags.BackBit, depthWrite: true, blend: true);
+
+        _vk.DestroyShaderModule(_c.Device, tileVert, null);
+        _vk.DestroyShaderModule(_c.Device, tileFrag, null);
+        _vk.DestroyShaderModule(_c.Device, sceneVert, null);
+        _vk.DestroyShaderModule(_c.Device, sceneFrag, null);
+        System.Runtime.InteropServices.Marshal.FreeHGlobal((nint)entry);
+    }
+
+    private Pipeline BuildPipeline(
+        ShaderModule vert, ShaderModule frag, byte* entry, PipelineLayout layout,
+        VertexInputBindingDescription* bindings, uint bindingCount,
+        VertexInputAttributeDescription* attrs, uint attrCount,
+        int samples, CullModeFlags cull, bool depthWrite, bool blend)
+    {
+        var stages = stackalloc PipelineShaderStageCreateInfo[2]
+        {
+            new() { SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.VertexBit, Module = vert, PName = entry },
+            new() { SType = StructureType.PipelineShaderStageCreateInfo, Stage = ShaderStageFlags.FragmentBit, Module = frag, PName = entry },
+        };
+        var vi = new PipelineVertexInputStateCreateInfo
+        {
+            SType = StructureType.PipelineVertexInputStateCreateInfo,
+            VertexBindingDescriptionCount = bindingCount,
+            PVertexBindingDescriptions = bindings,
+            VertexAttributeDescriptionCount = attrCount,
+            PVertexAttributeDescriptions = attrs,
+        };
+        var ia = new PipelineInputAssemblyStateCreateInfo
+        {
+            SType = StructureType.PipelineInputAssemblyStateCreateInfo,
+            Topology = PrimitiveTopology.TriangleList,
+        };
+        var vp = new PipelineViewportStateCreateInfo
+        {
+            SType = StructureType.PipelineViewportStateCreateInfo,
+            ViewportCount = 1,
+            ScissorCount = 1,
+        };
+        var rs = new PipelineRasterizationStateCreateInfo
+        {
+            SType = StructureType.PipelineRasterizationStateCreateInfo,
+            PolygonMode = PolygonMode.Fill,
+            CullMode = cull,
+            // Counter-clockwise, as the GL backend uses. The negative viewport height set at draw
+            // time flips Y without changing which way a front face winds.
+            FrontFace = FrontFace.CounterClockwise,
+            LineWidth = 1f,
+        };
+        var ms = new PipelineMultisampleStateCreateInfo
+        {
+            SType = StructureType.PipelineMultisampleStateCreateInfo,
+            RasterizationSamples = (SampleCountFlags)Math.Max(samples, 1),
+        };
+        var ds = new PipelineDepthStencilStateCreateInfo
+        {
+            SType = StructureType.PipelineDepthStencilStateCreateInfo,
+            DepthTestEnable = true,
+            DepthWriteEnable = depthWrite,
+            DepthCompareOp = CompareOp.LessOrEqual,
+        };
+        var attachment = new PipelineColorBlendAttachmentState
+        {
+            BlendEnable = blend,
+            SrcColorBlendFactor = BlendFactor.SrcAlpha,
+            DstColorBlendFactor = BlendFactor.OneMinusSrcAlpha,
+            ColorBlendOp = BlendOp.Add,
+            SrcAlphaBlendFactor = BlendFactor.One,
+            DstAlphaBlendFactor = BlendFactor.OneMinusSrcAlpha,
+            AlphaBlendOp = BlendOp.Add,
+            ColorWriteMask = ColorComponentFlags.RBit | ColorComponentFlags.GBit
+                           | ColorComponentFlags.BBit | ColorComponentFlags.ABit,
+        };
+        var cb = new PipelineColorBlendStateCreateInfo
+        {
+            SType = StructureType.PipelineColorBlendStateCreateInfo,
+            AttachmentCount = 1,
+            PAttachments = &attachment,
+        };
+        var dynStates = stackalloc DynamicState[2] { DynamicState.Viewport, DynamicState.Scissor };
+        var dyn = new PipelineDynamicStateCreateInfo
+        {
+            SType = StructureType.PipelineDynamicStateCreateInfo,
+            DynamicStateCount = 2,
+            PDynamicStates = dynStates,
+        };
+        var colourFormat = VulkanRenderTarget.ColourFormat;
+        var rendering = new PipelineRenderingCreateInfo
+        {
+            SType = StructureType.PipelineRenderingCreateInfo,
+            ColorAttachmentCount = 1,
+            PColorAttachmentFormats = &colourFormat,
+            DepthAttachmentFormat = _target.DepthFormat,
+        };
+        var pci = new GraphicsPipelineCreateInfo
+        {
+            SType = StructureType.GraphicsPipelineCreateInfo,
+            PNext = &rendering,          // dynamic rendering: no render pass object to manage
+            StageCount = 2,
+            PStages = stages,
+            PVertexInputState = &vi,
+            PInputAssemblyState = &ia,
+            PViewportState = &vp,
+            PRasterizationState = &rs,
+            PMultisampleState = &ms,
+            PDepthStencilState = &ds,
+            PColorBlendState = &cb,
+            PDynamicState = &dyn,
+            Layout = layout,
+        };
+        VulkanContext.Check(_vk.CreateGraphicsPipelines(_c.Device, default, 1, &pci, null, out var pipeline),
+            "vkCreateGraphicsPipelines");
+        return pipeline;
+    }
+
+    private void DestroyPipelines()
+    {
+        if (_tilePipeline.Handle != 0) { _vk.DestroyPipeline(_c.Device, _tilePipeline, null); _tilePipeline = default; }
+        if (_scenePipeline.Handle != 0) { _vk.DestroyPipeline(_c.Device, _scenePipeline, null); _scenePipeline = default; }
+        _pipelineSamples = -1;
+    }
+}

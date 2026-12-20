@@ -3,6 +3,8 @@ using Silk.NET.Vulkan;
 
 namespace VkPresent;
 
+using MapGl.Vulkan;
+
 /// <summary>
 /// A Vulkan image another process's compositor can read, plus the two semaphores that say when
 /// each side may touch it.

@@ -1,0 +1,304 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using MapGl.Gl;
+using MapGl.Terrain;
+using Silk.NET.Vulkan;
+using Buffer = Silk.NET.Vulkan.Buffer;
+
+namespace MapGl.Vulkan;
+
+/// <summary>
+/// The Vulkan backend: a third implementation of <see cref="IGlDevice"/> beside the desktop GL
+/// one and the browser's.
+///
+/// Built without a window on purpose. It draws into images it owns, so the same device serves
+/// the offscreen render checks and an Avalonia control that presents the finished image through
+/// the compositor — and would serve a frame-by-frame recorder with no display at all.
+///
+/// The engine interleaves uploads with draws: building meshes are created after the tiles have
+/// been recorded. Copies cannot be recorded inside a rendering scope, so each frame records two
+/// command buffers — everything that transfers, then everything that draws — and submits them in
+/// that order.
+/// </summary>
+public sealed unsafe partial class VulkanGlDevice : IGlDevice
+{
+    private readonly VulkanContext _c;
+    private readonly Vk _vk;
+    private readonly VulkanAllocator _alloc;
+    private readonly VulkanRenderTarget _target;
+    private readonly bool _ownsContext;
+
+    private CommandPool _pool;
+    private CommandBuffer _setupCmd, _drawCmd;
+    private Fence _frameFence;
+    private QueryPool _timestamps;
+    private bool _frameOpen, _setupStarted, _renderingOpen;
+    private int _pixelWidth, _pixelHeight;
+
+    private Sampler _sampler;
+    private float _samplerAnisotropy = -1f;
+
+    private GpuBuffer _gridBuffer, _indexBuffer, _flatHeights, _tileFrameUbo;
+    private int _indexCount;
+    private GpuTexture _blankOverlay;
+    private DescriptorPool _descriptorPool;
+    private DescriptorSet _tileFrameSet;
+
+    private readonly Dictionary<uint, GpuTexture> _textures = new();
+    private readonly Dictionary<uint, GpuBuffer> _buffers = new();
+    private readonly Dictionary<uint, (GpuBuffer Vertices, GpuBuffer Indices, int IndexCount)> _meshes = new();
+    private uint _nextHandle = 1;
+
+    // Destroyed only once the frame that might still be using them has finished.
+    private readonly List<Action> _retireNow = new();
+    private readonly List<Action> _retirePending = new();
+
+    public GlCapabilities Capabilities { get; }
+    public VulkanRenderTarget Target => _target;
+    public VulkanContext Context => _c;
+
+    public VulkanGlDevice(VulkanContext context, bool exportable, bool ownsContext = false)
+    {
+        _c = context;
+        _vk = context.Api;
+        _ownsContext = ownsContext;
+        _alloc = new VulkanAllocator(context);
+        _target = new VulkanRenderTarget(context, exportable);
+
+        Capabilities = new GlCapabilities(
+            Version: $"Vulkan 1.3 ({context.DeviceName})",
+            Renderer: context.DeviceName,
+            Vendor: "Vulkan",
+            ShadingLanguageVersion: "SPIR-V 1.6",
+            IsGles: false,
+            MajorVersion: 1,
+            MinorVersion: 3,
+            MaxTextureSize: 16384,
+            MaxAnisotropy: context.SupportsAnisotropy ? context.MaxAnisotropy : 1f)
+        {
+            MaxSamples = context.MaxSampleCount,
+            Extensions = new HashSet<string>(StringComparer.Ordinal)
+            {
+                "VK_KHR_push_descriptor", "VK_KHR_dynamic_rendering",
+                "VK_KHR_external_memory_win32", "VK_KHR_external_semaphore_win32",
+            },
+        };
+
+        var pci = new CommandPoolCreateInfo
+        {
+            SType = StructureType.CommandPoolCreateInfo,
+            QueueFamilyIndex = context.QueueFamily,
+            Flags = CommandPoolCreateFlags.ResetCommandBufferBit,
+        };
+        VulkanContext.Check(_vk.CreateCommandPool(_c.Device, &pci, null, out _pool), "vkCreateCommandPool");
+
+        var ai = new CommandBufferAllocateInfo
+        {
+            SType = StructureType.CommandBufferAllocateInfo,
+            CommandPool = _pool,
+            Level = CommandBufferLevel.Primary,
+            CommandBufferCount = 1,
+        };
+        VulkanContext.Check(_vk.AllocateCommandBuffers(_c.Device, &ai, out _setupCmd), "alloc setup cmd");
+        VulkanContext.Check(_vk.AllocateCommandBuffers(_c.Device, &ai, out _drawCmd), "alloc draw cmd");
+
+        // Signalled, so the first frame does not wait for work that never happened.
+        var fci = new FenceCreateInfo { SType = StructureType.FenceCreateInfo, Flags = FenceCreateFlags.SignaledBit };
+        VulkanContext.Check(_vk.CreateFence(_c.Device, &fci, null, out _frameFence), "vkCreateFence");
+    }
+
+    public int QueryDepthBits(int framebuffer) => VulkanContext.DepthBitsOf(_target.DepthFormat);
+
+    // ---- resources -----------------------------------------------------------
+
+    public void CreateResources(TerrainGrid grid)
+    {
+        CreateLayouts();
+        CreateSampler(_samplerAnisotropy > 0 ? _samplerAnisotropy : 8f);
+
+        _gridBuffer = Upload(MemoryMarshal.AsBytes(grid.Vertices.AsSpan()), BufferUsageFlags.VertexBufferBit);
+        // The grid's indices are 16-bit, as the GL backend uses.
+        _indexBuffer = Upload(MemoryMarshal.AsBytes(grid.Indices.AsSpan()), BufferUsageFlags.IndexBufferBit);
+        _indexCount = grid.Indices.Length;
+
+        var zeros = new float[grid.VertexCount * TerrainGrid.Stride];
+        _flatHeights = Upload(MemoryMarshal.AsBytes(zeros.AsSpan()), BufferUsageFlags.VertexBufferBit);
+
+        // A tile with no overlay still samples one, so give it something harmless.
+        var clear = new byte[4];
+        _blankOverlay = CreateTextureInternal(1, 1, clear);
+
+        _tileFrameUbo = _alloc.CreateBuffer(96, BufferUsageFlags.UniformBufferBit,
+            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+
+        var poolSize = new DescriptorPoolSize { Type = DescriptorType.UniformBuffer, DescriptorCount = 1 };
+        var dpci = new DescriptorPoolCreateInfo
+        {
+            SType = StructureType.DescriptorPoolCreateInfo,
+            MaxSets = 1,
+            PoolSizeCount = 1,
+            PPoolSizes = &poolSize,
+        };
+        VulkanContext.Check(_vk.CreateDescriptorPool(_c.Device, &dpci, null, out _descriptorPool), "descriptor pool");
+
+        var layout = _tileFrameLayout;
+        var dsai = new DescriptorSetAllocateInfo
+        {
+            SType = StructureType.DescriptorSetAllocateInfo,
+            DescriptorPool = _descriptorPool,
+            DescriptorSetCount = 1,
+            PSetLayouts = &layout,
+        };
+        VulkanContext.Check(_vk.AllocateDescriptorSets(_c.Device, &dsai, out _tileFrameSet), "descriptor set");
+
+        var bufferInfo = new DescriptorBufferInfo { Buffer = _tileFrameUbo.Handle, Offset = 0, Range = 96 };
+        var write = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = _tileFrameSet,
+            DstBinding = 0,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.UniformBuffer,
+            PBufferInfo = &bufferInfo,
+        };
+        _vk.UpdateDescriptorSets(_c.Device, 1, &write, 0, null);
+
+        var qpci = new QueryPoolCreateInfo
+        {
+            SType = StructureType.QueryPoolCreateInfo,
+            QueryType = QueryType.Timestamp,
+            QueryCount = 2,
+        };
+        VulkanContext.Check(_vk.CreateQueryPool(_c.Device, &qpci, null, out _timestamps), "query pool");
+    }
+
+    private void CreateSampler(float anisotropy)
+    {
+        if (_sampler.Handle != 0) { var old = _sampler; Retire(() => _vk.DestroySampler(_c.Device, old, null)); }
+        var level = _c.SupportsAnisotropy ? Math.Clamp(anisotropy, 1f, _c.MaxAnisotropy) : 1f;
+        var sci = new SamplerCreateInfo
+        {
+            SType = StructureType.SamplerCreateInfo,
+            MagFilter = Filter.Linear,
+            MinFilter = Filter.Linear,
+            MipmapMode = SamplerMipmapMode.Linear,
+            // Clamp to edge, or the wrap seam shows as a bright line along every tile border.
+            AddressModeU = SamplerAddressMode.ClampToEdge,
+            AddressModeV = SamplerAddressMode.ClampToEdge,
+            AddressModeW = SamplerAddressMode.ClampToEdge,
+            AnisotropyEnable = level > 1f,
+            MaxAnisotropy = level,
+            MaxLod = Vk.LodClampNone,
+            BorderColor = BorderColor.FloatTransparentBlack,
+        };
+        VulkanContext.Check(_vk.CreateSampler(_c.Device, &sci, null, out _sampler), "vkCreateSampler");
+        _samplerAnisotropy = level;
+    }
+
+    /// <summary>A device-local buffer filled from a staging copy recorded into this frame.</summary>
+    private GpuBuffer Upload(ReadOnlySpan<byte> bytes, BufferUsageFlags usage)
+    {
+        var buffer = _alloc.CreateBuffer((ulong)Math.Max(bytes.Length, 4),
+            usage | BufferUsageFlags.TransferDstBit, MemoryPropertyFlags.DeviceLocalBit);
+        if (bytes.Length > 0) WriteInto(buffer, bytes);
+        return buffer;
+    }
+
+    private void WriteInto(in GpuBuffer buffer, ReadOnlySpan<byte> bytes)
+    {
+        var staging = _alloc.Stage(bytes);
+        var cmd = SetupCommands();
+        var copy = new BufferCopy { Size = (ulong)bytes.Length };
+        _vk.CmdCopyBuffer(cmd, staging.Handle, buffer.Handle, 1, &copy);
+    }
+
+    private void Retire(Action destroy) => _retireNow.Add(destroy);
+
+    public uint CreateTexture(int width, int height, ReadOnlySpan<byte> rgba)
+    {
+        var t = CreateTextureInternal(width, height, rgba);
+        var handle = _nextHandle++;
+        _textures[handle] = t;
+        return handle;
+    }
+
+    public void DeleteTexture(uint handle)
+    {
+        if (!_textures.Remove(handle, out var t)) return;
+        Retire(() => DestroyTexture(t));
+    }
+
+    public uint CreateVertexBuffer(ReadOnlySpan<float> data)
+    {
+        var handle = _nextHandle++;
+        _buffers[handle] = Upload(MemoryMarshal.AsBytes(data), BufferUsageFlags.VertexBufferBit);
+        return handle;
+    }
+
+    public void UpdateVertexBuffer(uint handle, ReadOnlySpan<float> data)
+    {
+        if (!_buffers.TryGetValue(handle, out var b)) return;
+        var bytes = MemoryMarshal.AsBytes(data);
+        if ((ulong)bytes.Length > b.Size)
+        {
+            Retire(() => _alloc.Destroy(b));
+            _buffers[handle] = Upload(bytes, BufferUsageFlags.VertexBufferBit);
+            return;
+        }
+        WriteInto(b, bytes);
+    }
+
+    public void DeleteVertexBuffer(uint handle)
+    {
+        if (!_buffers.Remove(handle, out var b)) return;
+        Retire(() => _alloc.Destroy(b));
+    }
+
+    public uint CreateMesh(ReadOnlySpan<float> positionsAndNormals, ReadOnlySpan<uint> indices)
+    {
+        var handle = _nextHandle++;
+        _meshes[handle] = (
+            Upload(MemoryMarshal.AsBytes(positionsAndNormals), BufferUsageFlags.VertexBufferBit),
+            Upload(MemoryMarshal.AsBytes(indices), BufferUsageFlags.IndexBufferBit),
+            indices.Length);
+        return handle;
+    }
+
+    public void DeleteMesh(uint handle)
+    {
+        if (!_meshes.Remove(handle, out var m)) return;
+        Retire(() => { _alloc.Destroy(m.Vertices); _alloc.Destroy(m.Indices); });
+    }
+
+    public uint CreateInstanceBuffer(ReadOnlySpan<SceneInstance> instances)
+    {
+        var handle = _nextHandle++;
+        _buffers[handle] = Upload(MemoryMarshal.AsBytes(instances), BufferUsageFlags.VertexBufferBit);
+        return handle;
+    }
+
+    public void UpdateInstanceBuffer(uint handle, ReadOnlySpan<SceneInstance> instances)
+    {
+        if (!_buffers.TryGetValue(handle, out var b)) return;
+        var bytes = MemoryMarshal.AsBytes(instances);
+        if ((ulong)bytes.Length > b.Size)
+        {
+            Retire(() => _alloc.Destroy(b));
+            _buffers[handle] = Upload(bytes, BufferUsageFlags.VertexBufferBit);
+            return;
+        }
+        WriteInto(b, bytes);
+    }
+
+    public void DeleteInstanceBuffer(uint handle) => DeleteVertexBuffer(handle);
+
+    public void Forget()
+    {
+        // The device is gone; drop every handle without touching it.
+        _textures.Clear();
+        _buffers.Clear();
+        _meshes.Clear();
+        _retireNow.Clear();
+        _retirePending.Clear();
+    }
+}

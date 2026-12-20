@@ -1,0 +1,312 @@
+using System.Numerics;
+using System.Runtime.InteropServices;
+using MapGl.Gl;
+using Silk.NET.Vulkan;
+
+namespace MapGl.Vulkan;
+
+public sealed unsafe partial class VulkanGlDevice
+{
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TileFrameBlock
+    {
+        public Matrix4x4 ViewProj;
+        public Vector4 Light;   // xyz direction, w hillshade
+        public Vector4 Fade;    // x start, y end, z opacity, w overlay opacity
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct TilePushBlock
+    {
+        public Vector4 Rect, ColorUv, OverlayUv, Params;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ScenePushBlock
+    {
+        public Matrix4x4 ViewProj;
+        public Vector4 Anchor;  // xy anchor, z units/metre, w ground units/metre
+        public Vector4 Light;   // xyz direction, w base shade metres
+        public Vector4 Fade;    // x start, y end
+    }
+
+    /// <summary>
+    /// The command buffer that transfers run into, begun on first use.
+    ///
+    /// Separate from the drawing buffer because a copy cannot be recorded inside a rendering
+    /// scope, and the engine creates textures and meshes in the middle of a frame.
+    /// </summary>
+    private CommandBuffer SetupCommands()
+    {
+        if (!_setupStarted)
+        {
+            _vk.ResetCommandBuffer(_setupCmd, CommandBufferResetFlags.None);
+            var bi = new CommandBufferBeginInfo
+            {
+                SType = StructureType.CommandBufferBeginInfo,
+                Flags = CommandBufferUsageFlags.OneTimeSubmitBit,
+            };
+            _vk.BeginCommandBuffer(_setupCmd, &bi);
+            _setupStarted = true;
+        }
+        return _setupCmd;
+    }
+
+    public void BeginFrame(int framebuffer, int pixelWidth, int pixelHeight, float r, float g, float b, float a)
+    {
+        var w = Math.Max(pixelWidth, 1);
+        var h = Math.Max(pixelHeight, 1);
+
+        // Wait for the previous frame before touching anything it might still be reading.
+        var fence = _frameFence;
+        _vk.WaitForFences(_c.Device, 1, &fence, true, ulong.MaxValue);
+        _vk.ResetFences(_c.Device, 1, &fence);
+
+        CollectTimestamp();
+
+        // Everything retired during the frame that has now finished is safe to destroy.
+        foreach (var destroy in _retirePending) destroy();
+        _retirePending.Clear();
+        _retirePending.AddRange(_retireNow);
+        _retireNow.Clear();
+        _alloc.RecycleStaging();
+
+        var samples = _requestedSamples > 1 && _requestedSamples <= _c.MaxSampleCount ? _requestedSamples : 1;
+        var resized = !_target.Matches(w, h, samples);
+        _target.Resize(w, h, samples);
+        EnsurePipelines(samples);
+        _pixelWidth = w; _pixelHeight = h;
+
+        _vk.ResetCommandBuffer(_drawCmd, CommandBufferResetFlags.None);
+        var begin = new CommandBufferBeginInfo
+        {
+            SType = StructureType.CommandBufferBeginInfo,
+            Flags = CommandBufferUsageFlags.OneTimeSubmitBit,
+        };
+        _vk.BeginCommandBuffer(_drawCmd, &begin);
+        _vk.CmdResetQueryPool(_drawCmd, _timestamps, 0, 2);
+        if (_timingOn) _vk.CmdWriteTimestamp(_drawCmd, PipelineStageFlags.TopOfPipeBit, _timestamps, 0);
+
+        // Into a layout that can be rendered into. A fresh image comes from UNDEFINED; one the
+        // compositor has read comes from SHADER_READ_ONLY.
+        var colourFrom = _target.EverDrawn && !resized ? ImageLayout.ShaderReadOnlyOptimal : ImageLayout.Undefined;
+        Barrier(_drawCmd, _target.Colour, ImageAspectFlags.ColorBit, 0, 1,
+            colourFrom, ImageLayout.ColorAttachmentOptimal,
+            AccessFlags.None, AccessFlags.ColorAttachmentWriteBit,
+            PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ColorAttachmentOutputBit);
+        Barrier(_drawCmd, _target.Depth, ImageAspectFlags.DepthBit, 0, 1,
+            ImageLayout.Undefined, ImageLayout.DepthAttachmentOptimal,
+            AccessFlags.None, AccessFlags.DepthStencilAttachmentWriteBit,
+            PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.EarlyFragmentTestsBit);
+        if (samples > 1)
+        {
+            Barrier(_drawCmd, _target.MsaaColour, ImageAspectFlags.ColorBit, 0, 1,
+                ImageLayout.Undefined, ImageLayout.ColorAttachmentOptimal,
+                AccessFlags.None, AccessFlags.ColorAttachmentWriteBit,
+                PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.ColorAttachmentOutputBit);
+            Barrier(_drawCmd, _target.MsaaDepth, ImageAspectFlags.DepthBit, 0, 1,
+                ImageLayout.Undefined, ImageLayout.DepthAttachmentOptimal,
+                AccessFlags.None, AccessFlags.DepthStencilAttachmentWriteBit,
+                PipelineStageFlags.TopOfPipeBit, PipelineStageFlags.EarlyFragmentTestsBit);
+        }
+
+        var colour = new RenderingAttachmentInfo
+        {
+            SType = StructureType.RenderingAttachmentInfo,
+            ImageView = samples > 1 ? _target.MsaaColourView : _target.ColourView,
+            ImageLayout = ImageLayout.ColorAttachmentOptimal,
+            LoadOp = AttachmentLoadOp.Clear,
+            StoreOp = AttachmentStoreOp.Store,
+            ClearValue = new ClearValue(new ClearColorValue(r, g, b, a)),
+            // With multisampling the single-sample image is the resolve target, which is what
+            // makes the resolve part of the render rather than a separate blit.
+            ResolveMode = samples > 1 ? ResolveModeFlags.AverageBit : ResolveModeFlags.None,
+            ResolveImageView = samples > 1 ? _target.ColourView : default,
+            ResolveImageLayout = samples > 1 ? ImageLayout.ColorAttachmentOptimal : ImageLayout.Undefined,
+        };
+        var depth = new RenderingAttachmentInfo
+        {
+            SType = StructureType.RenderingAttachmentInfo,
+            ImageView = samples > 1 ? _target.MsaaDepthView : _target.DepthView,
+            ImageLayout = ImageLayout.DepthAttachmentOptimal,
+            LoadOp = AttachmentLoadOp.Clear,
+            StoreOp = AttachmentStoreOp.DontCare,
+            ClearValue = new ClearValue(depthStencil: new ClearDepthStencilValue(1f, 0)),
+        };
+        var info = new RenderingInfo
+        {
+            SType = StructureType.RenderingInfo,
+            RenderArea = new Rect2D(new Offset2D(0, 0), new Extent2D((uint)w, (uint)h)),
+            LayerCount = 1,
+            ColorAttachmentCount = 1,
+            PColorAttachments = &colour,
+            PDepthAttachment = &depth,
+        };
+        _vk.CmdBeginRendering(_drawCmd, &info);
+        _renderingOpen = true;
+        _frameOpen = true;
+        _target.EverDrawn = true;
+
+        SetViewport(_drawCmd, w, h);
+    }
+
+    /// <summary>
+    /// A viewport with negative height, which is how Vulkan is told that Y runs up.
+    ///
+    /// The alternative — negating Y in the shader — also reverses which way a triangle winds,
+    /// and the scene pass culls back faces, so every solid would turn inside out.
+    /// </summary>
+    private void SetViewport(CommandBuffer cmd, int w, int h)
+    {
+        var viewport = new Viewport { X = 0, Y = h, Width = w, Height = -h, MinDepth = 0f, MaxDepth = 1f };
+        var scissor = new Rect2D(new Offset2D(0, 0), new Extent2D((uint)w, (uint)h));
+        _vk.CmdSetViewport(cmd, 0, 1, &viewport);
+        _vk.CmdSetScissor(cmd, 0, 1, &scissor);
+    }
+
+    public void EndFrame()
+    {
+        if (!_frameOpen) return;
+        _frameOpen = false;
+
+        if (_renderingOpen) { _vk.CmdEndRendering(_drawCmd); _renderingOpen = false; }
+
+        // Leave it where everyone who reads it expects to find it: the compositor samples it,
+        // and a readback copies from it after its own barrier.
+        Barrier(_drawCmd, _target.Colour, ImageAspectFlags.ColorBit, 0, 1,
+            ImageLayout.ColorAttachmentOptimal, ImageLayout.ShaderReadOnlyOptimal,
+            AccessFlags.ColorAttachmentWriteBit, AccessFlags.ShaderReadBit,
+            PipelineStageFlags.ColorAttachmentOutputBit, PipelineStageFlags.FragmentShaderBit);
+
+        if (_timingOn) _vk.CmdWriteTimestamp(_drawCmd, PipelineStageFlags.BottomOfPipeBit, _timestamps, 1);
+        _vk.EndCommandBuffer(_drawCmd);
+
+        var buffers = stackalloc CommandBuffer[2];
+        uint count = 0;
+        if (_setupStarted)
+        {
+            _vk.EndCommandBuffer(_setupCmd);
+            buffers[count++] = _setupCmd;      // transfers first: the drawing reads what they wrote
+            _setupStarted = false;
+        }
+        buffers[count++] = _drawCmd;
+
+        var submit = new SubmitInfo
+        {
+            SType = StructureType.SubmitInfo,
+            CommandBufferCount = count,
+            PCommandBuffers = buffers,
+        };
+        if (_waitSemaphore.Handle != 0 && _waitEnabled)
+        {
+            var wait = _waitSemaphore;
+            var stage = PipelineStageFlags.ColorAttachmentOutputBit;
+            submit.WaitSemaphoreCount = 1;
+            submit.PWaitSemaphores = &wait;
+            submit.PWaitDstStageMask = &stage;
+        }
+        if (_signalSemaphore.Handle != 0)
+        {
+            var signal = _signalSemaphore;
+            submit.SignalSemaphoreCount = 1;
+            submit.PSignalSemaphores = &signal;
+        }
+        VulkanContext.Check(_vk.QueueSubmit(_c.Queue, 1, &submit, _frameFence), "vkQueueSubmit");
+        _timingPending = _timingOn;
+    }
+
+    // ---- drawing -------------------------------------------------------------
+
+    public int DrawTiles(in TileFrameUniforms frame, ReadOnlySpan<TileDrawRecord> tiles)
+    {
+        if (tiles.Length == 0 || !_renderingOpen) return 0;
+
+        var block = new TileFrameBlock
+        {
+            ViewProj = frame.ViewProjection,
+            Light = new Vector4(frame.LightX, frame.LightY, frame.LightZ, frame.Hillshade),
+            Fade = new Vector4(frame.FadeStart, frame.FadeEnd, frame.Opacity, frame.OverlayOpacity),
+        };
+        void* mapped;
+        _vk.MapMemory(_c.Device, _tileFrameUbo.Memory, 0, (ulong)sizeof(TileFrameBlock), 0, &mapped);
+        *(TileFrameBlock*)mapped = block;
+        _vk.UnmapMemory(_c.Device, _tileFrameUbo.Memory);
+
+        _vk.CmdBindPipeline(_drawCmd, PipelineBindPoint.Graphics, _tilePipeline);
+        var set = _tileFrameSet;
+        _vk.CmdBindDescriptorSets(_drawCmd, PipelineBindPoint.Graphics, _tileLayout, 0, 1, &set, 0, null);
+        _vk.CmdBindIndexBuffer(_drawCmd, _indexBuffer.Handle, 0, IndexType.Uint16);
+
+        int drawn = 0;
+        foreach (ref readonly var t in tiles)
+        {
+            if (!_textures.TryGetValue(t.Texture, out var colour)) continue;
+            var overlay = t.Overlay != 0 && _textures.TryGetValue(t.Overlay, out var o) ? o : _blankOverlay;
+
+            var images = stackalloc DescriptorImageInfo[2]
+            {
+                new() { Sampler = _sampler, ImageView = colour.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal },
+                new() { Sampler = _sampler, ImageView = overlay.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal },
+            };
+            var writes = stackalloc WriteDescriptorSet[2];
+            for (uint i = 0; i < 2; i++)
+                writes[i] = new WriteDescriptorSet
+                {
+                    SType = StructureType.WriteDescriptorSet,
+                    DstBinding = i,
+                    DescriptorCount = 1,
+                    DescriptorType = DescriptorType.CombinedImageSampler,
+                    PImageInfo = &images[i],
+                };
+            _c.PushDescriptor.CmdPushDescriptorSet(_drawCmd, PipelineBindPoint.Graphics, _tileLayout, 1, 2, writes);
+
+            var push = new TilePushBlock
+            {
+                Rect = new Vector4(t.RectX, t.RectY, t.RectW, t.RectH),
+                ColorUv = new Vector4(t.ColorScale, t.ColorU0, t.ColorV0, 0),
+                OverlayUv = new Vector4(t.OverlayScale, t.OverlayU0, t.OverlayV0, 0),
+                Params = new Vector4(t.UnitsPerMetre, t.SkirtDepthMetres, t.BaseHeightMetres, 0),
+            };
+            _vk.CmdPushConstants(_drawCmd, _tileLayout, ShaderStageFlags.VertexBit, 0, TilePushBytes, &push);
+
+            var heights = t.HeightBuffer != 0 && _buffers.TryGetValue(t.HeightBuffer, out var hb) ? hb : _flatHeights;
+            var vertexBuffers = stackalloc Silk.NET.Vulkan.Buffer[2] { _gridBuffer.Handle, heights.Handle };
+            var offsets = stackalloc ulong[2] { 0, 0 };
+            _vk.CmdBindVertexBuffers(_drawCmd, 0, 2, vertexBuffers, offsets);
+            _vk.CmdDrawIndexed(_drawCmd, (uint)_indexCount, 1, 0, 0, 0);
+            drawn++;
+        }
+        return drawn;
+    }
+
+    public int DrawScene(in SceneFrameUniforms frame, ReadOnlySpan<SceneDrawRecord> draws)
+    {
+        if (draws.Length == 0 || !_renderingOpen) return 0;
+
+        var push = new ScenePushBlock
+        {
+            ViewProj = frame.ViewProjection,
+            Anchor = new Vector4(frame.AnchorX, frame.AnchorY, frame.UnitsPerMetre, frame.GroundUnitsPerMetre),
+            Light = new Vector4(frame.LightX, frame.LightY, frame.LightZ, frame.BaseShadeMetres),
+            Fade = new Vector4(frame.FadeStart, frame.FadeEnd, 0, 0),
+        };
+        _vk.CmdBindPipeline(_drawCmd, PipelineBindPoint.Graphics, _scenePipeline);
+        _vk.CmdPushConstants(_drawCmd, _sceneLayout,
+            ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, ScenePushBytes, &push);
+
+        int drawn = 0;
+        foreach (ref readonly var d in draws)
+        {
+            if (d.InstanceCount <= 0 || !_meshes.TryGetValue(d.Mesh, out var mesh)) continue;
+            if (!_buffers.TryGetValue(d.InstanceBuffer, out var instances)) continue;
+
+            var vertexBuffers = stackalloc Silk.NET.Vulkan.Buffer[2] { mesh.Vertices.Handle, instances.Handle };
+            var offsets = stackalloc ulong[2] { 0, 0 };
+            _vk.CmdBindVertexBuffers(_drawCmd, 0, 2, vertexBuffers, offsets);
+            _vk.CmdBindIndexBuffer(_drawCmd, mesh.Indices.Handle, 0, IndexType.Uint32);
+            _vk.CmdDrawIndexed(_drawCmd, (uint)mesh.IndexCount, (uint)d.InstanceCount, 0, 0, 0);
+            drawn += d.InstanceCount;
+        }
+        return drawn;
+    }
+}

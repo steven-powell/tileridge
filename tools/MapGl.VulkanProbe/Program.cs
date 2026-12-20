@@ -6,6 +6,7 @@ using Avalonia.Rendering.Composition;
 using Avalonia.Threading;
 using Silk.NET.Vulkan;
 using VkPresent;
+using MapGl.Vulkan;
 using Semaphore = Silk.NET.Vulkan.Semaphore;
 
 class Program
