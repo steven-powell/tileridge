@@ -4,3 +4,4 @@
 * text=auto eol=crlf
 *.png binary
 *.jpg binary
+*.spv binary

@@ -1365,6 +1365,73 @@ ever shown on WPF. It also
 mattered for the switches here: with it, a GPU timing result on a still WPF view was never
 collected, because collecting one needs a further frame.
 
+## Vulkan: what is possible, measured
+
+A Vulkan renderer **can** put pixels inside an Avalonia window, and `tools/MapGl.VulkanProbe`
+proves it: its own Vulkan device clears a shared image, hands the Win32 handle to Avalonia's
+compositor, and the rectangle changes colour every frame (`#5B29FC`, `#14F178`, `#DF9807` over
+three captures). Nothing of the map is ported — this is the plumbing only.
+
+### There is no Vulkan control base
+
+`Avalonia.Vulkan` exists for Avalonia's own Skia backend, not for user controls. A foreign
+renderer goes through `Compositor.TryGetCompositionGpuInterop()` and a `CompositionDrawingSurface`.
+
+What that interop accepts depends on the rendering mode the host picked, which decides the design:
+
+| Avalonia rendering mode | image handle types | synchronisation |
+|---|---|---|
+| default (ANGLE / Direct3D 11) | `D3D11TextureGlobalSharedHandle`, `D3D11TextureNtHandle` | keyed mutex; **no semaphore types at all** |
+| `Win32RenderingMode.Vulkan` | `VulkanOpaqueNtHandle`, `VulkanOpaqueKmtHandle` | semaphores |
+
+So a Vulkan map control means **the host application must run in Vulkan rendering mode**. In the
+default mode a Vulkan image cannot be handed over as a D3D11 texture; it would have to be a D3D11
+texture from the start, imported into Vulkan, with a keyed mutex — a second graphics API in the
+mix for no gain.
+
+### It will not make the map faster
+
+Worth stating plainly, because it is the usual reason to reach for Vulkan. The card is not what
+this renderer is waiting for:
+
+- A settled or spinning view on the desktop measures **0.1–0.9 ms on the GPU**.
+- `draw` — the CPU time spent issuing every tile, building and model draw — **rounds to 0.0 ms**.
+- Turning the world buildings off makes the GPU figure go *up*, not down (21.9 ms to 26.4 ms in
+  the one harness that reads high, which is itself unexplained). Geometry is not loading it.
+
+The frame is spent on tile selection, mesh building and the scene pass, all CPU. A faster
+submission API optimises the part that already costs nothing.
+
+### What Vulkan would genuinely add
+
+- **`VK_KHR_ray_query` and `VK_KHR_acceleration_structure` are both present on this card.** Ray
+  tracing is not reachable from OpenGL at all, so this is the one RTX capability a second backend
+  would unlock — cast shadows over terrain and buildings being the obvious use.
+- Uploads on a transfer queue, off the thread that draws. That targets the real hitches: the
+  eight-texture-per-frame cap and the 22–30 ms a large building mesh takes to create.
+- `VK_EXT_memory_budget`, which reports free video memory on any vendor rather than NVIDIA only.
+
+### What it would cost
+
+The renderer talks to `IGlDevice`, so a Vulkan backend is a third implementation of it alongside
+`SilkGlDevice` and `WebGlDevice`. That means SPIR-V shaders with explicit bindings, pipelines and
+descriptor sets, staging uploads and mipmap generation, command buffer recording and
+synchronisation, and a flipped clip space (Y down, depth 0 to 1) corrected in the backend rather
+than the camera. The existing render checks become the oracle: run every one of them on Vulkan
+and diff each frame against the OpenGL one.
+
+**No Vulkan validation layer is installed on this machine** — only NVIDIA's, OBS's and Steam's.
+Without `VK_LAYER_KHRONOS_validation`, invalid Vulkan can run correctly on this driver and fail
+on another.
+
+### WPF
+
+Harder, and not proven here. WPF has no composition interop: the route is `D3DImage`, which takes
+a Direct3D 9Ex surface, so a Vulkan image would have to be copied through D3D11 into a 9Ex shared
+surface — two hops and a second API. The alternative, a child window owning a real Vulkan
+swapchain, works but is airspace-bound: WPF can draw nothing on top of it, which would cost the
+overlay panel the sample has today.
+
 ## Limitations
 
 These are real and worth knowing before you adopt it:

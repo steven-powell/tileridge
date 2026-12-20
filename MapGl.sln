@@ -33,6 +33,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MapGl.Sample.Web", "samples
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MapGl.Sample.Avalonia.Web", "samples\MapGl.Sample.Avalonia.Web\MapGl.Sample.Avalonia.Web.csproj", "{CCB77D18-6703-49D8-95C6-3D867BD8595F}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "MapGl.VulkanProbe", "tools\MapGl.VulkanProbe\MapGl.VulkanProbe.csproj", "{B1EA97EC-A857-4B98-9D90-0504BFD310EF}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -175,6 +177,18 @@ Global
 		{CCB77D18-6703-49D8-95C6-3D867BD8595F}.Release|x64.Build.0 = Release|Any CPU
 		{CCB77D18-6703-49D8-95C6-3D867BD8595F}.Release|x86.ActiveCfg = Release|Any CPU
 		{CCB77D18-6703-49D8-95C6-3D867BD8595F}.Release|x86.Build.0 = Release|Any CPU
+		{B1EA97EC-A857-4B98-9D90-0504BFD310EF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{B1EA97EC-A857-4B98-9D90-0504BFD310EF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{B1EA97EC-A857-4B98-9D90-0504BFD310EF}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{B1EA97EC-A857-4B98-9D90-0504BFD310EF}.Debug|x64.Build.0 = Debug|Any CPU
+		{B1EA97EC-A857-4B98-9D90-0504BFD310EF}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{B1EA97EC-A857-4B98-9D90-0504BFD310EF}.Debug|x86.Build.0 = Debug|Any CPU
+		{B1EA97EC-A857-4B98-9D90-0504BFD310EF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{B1EA97EC-A857-4B98-9D90-0504BFD310EF}.Release|Any CPU.Build.0 = Release|Any CPU
+		{B1EA97EC-A857-4B98-9D90-0504BFD310EF}.Release|x64.ActiveCfg = Release|Any CPU
+		{B1EA97EC-A857-4B98-9D90-0504BFD310EF}.Release|x64.Build.0 = Release|Any CPU
+		{B1EA97EC-A857-4B98-9D90-0504BFD310EF}.Release|x86.ActiveCfg = Release|Any CPU
+		{B1EA97EC-A857-4B98-9D90-0504BFD310EF}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -191,5 +205,6 @@ Global
 		{B5C1B6D1-E40B-4A17-8146-521E3B64CD98} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 		{14316D3F-61E6-415A-BE9D-A154F59D92DD} = {5D20AA90-6969-D8BD-9DCD-8634F4692FDA}
 		{CCB77D18-6703-49D8-95C6-3D867BD8595F} = {5D20AA90-6969-D8BD-9DCD-8634F4692FDA}
+		{B1EA97EC-A857-4B98-9D90-0504BFD310EF} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
 	EndGlobalSection
 EndGlobal
