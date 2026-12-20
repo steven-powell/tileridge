@@ -24,6 +24,7 @@ layout(location = 0) out vec2 vUv;
 layout(location = 1) out vec2 vOverlayUv;
 layout(location = 2) out vec3 vNormal;
 layout(location = 3) out float vFade;
+layout(location = 4) out vec3 vWorld;      // render-origin space, where a shadow ray starts
 
 void main()
 {
@@ -37,6 +38,7 @@ void main()
 
     vec2 slope = aTerrain.yz * tile.params.x / max(tile.rect.zw, vec2(1e-6));
     vNormal = vec3(-slope, 1.0);
+    vWorld = vec3(world, h);
     float d = length(world);
     vFade = 1.0 - clamp((d - frame.fade.x) / max(frame.fade.y - frame.fade.x, 1.0), 0.0, 1.0);
     gl_Position = frame.viewProj * vec4(world, h, 1.0);

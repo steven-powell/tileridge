@@ -1,20 +1,51 @@
-#version 450
+#version 460
+#ifdef RAY_QUERY
+// Compiled as a second module. SPIR-V that declares ray query cannot be loaded by a device
+// without the feature, so the two variants exist side by side and the pipeline picks one.
+#extension GL_EXT_ray_query : require
+#endif
 
 layout(location = 0) in vec2 vUv;
 layout(location = 1) in vec2 vOverlayUv;
 layout(location = 2) in vec3 vNormal;
 layout(location = 3) in float vFade;
+layout(location = 4) in vec3 vWorld;
 
 layout(set = 0, binding = 0) uniform TileFrame {
     mat4 viewProj;
     vec4 light;        // xyz = direction, w = hillshade strength
     vec4 fade;         // x = start, y = end, z = opacity, w = overlay opacity
+    vec4 shadow;       // x = strength, y = ray start offset, z = ray length
 } frame;
 
 // Pushed per tile rather than allocated per tile: the textures change on every draw and a
 // descriptor set each would mean a pool to size, reset and run out of.
+#ifdef RAY_QUERY
+layout(set = 0, binding = 1) uniform accelerationStructureEXT uOccluders;
+#endif
+
 layout(set = 1, binding = 0) uniform sampler2D uTexture;
 layout(set = 1, binding = 1) uniform sampler2D uOverlay;
+
+// Returns 1 where the sun reaches this point and 1 - strength where something stands in the way.
+float sunlight()
+{
+#ifdef RAY_QUERY
+    if (frame.shadow.x <= 0.0) return 1.0;
+    rayQueryEXT q;
+    // Started a little above the surface: a ray leaving exactly the ground it is shading hits
+    // that same triangle and every point shadows itself.
+    vec3 origin = vWorld + vec3(0.0, 0.0, frame.shadow.y);
+    rayQueryInitializeEXT(q, uOccluders,
+        gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT,
+        0xFFu, origin, 0.0, normalize(frame.light.xyz), frame.shadow.z);
+    rayQueryProceedEXT(q);
+    bool blocked = rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+    return blocked ? 1.0 - frame.shadow.x : 1.0;
+#else
+    return 1.0;
+#endif
+}
 
 layout(location = 0) out vec4 fragColor;
 
@@ -34,6 +65,10 @@ void main()
         ratio = clamp(ratio, 0.30, 1.0);
         rgb *= mix(1.0, ratio, frame.light.w);
     }
+
+    // Cast shadow goes on before the roads, as the hillshade does: a road in shadow should be
+    // darkened with the ground it is painted on.
+    rgb *= sunlight();
 
     // Shade the basemap before the roads go on, so labels stay legible on dark slopes. The
     // overlay is premultiplied, so fading it scales colour and coverage together.

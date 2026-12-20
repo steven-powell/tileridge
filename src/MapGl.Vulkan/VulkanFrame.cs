@@ -13,6 +13,7 @@ public sealed unsafe partial class VulkanGlDevice
         public Matrix4x4 ViewProj;
         public Vector4 Light;   // xyz direction, w hillshade
         public Vector4 Fade;    // x start, y end, z opacity, w overlay opacity
+        public Vector4 Shadow;  // x strength, y ray start offset, z ray length
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -70,6 +71,10 @@ public sealed unsafe partial class VulkanGlDevice
         _retirePending.AddRange(_retireNow);
         _retireNow.Clear();
         _alloc.RecycleStaging();
+
+        _frameInstances.Clear();
+        ShadowsThisFrame = false;
+        PrepareShadows();
 
         var samples = _requestedSamples > 1 && _requestedSamples <= _c.MaxSampleCount ? _requestedSamples : 1;
         var resized = !_target.Matches(w, h, samples);
@@ -171,6 +176,10 @@ public sealed unsafe partial class VulkanGlDevice
 
         if (_renderingOpen) { _vk.CmdEndRendering(_drawCmd); _renderingOpen = false; }
 
+        // Into the setup buffer, which is submitted ahead of the drawing: the structure the
+        // fragment shader traces against is built from the very draws it shades.
+        BuildTlas();
+
         // Leave it where everyone who reads it expects to find it: the compositor samples it,
         // and a readback copies from it after its own barrier.
         Barrier(_drawCmd, _target.Colour, ImageAspectFlags.ColorBit, 0, 1,
@@ -230,10 +239,16 @@ public sealed unsafe partial class VulkanGlDevice
             ViewProj = frame.ViewProjection,
             Light = new Vector4(frame.LightX, frame.LightY, frame.LightZ, frame.Hillshade),
             Fade = new Vector4(frame.FadeStart, frame.FadeEnd, frame.Opacity, frame.OverlayOpacity),
+            // The ray starts a little above the surface, or every point shadows itself, and
+            // stops at the distance the ground is drawn to: nothing beyond it is in the scene.
+            Shadow = new Vector4(ShadowsThisFrame ? _shadowStrength : 0f,
+                                 ShadowRayOffsetMetres * MathF.Max(TileUnitsPerMetre(tiles), 1e-6f),
+                                 frame.FadeEnd * 1.5f, 0f),
         };
         *(TileFrameBlock*)_tileFrameUbo.Mapped = block;
 
-        _vk.CmdBindPipeline(_drawCmd, PipelineBindPoint.Graphics, _tilePipeline);
+        _vk.CmdBindPipeline(_drawCmd, PipelineBindPoint.Graphics,
+            ShadowsThisFrame ? _tilePipelineRt : _tilePipeline);
         var set = _tileFrameSet;
         _vk.CmdBindDescriptorSets(_drawCmd, PipelineBindPoint.Graphics, _tileLayout, 0, 1, &set, 0, null);
         _vk.CmdBindIndexBuffer(_drawCmd, _indexBuffer.Handle, 0, IndexType.Uint16);
@@ -273,6 +288,7 @@ public sealed unsafe partial class VulkanGlDevice
             };
             _vk.CmdPushConstants(_drawCmd, _tileLayout, ShaderStageFlags.VertexBit, 0, TilePushBytes, &push);
 
+            CollectTerrainOccluder(t);
             var heights = t.HeightBuffer != 0 && _buffers.TryGetValue(t.HeightBuffer, out var hb) ? hb : _flatHeights;
             vertexBuffers[0] = _gridBuffer.Handle;
             vertexBuffers[1] = heights.Handle;

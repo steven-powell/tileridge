@@ -1,3 +1,5 @@
+using System.Numerics;
+using MapGl.Gl;
 using Silk.NET.Vulkan;
 using Buffer = Silk.NET.Vulkan.Buffer;
 
@@ -8,8 +10,472 @@ public readonly record struct AccelerationStructureCost(
     int Meshes, int Triangles, ulong StructureBytes, ulong ScratchBytes,
     double BuildMs, double LargestBuildMs, int LargestTriangles);
 
+/// <summary>A bottom-level structure and everything that keeps it alive.</summary>
+internal struct Blas
+{
+    public AccelerationStructureKHR Handle;
+    public GpuBuffer Backing;
+    public GpuBuffer Positions;     // the baked geometry it was built from
+    public ulong Address;
+    public bool Valid;
+}
+
 public sealed unsafe partial class VulkanGlDevice
 {
+    // ---- ray-traced shadows -------------------------------------------------
+    //
+    // Terrain and buildings become occluders by being given a bottom-level structure each, and a
+    // single top-level structure is rebuilt every frame from the draws the frame actually made.
+    // That last point matters: the top-level transforms are relative to the render origin, which
+    // moves with the camera, so taking them from the frame's own draw records is what keeps the
+    // shadows in the same space as the picture.
+
+    private readonly Dictionary<uint, Blas> _terrainBlas = new();   // keyed by height buffer handle
+    private GpuBuffer _asIndices;          // the grid's interior triangles, skirts left out
+    private int _asIndexCount;
+    private GpuBuffer _tlasBacking, _tlasScratch, _tlasInstances;
+    private AccelerationStructureKHR _tlas;
+    private int _tlasCapacity;
+    private readonly List<AccelerationStructureInstanceKHR> _frameInstances = new();
+
+    /// <summary>True when shadows are switched on and the device can trace them.</summary>
+    public bool ShadowsActive => _c.SupportsRayQuery && _shadowStrength > 0f && _tlas.Handle != 0;
+
+    private float _shadowStrength;
+    private bool _shadowsJustEnabled;
+
+    /// <summary>
+    /// The heights each terrain tile was uploaded with, kept so an occluder can be built later.
+    ///
+    /// Shadows can be switched on long after the tiles arrived, and by then the heights exist
+    /// only in GPU memory in a layout no acceleration structure can read. About 13 KB a tile,
+    /// which against the hundreds of megabytes the textures already hold is not the thing to
+    /// economise on.
+    /// </summary>
+    private readonly Dictionary<uint, float[]> _terrainHeights = new();
+
+    /// <summary>Height above the surface a shadow ray starts, in metres.</summary>
+    public const float ShadowRayOffsetMetres = 2.0f;
+
+    /// <summary>True when this frame is being drawn with the ray-traced pipeline.</summary>
+    internal bool ShadowsThisFrame;
+
+    /// <summary>
+    /// Vertical scale of the tiles in this frame, used to lift the ray start off the ground.
+    ///
+    /// Taken from the draw list rather than a uniform because the offset has to be in the same
+    /// units as the geometry, and that scale carries both the Mercator stretch and the
+    /// exaggeration.
+    /// </summary>
+    private static float TileUnitsPerMetre(ReadOnlySpan<TileDrawRecord> tiles)
+    {
+        foreach (ref readonly var t in tiles)
+            if (t.UnitsPerMetre > 0) return t.UnitsPerMetre;
+        return 1f;
+    }
+
+    /// <summary>
+    /// Builds the index buffer the occluder geometry uses: the grid's interior quads only.
+    ///
+    /// The skirt ring is a wall hanging below each tile edge, there to hide the crack between
+    /// tiles drawn at different levels. Left in, every tile edge would cast a wall's shadow
+    /// across its neighbour — the same seam this renderer has twice been bitten by, in a new
+    /// place.
+    /// </summary>
+    private void CreateRayResources(MapGl.Terrain.TerrainGrid grid)
+    {
+        if (!_c.SupportsRayQuery) return;
+
+        var span = grid.Span;
+        var indices = new List<uint>((span - 3) * (span - 3) * 6);
+        for (int j = 1; j < span - 2; j++)
+            for (int i = 1; i < span - 2; i++)
+            {
+                uint a = (uint)(j * span + i);
+                uint b = (uint)(j * span + i + 1);
+                uint c = (uint)((j + 1) * span + i + 1);
+                uint d = (uint)((j + 1) * span + i);
+                indices.Add(a); indices.Add(b); indices.Add(c);
+                indices.Add(a); indices.Add(c); indices.Add(d);
+            }
+        _asIndexCount = indices.Count;
+        _asIndices = Upload(System.Runtime.InteropServices.MemoryMarshal.AsBytes<uint>(
+            System.Runtime.InteropServices.CollectionsMarshal.AsSpan(indices)),
+            BufferUsageFlags.IndexBufferBit | RayInputUsage);
+    }
+
+    /// <summary>
+    /// Bakes a terrain tile's occluder geometry and builds its structure.
+    ///
+    /// The drawn mesh takes its horizontal position from the shared grid and its height from a
+    /// per-tile buffer, which no acceleration structure can read as one stream, so the two are
+    /// interleaved into (u, v, metres) here. Everything that turns that into world space — the
+    /// tile's extent, the vertical scale, the exaggeration — is linear, so it goes into the
+    /// top-level instance transform rather than into the geometry, and the structure survives
+    /// the exaggeration slider untouched.
+    /// </summary>
+    /// <summary>Builds occluders for tiles that were already resident when shadows were turned on.</summary>
+    private void BuildPendingOccluders()
+    {
+        if (!_shadowsJustEnabled) return;
+        _shadowsJustEnabled = false;
+        if (!_c.SupportsRayQuery || _shadowStrength <= 0f) return;
+        foreach (var (handle, heights) in _terrainHeights)
+            if (!_terrainBlas.ContainsKey(handle)) BuildTerrainBlas(handle, heights);
+    }
+
+    private void BuildTerrainBlas(uint heightHandle, ReadOnlySpan<float> heights)
+    {
+        if (!_c.SupportsRayQuery || _grid is null || _asIndexCount == 0) return;
+
+        var span = _grid.Span;
+        var count = span * span;
+        var stride = MapGl.Terrain.TerrainGrid.Stride;
+        if (heights.Length < count * stride) return;
+
+        var positions = new float[count * 3];
+        for (int k = 0; k < count; k++)
+        {
+            positions[k * 3 + 0] = _grid.Vertices[k * 3 + 0];       // u
+            positions[k * 3 + 1] = _grid.Vertices[k * 3 + 1];       // v
+            positions[k * 3 + 2] = heights[k * stride];             // metres
+        }
+
+        ReleaseBlas(heightHandle);
+        var buffer = Upload(System.Runtime.InteropServices.MemoryMarshal.AsBytes<float>(positions),
+            BufferUsageFlags.VertexBufferBit | RayInputUsage);
+        var blas = BuildBlas(buffer, (uint)count, _asIndices, _asIndexCount, 3 * sizeof(float));
+        blas.Positions = buffer;
+        _terrainBlas[heightHandle] = blas;
+    }
+
+    private void ReleaseBlas(uint heightHandle)
+    {
+        if (!_terrainBlas.Remove(heightHandle, out var old)) return;
+        var accel = _c.AccelerationStructure;
+        var handle = old.Handle;
+        var backing = old.Backing;
+        var positions = old.Positions;
+        Retire(() =>
+        {
+            if (handle.Handle != 0) accel?.DestroyAccelerationStructure(_c.Device, handle, null);
+            _alloc.Destroy(backing);
+            _alloc.Destroy(positions);
+        });
+    }
+
+    /// <summary>Builds one bottom-level structure over an indexed triangle list.</summary>
+    private Blas BuildBlas(in GpuBuffer positions, uint vertexCount, in GpuBuffer indices, int indexCount, uint vertexStride)
+    {
+        var accel = _c.AccelerationStructure!;
+        var geometry = new AccelerationStructureGeometryKHR
+        {
+            SType = StructureType.AccelerationStructureGeometryKhr,
+            GeometryType = GeometryTypeKHR.TrianglesKhr,
+            Flags = GeometryFlagsKHR.OpaqueBitKhr,
+            Geometry = new AccelerationStructureGeometryDataKHR
+            {
+                Triangles = new AccelerationStructureGeometryTrianglesDataKHR
+                {
+                    SType = StructureType.AccelerationStructureGeometryTrianglesDataKhr,
+                    VertexFormat = Format.R32G32B32Sfloat,
+                    VertexData = new DeviceOrHostAddressConstKHR { DeviceAddress = AddressOf(positions.Handle) },
+                    VertexStride = vertexStride,
+                    MaxVertex = vertexCount - 1,
+                    IndexType = IndexType.Uint32,
+                    IndexData = new DeviceOrHostAddressConstKHR { DeviceAddress = AddressOf(indices.Handle) },
+                },
+            },
+        };
+        var info = new AccelerationStructureBuildGeometryInfoKHR
+        {
+            SType = StructureType.AccelerationStructureBuildGeometryInfoKhr,
+            Type = AccelerationStructureTypeKHR.BottomLevelKhr,
+            // Built once and traced against for the life of the tile, so trace speed wins.
+            Flags = BuildAccelerationStructureFlagsKHR.PreferFastTraceBitKhr,
+            Mode = BuildAccelerationStructureModeKHR.BuildKhr,
+            GeometryCount = 1,
+            PGeometries = &geometry,
+        };
+        uint primitives = (uint)(indexCount / 3);
+        var sizes = new AccelerationStructureBuildSizesInfoKHR { SType = StructureType.AccelerationStructureBuildSizesInfoKhr };
+        accel.GetAccelerationStructureBuildSizes(_c.Device, AccelerationStructureBuildTypeKHR.DeviceKhr,
+            &info, &primitives, &sizes);
+
+        var backing = _alloc.CreateBuffer(sizes.AccelerationStructureSize,
+            BufferUsageFlags.AccelerationStructureStorageBitKhr | BufferUsageFlags.ShaderDeviceAddressBit,
+            MemoryPropertyFlags.DeviceLocalBit);
+        var scratch = _alloc.CreateBuffer(sizes.BuildScratchSize,
+            BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit,
+            MemoryPropertyFlags.DeviceLocalBit);
+
+        var create = new AccelerationStructureCreateInfoKHR
+        {
+            SType = StructureType.AccelerationStructureCreateInfoKhr,
+            Buffer = backing.Handle,
+            Size = sizes.AccelerationStructureSize,
+            Type = AccelerationStructureTypeKHR.BottomLevelKhr,
+        };
+        VulkanContext.Check(accel.CreateAccelerationStructure(_c.Device, &create, null, out var handle),
+            "vkCreateAccelerationStructureKHR");
+
+        info.DstAccelerationStructure = handle;
+        info.ScratchData = new DeviceOrHostAddressKHR { DeviceAddress = AddressOf(scratch.Handle) };
+        var range = new AccelerationStructureBuildRangeInfoKHR { PrimitiveCount = primitives };
+        var ranges = &range;
+
+        // Into the frame's setup buffer, which runs before any drawing in the same submission.
+        var cmd = SetupCommands();
+        accel.CmdBuildAccelerationStructures(cmd, 1, &info, &ranges);
+        BuildBarrier(cmd);
+        // The scratch is only read during the build, which this frame's submit covers.
+        Retire(() => _alloc.Destroy(scratch));
+
+        var addressInfo = new AccelerationStructureDeviceAddressInfoKHR
+        {
+            SType = StructureType.AccelerationStructureDeviceAddressInfoKhr,
+            AccelerationStructure = handle,
+        };
+        return new Blas
+        {
+            Handle = handle,
+            Backing = backing,
+            Address = accel.GetAccelerationStructureDeviceAddress(_c.Device, &addressInfo),
+            Valid = true,
+        };
+    }
+
+    /// <summary>
+    /// Remembers a tile as an occluder for this frame.
+    ///
+    /// The transform carries everything the vertex shader would have applied: the tile's extent
+    /// relative to the render origin, the vertical scale, and the reference plane. Because that
+    /// is all linear, the geometry itself never has to be rebuilt when the exaggeration slider
+    /// moves — only this matrix changes.
+    /// </summary>
+    private void CollectTerrainOccluder(in TileDrawRecord t)
+    {
+        if (!_c.SupportsRayQuery || _shadowStrength <= 0f) return;
+        if (t.HeightBuffer == 0 || !_terrainBlas.TryGetValue(t.HeightBuffer, out var blas) || !blas.Valid) return;
+
+        var transform = new TransformMatrixKHR();
+        // Row-major 3x4: x = RectX + u*RectW, y = RectY + v*RectH, z = (Base + metres) * scale.
+        transform.Matrix[0] = t.RectW;  transform.Matrix[1] = 0;       transform.Matrix[2] = 0;                 transform.Matrix[3] = t.RectX;
+        transform.Matrix[4] = 0;        transform.Matrix[5] = t.RectH; transform.Matrix[6] = 0;                 transform.Matrix[7] = t.RectY;
+        transform.Matrix[8] = 0;        transform.Matrix[9] = 0;       transform.Matrix[10] = t.UnitsPerMetre;  transform.Matrix[11] = t.BaseHeightMetres * t.UnitsPerMetre;
+
+        _frameInstances.Add(new AccelerationStructureInstanceKHR
+        {
+            Transform = transform,
+            InstanceCustomIndex = 0,
+            Mask = 0xFF,
+            Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
+            AccelerationStructureReference = blas.Address,
+        });
+    }
+
+    /// <summary>
+    /// Rebuilds the top-level structure from this frame's occluders.
+    ///
+    /// Recorded into the setup command buffer, which is submitted ahead of the drawing in the
+    /// same frame, so the structure the fragment shader traces against is the one built from the
+    /// very draws it is shading. The handle itself never changes while the capacity holds, which
+    /// is what lets the descriptor be bound before any of this is known.
+    /// </summary>
+    private void BuildTlas()
+    {
+        if (!_c.SupportsRayQuery || _c.AccelerationStructure is null) return;
+        var accel = _c.AccelerationStructure;
+        var count = _frameInstances.Count;
+        if (count == 0) { _tlasInstanceCount = 0; return; }
+
+        EnsureTlasCapacity(count);
+        if (_tlas.Handle == 0) { _tlasInstanceCount = 0; return; }
+
+        var dst = new Span<AccelerationStructureInstanceKHR>((void*)_tlasInstances.Mapped, count);
+        System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_frameInstances)[..count].CopyTo(dst);
+        _tlasInstanceCount = count;
+
+        var geometry = new AccelerationStructureGeometryKHR
+        {
+            SType = StructureType.AccelerationStructureGeometryKhr,
+            GeometryType = GeometryTypeKHR.InstancesKhr,
+            Flags = GeometryFlagsKHR.OpaqueBitKhr,
+            Geometry = new AccelerationStructureGeometryDataKHR
+            {
+                Instances = new AccelerationStructureGeometryInstancesDataKHR
+                {
+                    SType = StructureType.AccelerationStructureGeometryInstancesDataKhr,
+                    ArrayOfPointers = false,
+                    Data = new DeviceOrHostAddressConstKHR { DeviceAddress = AddressOf(_tlasInstances.Handle) },
+                },
+            },
+        };
+        var info = new AccelerationStructureBuildGeometryInfoKHR
+        {
+            SType = StructureType.AccelerationStructureBuildGeometryInfoKhr,
+            Type = AccelerationStructureTypeKHR.TopLevelKhr,
+            // Rebuilt every frame, so building quickly is worth more than tracing quickly.
+            Flags = BuildAccelerationStructureFlagsKHR.PreferFastBuildBitKhr,
+            Mode = BuildAccelerationStructureModeKHR.BuildKhr,
+            GeometryCount = 1,
+            PGeometries = &geometry,
+            DstAccelerationStructure = _tlas,
+            ScratchData = new DeviceOrHostAddressKHR { DeviceAddress = AddressOf(_tlasScratch.Handle) },
+        };
+        var range = new AccelerationStructureBuildRangeInfoKHR { PrimitiveCount = (uint)count };
+        var ranges = &range;
+
+        var cmd = SetupCommands();
+        accel.CmdBuildAccelerationStructures(cmd, 1, &info, &ranges);
+        BuildBarrier(cmd);
+    }
+
+    private int _tlasInstanceCount;
+
+    /// <summary>Bytes in the tile pass's per-frame block: a matrix and three rows of four floats.</summary>
+    internal const ulong TileFrameBytes = 64 + 16 * 3;
+
+    /// <summary>
+    /// Points the descriptor at the structure, which has to be done again whenever the structure
+    /// is recreated — the set is allocated once and outlives it.
+    /// </summary>
+    private void WriteTlasDescriptor()
+    {
+        if (!_c.SupportsRayQuery || _tlas.Handle == 0 || _tileFrameSet.Handle == 0) return;
+        var tlas = _tlas;
+        var asInfo = new WriteDescriptorSetAccelerationStructureKHR
+        {
+            SType = StructureType.WriteDescriptorSetAccelerationStructureKhr,
+            AccelerationStructureCount = 1,
+            PAccelerationStructures = &tlas,
+        };
+        var write = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            PNext = &asInfo,
+            DstSet = _tileFrameSet,
+            DstBinding = 1,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.AccelerationStructureKhr,
+        };
+        _vk.UpdateDescriptorSets(_c.Device, 1, &write, 0, null);
+    }
+
+    /// <summary>
+    /// Decides whether this frame draws with shadows, before anything is recorded.
+    ///
+    /// The structure's contents are built later, in the setup buffer, but the handle has to exist
+    /// now because the descriptor is bound with the first draw. On the very first frame with
+    /// shadows on there is no handle yet, so that frame draws without them.
+    /// </summary>
+    private void PrepareShadows()
+    {
+        BuildPendingOccluders();
+        if (_shadowStrength <= 0f || _terrainBlas.Count == 0) return;
+        var before = ShadowsActive;
+        EnsureTlasCapacity(_terrainBlas.Count);
+        ShadowsThisFrame = _tlas.Handle != 0 && _tilePipelineRt.Handle != 0;
+        // The report is otherwise only rebuilt when a setting changes, so it would go on saying
+        // "no occluders built yet" long after they were.
+        if (ShadowsActive != before) RefreshReport();
+    }
+
+    private void EnsureTlasCapacity(int count)
+    {
+        if (_tlas.Handle != 0 && _tlasCapacity >= count) return;
+        var accel = _c.AccelerationStructure!;
+
+        // Grown in steps, so a view that drifts by one tile does not rebuild the structure.
+        var capacity = Math.Max(64, (int)BitOperations.RoundUpToPowerOf2((uint)count));
+        ReleaseTlas();
+
+        var geometry = new AccelerationStructureGeometryKHR
+        {
+            SType = StructureType.AccelerationStructureGeometryKhr,
+            GeometryType = GeometryTypeKHR.InstancesKhr,
+            Geometry = new AccelerationStructureGeometryDataKHR
+            {
+                Instances = new AccelerationStructureGeometryInstancesDataKHR
+                {
+                    SType = StructureType.AccelerationStructureGeometryInstancesDataKhr,
+                },
+            },
+        };
+        var info = new AccelerationStructureBuildGeometryInfoKHR
+        {
+            SType = StructureType.AccelerationStructureBuildGeometryInfoKhr,
+            Type = AccelerationStructureTypeKHR.TopLevelKhr,
+            Flags = BuildAccelerationStructureFlagsKHR.PreferFastBuildBitKhr,
+            Mode = BuildAccelerationStructureModeKHR.BuildKhr,
+            GeometryCount = 1,
+            PGeometries = &geometry,
+        };
+        uint max = (uint)capacity;
+        var sizes = new AccelerationStructureBuildSizesInfoKHR { SType = StructureType.AccelerationStructureBuildSizesInfoKhr };
+        accel.GetAccelerationStructureBuildSizes(_c.Device, AccelerationStructureBuildTypeKHR.DeviceKhr,
+            &info, &max, &sizes);
+
+        _tlasBacking = _alloc.CreateBuffer(sizes.AccelerationStructureSize,
+            BufferUsageFlags.AccelerationStructureStorageBitKhr | BufferUsageFlags.ShaderDeviceAddressBit,
+            MemoryPropertyFlags.DeviceLocalBit);
+        _tlasScratch = _alloc.CreateBuffer(sizes.BuildScratchSize,
+            BufferUsageFlags.StorageBufferBit | BufferUsageFlags.ShaderDeviceAddressBit,
+            MemoryPropertyFlags.DeviceLocalBit);
+        _tlasInstances = _alloc.CreateBuffer(
+            (ulong)(capacity * sizeof(AccelerationStructureInstanceKHR)),
+            BufferUsageFlags.ShaderDeviceAddressBit | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr,
+            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+
+        var create = new AccelerationStructureCreateInfoKHR
+        {
+            SType = StructureType.AccelerationStructureCreateInfoKhr,
+            Buffer = _tlasBacking.Handle,
+            Size = sizes.AccelerationStructureSize,
+            Type = AccelerationStructureTypeKHR.TopLevelKhr,
+        };
+        VulkanContext.Check(accel.CreateAccelerationStructure(_c.Device, &create, null, out _tlas),
+            "vkCreateAccelerationStructureKHR (top level)");
+        _tlasCapacity = capacity;
+        WriteTlasDescriptor();
+    }
+
+    private void ReleaseTlas()
+    {
+        if (_tlas.Handle != 0)
+        {
+            _c.AccelerationStructure?.DestroyAccelerationStructure(_c.Device, _tlas, null);
+            _tlas = default;
+        }
+        _alloc.Destroy(_tlasBacking); _tlasBacking = default;
+        _alloc.Destroy(_tlasScratch); _tlasScratch = default;
+        _alloc.Destroy(_tlasInstances); _tlasInstances = default;
+        _tlasCapacity = 0;
+    }
+
+    private void ReleaseRayResources()
+    {
+        foreach (var key in _terrainBlas.Keys.ToArray()) ReleaseBlas(key);
+        ReleaseTlas();
+        _alloc.Destroy(_asIndices); _asIndices = default;
+        _asIndexCount = 0;
+    }
+
+    /// <summary>One build must finish before the next reads its scratch, or the top level reads it.</summary>
+    private void BuildBarrier(CommandBuffer cmd)
+    {
+        var barrier = new MemoryBarrier
+        {
+            SType = StructureType.MemoryBarrier,
+            SrcAccessMask = AccessFlags.AccelerationStructureWriteBitKhr,
+            DstAccessMask = AccessFlags.AccelerationStructureReadBitKhr | AccessFlags.AccelerationStructureWriteBitKhr,
+        };
+        _vk.CmdPipelineBarrier(cmd,
+            PipelineStageFlags.AccelerationStructureBuildBitKhr,
+            PipelineStageFlags.AccelerationStructureBuildBitKhr | PipelineStageFlags.FragmentShaderBit,
+            0, 1, &barrier, 0, null, 0, null);
+    }
+
     /// <summary>
     /// Builds a bottom-level acceleration structure for every resident mesh, times it, and
     /// throws them away.

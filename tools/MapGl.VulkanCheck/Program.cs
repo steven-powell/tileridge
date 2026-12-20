@@ -22,7 +22,8 @@ var rainier = ToMercator(-121.7603, 46.8523);
 int vkDrawn = 0, glDrawn = 0;
 (double Median, double P99, double Max) vkPan = default, glPan = default;
 double vkSettled = 0, glSettled = 0;
-double meanDifference = 0, overEightPercent = 0;
+double meanDifference = 0, overEightPercent = 0, shadowedPercent = -1;
+bool shadowsMovedWithLight = false;
 var manhattan = ToMercator(-73.9855, 40.7580);
 var scene = args.Contains("--scene");   // buildings, traffic and markers rather than bare terrain
 
@@ -175,6 +176,72 @@ var vkPixels = new byte[Width * Height * 4];
     for (int i = 0; i < 4; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
     Console.WriteLine();
 
+    // ---- ray-traced shadows ----
+    if (context.SupportsRayQuery && !scene)
+    {
+        Console.WriteLine();
+        Console.WriteLine("--- ray-traced shadows ---");
+        var lit = new byte[Width * Height * 4];
+        device.Readback(lit);
+
+        engine.Gpu.RayTracedShadows = 0.7f;
+        // Low sun from the north-west, which is what throws a long shadow off a mountain.
+        engine.TerrainOptions.LightAzimuthDegrees = 315;
+        engine.TerrainOptions.LightAltitudeDegrees = 12;
+        for (int i = 0; i < 40; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+        var shaded = new byte[Width * Height * 4];
+        device.Readback(shaded);
+        // Read after the frames, not before: the structure does not exist until one has run.
+        Console.WriteLine($"  {engine.GpuFeatures.Features.First(f => f.Name == "ray shadows")}");
+        Console.WriteLine($"  shadows active: {device.ShadowsActive}");
+        Console.WriteLine($"  gpu time with shadows: {engine.LastFrame.GpuMs?.ToString("F2") ?? "not measured"} ms");
+
+        // How much of the frame the shadows actually darkened, and by how much.
+        long darkened = 0; long sum = 0;
+        for (int i = 0; i < lit.Length; i += 4)
+        {
+            var before = lit[i] + lit[i + 1] + lit[i + 2];
+            var after = shaded[i] + shaded[i + 1] + shaded[i + 2];
+            if (before - after > 24) darkened++;
+            sum += before - after;
+        }
+        shadowedPercent = 100.0 * darkened / (Width * Height);
+        Console.WriteLine($"  {shadowedPercent:F1}% of the frame fell into shadow, mean darkening {(double)sum / (Width * Height) / 3.0:F1}");
+        SavePng(shaded, Width, Height, Path.Combine(outDir, "vk-shadows.png"), flip: false);
+        SavePng(lit, Width, Height, Path.Combine(outDir, "vk-no-shadows.png"), flip: false);
+
+        // The decisive one. A shadow is cast *by* the light, so moving the sun to the opposite
+        // side must move the shadows to the opposite side. Anything that merely darkened the
+        // picture — a broken ray that always hits, a self-shadowing bug — would not.
+        engine.TerrainOptions.LightAzimuthDegrees = 135;   // from the south-east instead
+        for (int i = 0; i < 40; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+        var other = new byte[Width * Height * 4];
+        device.Readback(other);
+        SavePng(other, Width, Height, Path.Combine(outDir, "vk-shadows-se.png"), flip: false);
+
+        long inNorthWestOnly = 0, inSouthEastOnly = 0, inBoth = 0;
+        for (int i = 0; i < lit.Length; i += 4)
+        {
+            var before = lit[i] + lit[i + 1] + lit[i + 2];
+            var nw = before - (shaded[i] + shaded[i + 1] + shaded[i + 2]) > 24;
+            var se = before - (other[i] + other[i + 1] + other[i + 2]) > 24;
+            if (nw && se) inBoth++;
+            else if (nw) inNorthWestOnly++;
+            else if (se) inSouthEastOnly++;
+        }
+        var moved = inNorthWestOnly + inSouthEastOnly;
+        shadowsMovedWithLight = moved > inBoth;
+        Console.WriteLine($"  moving the sun north-west to south-east: {inNorthWestOnly} pixels shaded only "
+            + $"by the first, {inSouthEastOnly} only by the second, {inBoth} by both");
+
+        // Put the light back where Configure left it, or the comparison below is between two
+        // differently lit pictures rather than between two backends.
+        engine.Gpu.RayTracedShadows = 0f;
+        engine.TerrainOptions.LightAzimuthDegrees = 315;
+        engine.TerrainOptions.LightAltitudeDegrees = 45;
+        for (int i = 0; i < 8; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+    }
+
     device.Readback(vkPixels);
     vkSettled = engine.LastFrame.FrameMs;
     vkPan = Pan(engine, Width, Height, 240);
@@ -317,6 +384,14 @@ Console.WriteLine($"    vulkan  median {vkPan.Median,6:F2}  p99 {vkPan.P99,6:F2}
 Console.WriteLine($"    opengl  median {glPan.Median,6:F2}  p99 {glPan.P99,6:F2}  max {glPan.Max,6:F2}  settled {glSettled,6:F2}");
 Console.WriteLine("    (Vulkan's figure includes waiting for the previous frame's fence, which is");
 Console.WriteLine("     the GPU catching up. OpenGL's does not: it queues and returns.)");
+
+if (shadowedPercent >= 0)
+{
+    failures += Check("ray-traced shadows darken a meaningful part of a low-sun mountain view",
+        shadowedPercent > 5.0, $"{shadowedPercent:F1}% of the frame");
+    failures += Check("the shadows move when the sun does, rather than merely darkening",
+        shadowsMovedWithLight, shadowsMovedWithLight ? "more pixels changed sides than stayed" : "they did not move");
+}
 
 Console.WriteLine(failures == 0 ? "VULKAN MATCHES OPENGL" : $"{failures} CHECK(S) FAILED");
 return failures == 0 ? 0 : 2;

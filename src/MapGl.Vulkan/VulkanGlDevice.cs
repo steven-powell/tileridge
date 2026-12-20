@@ -39,6 +39,7 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
     private float _samplerAnisotropy = -1f;
 
     private GpuBuffer _gridBuffer, _indexBuffer, _flatHeights, _tileFrameUbo;
+    private MapGl.Terrain.TerrainGrid? _grid;
     private int _indexCount;
     private GpuTexture _blankOverlay;
     private DescriptorPool _descriptorPool;
@@ -113,6 +114,7 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
 
     public void CreateResources(TerrainGrid grid)
     {
+        _grid = grid;
         CreateLayouts();
         CreateSampler(_samplerAnisotropy > 0 ? _samplerAnisotropy : 8f);
 
@@ -128,16 +130,20 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
         var clear = new byte[4];
         _blankOverlay = CreateTextureInternal(1, 1, clear);
 
-        _tileFrameUbo = _alloc.CreateBuffer(96, BufferUsageFlags.UniformBufferBit,
+        _tileFrameUbo = _alloc.CreateBuffer(TileFrameBytes, BufferUsageFlags.UniformBufferBit,
             MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
 
-        var poolSize = new DescriptorPoolSize { Type = DescriptorType.UniformBuffer, DescriptorCount = 1 };
+        var poolSizes = stackalloc DescriptorPoolSize[2]
+        {
+            new() { Type = DescriptorType.UniformBuffer, DescriptorCount = 1 },
+            new() { Type = DescriptorType.AccelerationStructureKhr, DescriptorCount = 1 },
+        };
         var dpci = new DescriptorPoolCreateInfo
         {
             SType = StructureType.DescriptorPoolCreateInfo,
             MaxSets = 1,
-            PoolSizeCount = 1,
-            PPoolSizes = &poolSize,
+            PoolSizeCount = _c.SupportsRayQuery ? 2u : 1u,
+            PPoolSizes = poolSizes,
         };
         VulkanContext.Check(_vk.CreateDescriptorPool(_c.Device, &dpci, null, out _descriptorPool), "descriptor pool");
 
@@ -151,7 +157,7 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
         };
         VulkanContext.Check(_vk.AllocateDescriptorSets(_c.Device, &dsai, out _tileFrameSet), "descriptor set");
 
-        var bufferInfo = new DescriptorBufferInfo { Buffer = _tileFrameUbo.Handle, Offset = 0, Range = 96 };
+        var bufferInfo = new DescriptorBufferInfo { Buffer = _tileFrameUbo.Handle, Offset = 0, Range = TileFrameBytes };
         var write = new WriteDescriptorSet
         {
             SType = StructureType.WriteDescriptorSet,
@@ -170,6 +176,8 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
             QueryCount = 2,
         };
         VulkanContext.Check(_vk.CreateQueryPool(_c.Device, &qpci, null, out _timestamps), "query pool");
+
+        CreateRayResources(grid);
     }
 
     private void CreateSampler(float anisotropy)
@@ -232,6 +240,8 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
     {
         var handle = _nextHandle++;
         _buffers[handle] = Upload(MemoryMarshal.AsBytes(data), BufferUsageFlags.VertexBufferBit);
+        if (_c.SupportsRayQuery) _terrainHeights[handle] = data.ToArray();
+        if (_shadowStrength > 0f) BuildTerrainBlas(handle, data);
         return handle;
     }
 
@@ -243,13 +253,17 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
         {
             Retire(() => _alloc.Destroy(b));
             _buffers[handle] = Upload(bytes, BufferUsageFlags.VertexBufferBit);
-            return;
         }
-        WriteInto(b, bytes);
+        else WriteInto(b, bytes);
+        // The heights changed, so the occluder built from them is stale.
+        if (_c.SupportsRayQuery) _terrainHeights[handle] = data.ToArray();
+        if (_shadowStrength > 0f) BuildTerrainBlas(handle, data);
     }
 
     public void DeleteVertexBuffer(uint handle)
     {
+        ReleaseBlas(handle);
+        _terrainHeights.Remove(handle);
         if (!_buffers.Remove(handle, out var b)) return;
         Retire(() => _alloc.Destroy(b));
     }

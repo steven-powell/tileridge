@@ -107,6 +107,29 @@ public sealed class GpuOptions
     }
     private bool _sizeFromVram;
 
+    /// <summary>
+    /// Strength of ray-traced cast shadows, 0 to 1. Off by default.
+    ///
+    /// The one thing on this hardware that OpenGL cannot reach at all: tracing a ray from each
+    /// shaded point towards the sun and darkening it if something is in the way. Needs a Vulkan
+    /// device with ray query; every other backend reports it unavailable.
+    ///
+    /// Distinct from hillshading, which only asks which way the ground faces. This asks what is
+    /// between the ground and the sun, so a mountain can shade the valley beyond it.
+    /// </summary>
+    public float RayTracedShadows
+    {
+        get => _shadows;
+        set
+        {
+            var v = Math.Clamp(value, 0f, 1f);
+            if (Math.Abs(v - _shadows) < 0.001f) return;
+            _shadows = v;
+            Raise();
+        }
+    }
+    private float _shadows;
+
     /// <summary>Fraction of free video memory the caches may grow into when sizing from VRAM.</summary>
     public double VideoMemoryBudgetFraction { get; set; } = 0.5;
 }

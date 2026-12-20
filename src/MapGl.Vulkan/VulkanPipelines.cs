@@ -8,7 +8,7 @@ public sealed unsafe partial class VulkanGlDevice
     private DescriptorSetLayout _tileFrameLayout;    // set 0: the per-frame uniform block
     private DescriptorSetLayout _tileTextureLayout;  // set 1: pushed, two samplers per tile
     private PipelineLayout _tileLayout, _sceneLayout;
-    private Pipeline _tilePipeline, _scenePipeline;
+    private Pipeline _tilePipeline, _tilePipelineRt, _scenePipeline;
     private int _pipelineSamples = -1;
 
     private static byte[] Spv(string name)
@@ -39,19 +39,29 @@ public sealed unsafe partial class VulkanGlDevice
 
     private void CreateLayouts()
     {
-        // set 0: the tile pass's per-frame block, read by both stages.
-        var frameBinding = new DescriptorSetLayoutBinding
+        // set 0: the tile pass's per-frame block, and where ray tracing is available the
+        // structure the shadow rays are traced against. Declared whether or not shadows are on:
+        // a binding nothing reads costs nothing, and it keeps one layout for both pipelines.
+        var frameBindings = stackalloc DescriptorSetLayoutBinding[2];
+        frameBindings[0] = new DescriptorSetLayoutBinding
         {
             Binding = 0,
             DescriptorType = DescriptorType.UniformBuffer,
             DescriptorCount = 1,
             StageFlags = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
         };
+        frameBindings[1] = new DescriptorSetLayoutBinding
+        {
+            Binding = 1,
+            DescriptorType = DescriptorType.AccelerationStructureKhr,
+            DescriptorCount = 1,
+            StageFlags = ShaderStageFlags.FragmentBit,
+        };
         var fci = new DescriptorSetLayoutCreateInfo
         {
             SType = StructureType.DescriptorSetLayoutCreateInfo,
-            BindingCount = 1,
-            PBindings = &frameBinding,
+            BindingCount = _c.SupportsRayQuery ? 2u : 1u,
+            PBindings = frameBindings,
         };
         VulkanContext.Check(_vk.CreateDescriptorSetLayout(_c.Device, &fci, null, out _tileFrameLayout), "frame layout");
 
@@ -137,6 +147,15 @@ public sealed unsafe partial class VulkanGlDevice
             tileBindings, 2, tileAttrs, 2, samples,
             // Tiles are drawn with their skirts, whose inside faces the camera from some angles.
             cull: CullModeFlags.None, depthWrite: true, blend: true);
+
+        if (_c.SupportsRayQuery)
+        {
+            var tileFragRt = Module("tile_rt.frag.spv");
+            _tilePipelineRt = BuildPipeline(tileVert, tileFragRt, entry, _tileLayout,
+                tileBindings, 2, tileAttrs, 2, samples,
+                cull: CullModeFlags.None, depthWrite: true, blend: true);
+            _vk.DestroyShaderModule(_c.Device, tileFragRt, null);
+        }
 
         // ---- scene pipeline ----
         var sceneBindings = stackalloc VertexInputBindingDescription[2]
@@ -275,6 +294,7 @@ public sealed unsafe partial class VulkanGlDevice
     private void DestroyPipelines()
     {
         if (_tilePipeline.Handle != 0) { _vk.DestroyPipeline(_c.Device, _tilePipeline, null); _tilePipeline = default; }
+        if (_tilePipelineRt.Handle != 0) { _vk.DestroyPipeline(_c.Device, _tilePipelineRt, null); _tilePipelineRt = default; }
         if (_scenePipeline.Handle != 0) { _vk.DestroyPipeline(_c.Device, _scenePipeline, null); _scenePipeline = default; }
         _pipelineSamples = -1;
     }

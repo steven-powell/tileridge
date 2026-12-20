@@ -80,6 +80,14 @@ public sealed unsafe partial class VulkanGlDevice
         if (options.Version == _appliedVersion && ReferenceEquals(options, _lastOptions)) return;
         _appliedVersion = options.Version;
         _lastOptions = options;
+        Apply(options);
+    }
+
+    /// <summary>Rebuilds the report from the options last applied.</summary>
+    internal void RefreshReport() => Apply(_lastOptions);
+
+    private void Apply(GpuOptions options)
+    {
 
         var wantSamples = options.Multisampling;
         var samplesReason = "";
@@ -98,6 +106,10 @@ public sealed unsafe partial class VulkanGlDevice
             CreateSampler(wantAniso);
         }
 
+        var wantShadows = _c.SupportsRayQuery ? options.RayTracedShadows : 0f;
+        if (wantShadows > 0f && _shadowStrength <= 0f) _shadowsJustEnabled = true;
+        _shadowStrength = wantShadows;
+
         _timingOn = options.GpuTiming && _c.TimestampPeriodNs > 0;
         if (!_timingOn) _lastGpuMs = null;
 
@@ -114,6 +126,13 @@ public sealed unsafe partial class VulkanGlDevice
             new GpuFeatureStatus("gpu timing", options.GpuTiming ? "on" : "off",
                 _timingOn ? "on" : "off",
                 options.GpuTiming && !_timingOn ? "this device has no timestamp support" : ""),
+            new GpuFeatureStatus("ray shadows",
+                options.RayTracedShadows > 0f ? $"{options.RayTracedShadows:0.##}" : "off",
+                ShadowsActive ? $"{_shadowStrength:0.##}" : "off",
+                options.RayTracedShadows > 0f && !_c.SupportsRayQuery
+                    ? "this device has no VK_KHR_ray_query"
+                    : options.RayTracedShadows > 0f && !ShadowsActive
+                        ? "no occluders built yet" : ""),
             new GpuFeatureStatus("vram sizing",
                 options.SizeCachesFromVideoMemory ? "on" : "off",
                 options.SizeCachesFromVideoMemory && vram is not null ? $"{vram} MB free" : "off",
@@ -231,6 +250,7 @@ public sealed unsafe partial class VulkanGlDevice
         _retirePending.Clear();
         _retireNow.Clear();
 
+        ReleaseRayResources();
         foreach (var t in _textures.Values) DestroyTexture(t);
         DestroyTexture(_blankOverlay);
         foreach (var b in _buffers.Values) _alloc.Destroy(b);

@@ -15,7 +15,15 @@ if not exist "%BIN%\glslc.exe" (
 )
 for %%f in (tile.vert tile.frag scene.vert scene.frag) do (
   echo Compiling %%f
-  "%BIN%\glslc.exe" -O -o "%~dp0%%f.spv" "%~dp0%%f" || exit /b 1
+  "%BIN%\glslc.exe" --target-env=vulkan1.3 -O -o "%~dp0%%f.spv" "%~dp0%%f" || exit /b 1
   "%BIN%\spirv-val.exe" "%~dp0%%f.spv" || exit /b 1
+)
+
+rem The ray query variants. A module that declares ray query cannot be loaded by a device
+rem without the feature, so each shader that traces has two, and the pipeline picks one.
+for %%f in (tile.frag) do (
+  echo Compiling %%f with ray query
+  "%BIN%\glslc.exe" --target-env=vulkan1.3 -DRAY_QUERY -O -o "%~dp0%%~nf_rt%%~xf.spv" "%~dp0%%f" || exit /b 1
+  "%BIN%\spirv-val.exe" "%~dp0%%~nf_rt%%~xf.spv" || exit /b 1
 )
 echo Done.
