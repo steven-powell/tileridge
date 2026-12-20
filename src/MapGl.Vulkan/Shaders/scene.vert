@@ -23,6 +23,9 @@ layout(location = 0) out vec3 vNormal;
 layout(location = 1) out vec3 vColor;
 layout(location = 2) out float vFade;
 layout(location = 3) out float vUp;
+// Model space, in metres, after the instance scale but before the yaw: the facade pattern turns
+// with the building, which is the whole point of working in the model's own frame.
+layout(location = 4) out vec3 vModel;
 
 void main()
 {
@@ -39,6 +42,7 @@ void main()
     vNormal = n;
     vColor = iColor;
     vUp = p.z;
+    vModel = p;
     float d = length(world);
     vFade = 1.0 - clamp((d - pc.fade.x) / max(pc.fade.y - pc.fade.x, 1.0), 0.0, 1.0);
     gl_Position = pc.viewProj * vec4(world, z, 1.0);

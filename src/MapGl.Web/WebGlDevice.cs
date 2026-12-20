@@ -120,6 +120,12 @@ public sealed class WebGlDevice : IGlDevice
                 options.RayTracedShadows > 0f
                     ? "WebGL2 cannot trace rays; no browser graphics API can"
                     : ""),
+            new GpuFeatureStatus("building facades",
+                options.BuildingFacades > 0f ? $"{options.BuildingFacades:0.##}" : "off",
+                "off",
+                options.BuildingFacades > 0f
+                    ? "only the Vulkan backend draws facades so far"
+                    : ""),
             new GpuFeatureStatus("vram sizing",
                 options.SizeCachesFromVideoMemory ? "on" : "off",
                 "off",

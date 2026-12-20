@@ -561,7 +561,13 @@ public sealed class MapSamplePanel
         panel.Children.Add(sunNote);
         panel.Children.Add(speedLabel);
         panel.Children.Add(speedBox);
-        panel.Children.Add(new WrapPanel { Children = { sunNow, sunDawn } });
+        // The same six-hour nudges WPF and both web heads have, so every head can reach night
+        // without waiting for one.
+        var sunBack = new Button { Content = "-6h", Margin = new Thickness(0, 4, 0, 0) };
+        var sunForward = new Button { Content = "+6h", Margin = new Thickness(4, 4, 0, 0) };
+        sunBack.Click += (_, _) => { sunCheck.IsChecked = true; _map.Engine.Sun.SetTime(_map.Engine.Sun.Now.AddHours(-6)); };
+        sunForward.Click += (_, _) => { sunCheck.IsChecked = true; _map.Engine.Sun.SetTime(_map.Engine.Sun.Now.AddHours(6)); };
+        panel.Children.Add(new WrapPanel { Children = { sunNow, sunDawn, sunBack, sunForward } });
         panel.Children.Add(sunTimeLabel);
         _sunTimeLabel = sunTimeLabel;
 
@@ -580,6 +586,23 @@ public sealed class MapSamplePanel
         };
         panel.Children.Add(shadowLabel);
         panel.Children.Add(shadowSlider);
+
+        // ---- building facades ----------------------------------------------
+        panel.Children.Add(Header("Building facades"));
+        panel.Children.Add(Note("Windows, mullions, floor bands and a little grain, worked out "
+                              + "in the shader from where each pixel sits on the wall — no "
+                              + "texture files. Some windows light up after dark. Vulkan only "
+                              + "so far; the other backends say so rather than doing nothing."));
+        var facadeLabel = Note("Off");
+        var facadeSlider = new Slider { Minimum = 0, Maximum = 1, Value = 0, Width = 180 };
+        facadeSlider.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != RangeBase.ValueProperty) return;
+            _map.Engine.Gpu.BuildingFacades = (float)facadeSlider.Value;
+            facadeLabel.Text = facadeSlider.Value <= 0.001 ? "Off" : $"Strength {facadeSlider.Value:F2}";
+        };
+        panel.Children.Add(facadeLabel);
+        panel.Children.Add(facadeSlider);
 
         panel.Children.Add(Header("Relief shading"));
 

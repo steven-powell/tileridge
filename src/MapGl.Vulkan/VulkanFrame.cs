@@ -310,7 +310,7 @@ public sealed unsafe partial class VulkanGlDevice
             ViewProj = frame.ViewProjection,
             Anchor = new Vector4(frame.AnchorX, frame.AnchorY, frame.UnitsPerMetre, frame.GroundUnitsPerMetre),
             Light = new Vector4(frame.LightX, frame.LightY, frame.LightZ, frame.BaseShadeMetres),
-            Fade = new Vector4(frame.FadeStart, frame.FadeEnd, frame.Daylight, 0),
+            Fade = new Vector4(frame.FadeStart, frame.FadeEnd, frame.Daylight, FacadeDetail),
         };
         _vk.CmdBindPipeline(_drawCmd, PipelineBindPoint.Graphics, _scenePipeline);
         _vk.CmdPushConstants(_drawCmd, _sceneLayout,

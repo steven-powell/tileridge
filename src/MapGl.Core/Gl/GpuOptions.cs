@@ -117,6 +117,30 @@ public sealed class GpuOptions
     /// Distinct from hillshading, which only asks which way the ground faces. This asks what is
     /// between the ground and the sun, so a mountain can shade the valley beyond it.
     /// </summary>
+    /// <summary>
+    /// Procedural detail on building walls and roofs: windows, mullions, floor bands and a
+    /// little surface grain, worked out in the fragment shader from where each pixel sits on the
+    /// wall. 0 leaves buildings flat-shaded; 1 is full strength.
+    ///
+    /// No texture files, so nothing to download, nothing to license, and it stays sharp at any
+    /// zoom instead of turning into a blurred photograph of a wall. At night a share of the
+    /// windows light up.
+    ///
+    /// Vulkan only for now; OpenGL and WebGL report it unavailable rather than quietly doing
+    /// nothing.
+    /// </summary>
+    public float BuildingFacades
+    {
+        get => _facades;
+        set
+        {
+            var v = Math.Clamp(value, 0f, 1f);
+            if (Math.Abs(v - _facades) < 0.001f) return;
+            _facades = v;
+            Raise();
+        }
+    }
+
     public float RayTracedShadows
     {
         get => _shadows;
@@ -129,6 +153,7 @@ public sealed class GpuOptions
         }
     }
     private float _shadows;
+    private float _facades;
 
     /// <summary>Fraction of free video memory the caches may grow into when sizing from VRAM.</summary>
     public double VideoMemoryBudgetFraction { get; set; } = 0.5;

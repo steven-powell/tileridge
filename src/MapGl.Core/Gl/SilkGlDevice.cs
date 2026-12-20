@@ -230,6 +230,14 @@ public sealed class SilkGlDevice : IGlDevice
                 ? "OpenGL cannot trace rays at all; this needs the Vulkan backend"
                 : ""));
 
+        features.Add(new GpuFeatureStatus(
+            "building facades",
+            _gpu.BuildingFacades > 0f ? $"{_gpu.BuildingFacades:0.##}" : "off",
+            "off",
+            _gpu.BuildingFacades > 0f
+                ? "only the Vulkan backend draws facades so far; nothing here is stopping it"
+                : ""));
+
         var vram = Capabilities.SupportsGpuMemoryInfo ? GlCapabilities.QueryVideoMemoryMb(_gl) : null;
         features.Add(new GpuFeatureStatus(
             "vram sizing",

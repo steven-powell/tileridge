@@ -6,6 +6,14 @@ namespace MapGl.Vulkan;
 
 public sealed unsafe partial class VulkanGlDevice
 {
+    /// <summary>
+    /// Strength of the procedural window-and-wall detail, 0 to 1, read by the scene shader.
+    ///
+    /// Nothing to negotiate with the device: it is arithmetic in the fragment shader, so unlike
+    /// anisotropy, multisampling or ray query there is no capability to check.
+    /// </summary>
+    internal float FacadeDetail { get; private set; }
+
     private int _requestedSamples = 1;
     private bool _timingOn, _timingPending;
     private double? _lastGpuMs;
@@ -110,6 +118,10 @@ public sealed unsafe partial class VulkanGlDevice
         if (wantShadows > 0f && _shadowStrength <= 0f) _shadowsJustEnabled = true;
         _shadowStrength = wantShadows;
 
+        // Nothing to negotiate with the device: it is arithmetic in the fragment shader, so it
+        // works wherever the backend does.
+        FacadeDetail = options.BuildingFacades;
+
         _timingOn = options.GpuTiming && _c.TimestampPeriodNs > 0;
         if (!_timingOn) _lastGpuMs = null;
 
@@ -133,6 +145,9 @@ public sealed unsafe partial class VulkanGlDevice
                     ? "this device has no VK_KHR_ray_query"
                     : options.RayTracedShadows > 0f && !ShadowsActive
                         ? "no occluders built yet" : ""),
+            new GpuFeatureStatus("building facades",
+                options.BuildingFacades > 0f ? $"{options.BuildingFacades:0.##}" : "off",
+                FacadeDetail > 0f ? $"{FacadeDetail:0.##}" : "off", ""),
             new GpuFeatureStatus("vram sizing",
                 options.SizeCachesFromVideoMemory ? "on" : "off",
                 options.SizeCachesFromVideoMemory && vram is not null ? $"{vram} MB free" : "off",
