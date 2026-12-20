@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Silk.NET.Core.Native;
 using Silk.NET.Vulkan;
+using Silk.NET.Vulkan.Extensions.EXT;
 using Silk.NET.Vulkan.Extensions.KHR;
 
 namespace VkPresent;
@@ -23,14 +24,21 @@ public sealed unsafe class VulkanContext : IDisposable
     public string DeviceName = "";
     public byte[] DeviceUuid = new byte[16];
 
-    public static VulkanContext Create(byte[]? wantUuid, byte[]? wantLuid)
+    /// <summary>Validation messages seen, by severity. Zero errors is the thing to assert.</summary>
+    public int ValidationErrors, ValidationWarnings;
+    public readonly List<string> ValidationMessages = new();
+    private ExtDebugUtils? _debug;
+    private DebugUtilsMessengerEXT _messenger;
+    private DebugUtilsMessengerCallbackFunctionEXT? _callbackKeepAlive;
+
+    public static VulkanContext Create(byte[]? wantUuid, byte[]? wantLuid, bool validate = false)
     {
         var c = new VulkanContext();
-        c.Init(wantUuid, wantLuid);
+        c.Init(wantUuid, wantLuid, validate);
         return c;
     }
 
-    private void Init(byte[]? wantUuid, byte[]? wantLuid)
+    private void Init(byte[]? wantUuid, byte[]? wantLuid, bool validate)
     {
         // ---- instance ----
         var appName = (byte*)SilkMarshal.StringToPtr("MapGl Vulkan probe");
@@ -43,19 +51,50 @@ public sealed unsafe class VulkanContext : IDisposable
         };
         // Needed to read a device's UUID/LUID so the right GPU can be picked, and to negotiate
         // external memory at all.
-        var instExt = new[] { "VK_KHR_get_physical_device_properties2", "VK_KHR_external_memory_capabilities",
-                              "VK_KHR_external_semaphore_capabilities" };
+        var wanted = new List<string>
+        {
+            "VK_KHR_get_physical_device_properties2", "VK_KHR_external_memory_capabilities",
+            "VK_KHR_external_semaphore_capabilities",
+        };
+        if (validate) wanted.Add(ExtDebugUtils.ExtensionName);
+        var instExt = wanted.ToArray();
         var instExtPtr = (byte**)SilkMarshal.StringArrayToPtr(instExt);
+
+        // Enabled here rather than through VK_INSTANCE_LAYERS, which would also load the layer
+        // into the host's own Vulkan instance and report its messages as ours.
+        var layers = validate ? new[] { "VK_LAYER_KHRONOS_validation" } : Array.Empty<string>();
+        var layerPtr = layers.Length > 0 ? (byte**)SilkMarshal.StringArrayToPtr(layers) : null;
+
         var ici = new InstanceCreateInfo
         {
             SType = StructureType.InstanceCreateInfo,
             PApplicationInfo = &appInfo,
             EnabledExtensionCount = (uint)instExt.Length,
             PpEnabledExtensionNames = instExtPtr,
+            EnabledLayerCount = (uint)layers.Length,
+            PpEnabledLayerNames = layerPtr,
         };
         Check(Api.CreateInstance(&ici, null, out Instance), "vkCreateInstance");
         SilkMarshal.Free((nint)appName);
         SilkMarshal.Free((nint)instExtPtr);
+        if (layerPtr is not null) SilkMarshal.Free((nint)layerPtr);
+
+        if (validate && Api.TryGetInstanceExtension(Instance, out ExtDebugUtils debug))
+        {
+            _debug = debug;
+            _callbackKeepAlive = OnValidationMessage;
+            var mci = new DebugUtilsMessengerCreateInfoEXT
+            {
+                SType = StructureType.DebugUtilsMessengerCreateInfoExt,
+                MessageSeverity = DebugUtilsMessageSeverityFlagsEXT.ErrorBitExt
+                                | DebugUtilsMessageSeverityFlagsEXT.WarningBitExt,
+                MessageType = DebugUtilsMessageTypeFlagsEXT.GeneralBitExt
+                            | DebugUtilsMessageTypeFlagsEXT.ValidationBitExt
+                            | DebugUtilsMessageTypeFlagsEXT.PerformanceBitExt,
+                PfnUserCallback = (PfnDebugUtilsMessengerCallbackEXT)_callbackKeepAlive,
+            };
+            debug.CreateDebugUtilsMessenger(Instance, &mci, null, out _messenger);
+        }
 
         // ---- physical device: the same GPU the compositor is on, or there is nothing to share ----
         uint n = 0;
@@ -133,6 +172,17 @@ public sealed unsafe class VulkanContext : IDisposable
             throw new InvalidOperationException("VK_KHR_external_semaphore_win32 not available");
     }
 
+    private uint OnValidationMessage(DebugUtilsMessageSeverityFlagsEXT severity,
+        DebugUtilsMessageTypeFlagsEXT types, DebugUtilsMessengerCallbackDataEXT* data, void* user)
+    {
+        var text = SilkMarshal.PtrToString((nint)data->PMessage) ?? "";
+        if ((severity & DebugUtilsMessageSeverityFlagsEXT.ErrorBitExt) != 0) ValidationErrors++;
+        else ValidationWarnings++;
+        if (ValidationMessages.Count < 40) ValidationMessages.Add($"[{severity}] {text}");
+        Console.Error.WriteLine($"[vulkan {severity}] {text}");
+        return Vk.False;
+    }
+
     public uint FindMemoryType(uint typeBits, MemoryPropertyFlags want)
     {
         Api.GetPhysicalDeviceMemoryProperties(Physical, out var props);
@@ -150,6 +200,8 @@ public sealed unsafe class VulkanContext : IDisposable
     public void Dispose()
     {
         if (Device.Handle != 0) { Api.DeviceWaitIdle(Device); Api.DestroyDevice(Device, null); }
+        if (_debug is not null && _messenger.Handle != 0) _debug.DestroyDebugUtilsMessenger(Instance, _messenger, null);
+        _debug?.Dispose();
         if (Instance.Handle != 0) Api.DestroyInstance(Instance, null);
         Api.Dispose();
     }
