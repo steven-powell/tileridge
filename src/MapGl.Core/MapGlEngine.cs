@@ -528,6 +528,11 @@ public sealed class MapGlEngine : IDisposable
             return 0;
         }
 
+        // The finest elevation in the cache, deliberately — the same rule the terrain mesh
+        // follows, which builds each tile from the best elevation tile it has rather than from
+        // one chosen level. Pinning this to the level the camera implies was tried, to make a
+        // recorded render reproducible; it put the line somewhere the ground was not, and the
+        // drape check fell from 1,850 drawn pixels to 72.
         Shapes.Rebuild(Camera.Resolution,
             (x, y) => _terrainProvider.SampleHeightMetres(x, y)
                       ?? (TerrainOptions.Enabled ? null : (float?)_groundHeightMetres),

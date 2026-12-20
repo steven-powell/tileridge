@@ -201,10 +201,21 @@ public sealed class TerrainProvider : IDisposable
     /// or null when nothing covers it yet.
     /// </summary>
     public float? SampleHeightMetres(double worldX, double worldY)
+        => SampleHeightMetres(worldX, worldY, _options.MaxLevel);
+
+    /// <summary>
+    /// The same, but starting no finer than <paramref name="finestLevel"/>.
+    ///
+    /// For a caller that needs an answer which does not depend on what happens to be cached.
+    /// Note that the terrain mesh does <em>not</em> work this way — it builds each tile from the
+    /// best elevation tile it has — so anything that must sit on the drawn surface should use
+    /// the overload above rather than this one.
+    /// </summary>
+    public float? SampleHeightMetres(double worldX, double worldY, int finestLevel)
     {
         if (_schema is null) return null;
 
-        for (int level = _options.MaxLevel; level >= 0; level--)
+        for (int level = Math.Min(finestLevel, _options.MaxLevel); level >= 0; level--)
         {
             if (!_schema.Resolutions.ContainsKey(level)) continue;
 

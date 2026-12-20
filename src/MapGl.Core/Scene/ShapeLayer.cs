@@ -54,6 +54,15 @@ public sealed class ShapeLayer
     /// </summary>
     public bool GroundResolved => _groundResolved || _drapeAttempts >= MaxDrapeAttempts;
 
+    /// <summary>
+    /// True when every drape sample landed on real elevation — the cap above does not count.
+    ///
+    /// Unlike <see cref="GroundResolved"/> this cannot be satisfied by giving up, so it is the
+    /// honest answer to "is this line sitting on real ground yet". A recorded render waits on it
+    /// before taking each frame.
+    /// </summary>
+    public bool GroundFullyResolved => _groundResolved;
+
     /// <summary>How many times a shape re-drapes waiting for elevation before settling for what it has.</summary>
     public int MaxDrapeAttempts { get; set; } = 24;
 
