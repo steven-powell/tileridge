@@ -536,11 +536,23 @@ public sealed class MapSamplePanel
         var sunDawn = new Button { Content = "Jump to dawn", Margin = new Thickness(4, 4, 0, 0) };
         sunDawn.Click += (_, _) =>
         {
-            // Six in the morning, local to the longitude in view, which is where the light is
-            // most worth looking at.
-            var lon = _map.Camera.CenterX / 6378137.0 * 180.0 / Math.PI;
-            var utcHour = 6 - lon / 15.0;
-            _map.Engine.Sun.SetTime(new DateTimeOffset(DateTime.UtcNow.Date, TimeSpan.Zero).AddHours(utcHour));
+            // The actual sunrise where the view is, searched for rather than assumed to be six
+            // in the morning: at Rainier in December the sun does not clear the horizon until a
+            // quarter to eight, and jumping to six landed in the dark.
+            var (lat, lon) = _map.Engine.ViewCentreLatLon;
+            var dawn = MapGl.Sun.SolarPosition.NextCrossing(DateTimeOffset.UtcNow, lat, lon, -0.833, rising: true);
+            if (dawn is { } t)
+            {
+                // A few minutes before, so the light is visibly on the move.
+                _map.Engine.Sun.SetTime(t.AddMinutes(-20));
+                sunCheck.IsChecked = true;
+            }
+            else
+            {
+                // Inside the polar circles there is no sunrise to jump to, and saying so beats
+                // moving the clock to a time that is no lighter than now.
+                sunTimeLabel.Text = "the sun does not rise here at this time of year";
+            }
         };
         panel.Children.Add(sunCheck);
         panel.Children.Add(sunNote);

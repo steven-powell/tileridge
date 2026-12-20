@@ -1,5 +1,5 @@
 import { dotnet } from './_framework/dotnet.js'
-import { setExports, wireSpin, wireBasemap, wireMarkers, wireWorldBuildings, wireGpu } from './mapgl-page.js'
+import { setExports, wireSun, wireSpin, wireBasemap, wireMarkers, wireWorldBuildings, wireGpu } from './mapgl-page.js'
 
 const runtime = await dotnet.withDiagnosticTracing(false).withApplicationArgumentsFromQuery().create();
 const config = runtime.getConfig();
@@ -12,6 +12,7 @@ setExports(exports);
 // or an MVC page has its own script, not this module, and without a handle it can add a marker
 // only by synthesising a click on one of our buttons.
 globalThis.mapgl = exports.Program;
+wireSun();
 wireSpin();
 wireBasemap();
 wireMarkers();

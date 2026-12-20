@@ -476,6 +476,50 @@ public class MainWindow : Window
 
         void SwapSource() => SelectBasemap(basemapIndex + 1);
 
+        // ---- the sun -------------------------------------------------------
+        panel.Children.Add(Header("Sun"));
+        var sunCheck = new CheckBox { Content = "Follow the real sun", Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
+        var sunNote = new TextBlock
+        {
+            Foreground = Brushes.Gainsboro, FontSize = 11, TextWrapping = TextWrapping.Wrap,
+            Text = "Drives the light from the time of day and where on the earth the view is. On "
+                 + "aerial imagery with relief shading off, nothing changes by day — the "
+                 + "difference shows at dawn and dusk.",
+        };
+        var sunState = new TextBlock { Foreground = Brushes.Gainsboro, FontSize = 11, TextWrapping = TextWrapping.Wrap };
+        var sunSpeeds = new[] { 1.0, 4.0, 16.0, 64.0, 256.0 };
+        var sunSpeed = new ComboBox { Width = 180 };
+        foreach (var sp in sunSpeeds) sunSpeed.Items.Add($"{sp:0}x");
+        sunSpeed.SelectedIndex = 0;   // after the items: on an empty box this does nothing
+        void ApplySun()
+        {
+            _map.Engine.Sun.TimeScale = sunSpeeds[Math.Clamp(sunSpeed.SelectedIndex, 0, sunSpeeds.Length - 1)];
+            _map.Engine.Sun.Enabled = sunCheck.IsChecked == true;
+            _map.Engine.InvalidateNow();
+        }
+        sunCheck.Checked += (_, _) => ApplySun();
+        sunCheck.Unchecked += (_, _) => ApplySun();
+        sunSpeed.SelectionChanged += (_, _) => ApplySun();
+        var sunBack = new Button { Content = "-6h", Width = 50 };
+        var sunForward = new Button { Content = "+6h", Width = 50, Margin = new Thickness(4, 0, 0, 0) };
+        sunBack.Click += (_, _) => _map.Engine.Sun.SetTime(_map.Engine.Sun.Now.AddHours(-6));
+        sunForward.Click += (_, _) => _map.Engine.Sun.SetTime(_map.Engine.Sun.Now.AddHours(6));
+        var sunButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+        sunButtons.Children.Add(sunBack);
+        sunButtons.Children.Add(sunForward);
+        panel.Children.Add(sunCheck);
+        panel.Children.Add(sunNote);
+        panel.Children.Add(sunSpeed);
+        panel.Children.Add(sunButtons);
+        panel.Children.Add(sunState);
+
+        // The clock advances on its own, so the readout has to pull rather than be pushed.
+        var sunTimer = new System.Windows.Threading.DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        sunTimer.Tick += (_, _) => sunState.Text = _map.Engine.Sun.Enabled
+            ? $"{_map.Engine.Sun.Now:yyyy-MM-dd HH:mm} UTC   daylight {_map.Engine.Daylight:F2}"
+            : "";
+        sunTimer.Start();
+
         panel.Children.Add(Header("Spin"));
         var spinCheck = new CheckBox { Content = "Rotate the view  (Space)", Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
         var spinLabel = new TextBlock { Foreground = Brushes.White, FontSize = 11, Text = "12 deg/s" };

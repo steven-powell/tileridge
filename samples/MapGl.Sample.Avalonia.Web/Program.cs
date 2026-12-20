@@ -1,3 +1,4 @@
+using Avalonia.Threading;
 using Avalonia;
 using Avalonia.Browser;
 using Avalonia.Controls;
@@ -87,6 +88,42 @@ public class ControlPanel : UserControl
             places.Children.Add(b);
         }
         panel.Children.Add(places);
+
+        // ---- the sun -------------------------------------------------------
+        panel.Children.Add(Header("Sun"));
+        var sunCheck = new CheckBox { Content = "Follow the real sun", Foreground = Brushes.White };
+        var sunNote = Note("Drives the light from the time of day and where on the earth you are "
+                         + "looking. On aerial imagery nothing changes by day — the difference "
+                         + "shows at dawn and dusk.");
+        var sunState = Note("");
+        var sunSpeeds = new[] { 1.0, 4.0, 16.0, 64.0, 256.0 };
+        var sunSpeed = new ComboBox();
+        foreach (var sp in sunSpeeds) sunSpeed.Items.Add($"{sp:0}x");
+        sunSpeed.SelectedIndex = 0;   // after the items: on an empty box this does nothing
+        void ApplySun()
+        {
+            engine.Sun.TimeScale = sunSpeeds[Math.Clamp(sunSpeed.SelectedIndex, 0, sunSpeeds.Length - 1)];
+            engine.Sun.Enabled = sunCheck.IsChecked == true;
+            engine.InvalidateNow();
+        }
+        sunCheck.IsCheckedChanged += (_, _) => ApplySun();
+        sunSpeed.SelectionChanged += (_, _) => ApplySun();
+        var sunBack = new Button { Content = "-6h" };
+        var sunForward = new Button { Content = "+6h", Margin = new Thickness(4, 0, 0, 0) };
+        sunBack.Click += (_, _) => engine.Sun.SetTime(engine.Sun.Now.AddHours(-6));
+        sunForward.Click += (_, _) => engine.Sun.SetTime(engine.Sun.Now.AddHours(6));
+        panel.Children.Add(sunCheck);
+        panel.Children.Add(sunNote);
+        panel.Children.Add(sunSpeed);
+        panel.Children.Add(new WrapPanel { Children = { sunBack, sunForward } });
+        panel.Children.Add(sunState);
+
+        // The clock advances on its own, so it has to be read rather than pushed.
+        var sunTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
+        sunTimer.Tick += (_, _) => sunState.Text = engine.Sun.Enabled
+            ? $"{engine.Sun.Now:yyyy-MM-dd HH:mm} UTC   daylight {engine.Daylight:F2}"
+            : "";
+        sunTimer.Start();
 
         panel.Children.Add(Header("Spin"));
         var spin = new CheckBox { Content = "Rotate the view", Foreground = Brushes.White };

@@ -763,6 +763,17 @@ public sealed class MapGlEngine : IDisposable
     /// <summary>
     /// Points the light where the sun is. Returns true when it moved enough to matter.
     /// </summary>
+    /// <summary>
+    /// Where on the earth the middle of the view is, in degrees.
+    ///
+    /// Exposed because the sun needs it and so does anything that asks a question about the
+    /// place being looked at — when the sun rises there, for one. Working it out again in each
+    /// sample is how two copies come to disagree.
+    /// </summary>
+    public (double Latitude, double Longitude) ViewCentreLatLon =>
+        (MercatorElevation.LatitudeDegrees(Camera.CenterY),
+         Camera.CenterX / 6378137.0 * 180.0 / Math.PI);
+
     private void ApplySun()
     {
         if (_daylightOverride is { } forced) { Daylight = forced; return; }
@@ -771,8 +782,7 @@ public sealed class MapGlEngine : IDisposable
             Daylight = 1f;
             return;
         }
-        var latitude = MercatorElevation.LatitudeDegrees(Camera.CenterY);
-        var longitude = Camera.CenterX / 6378137.0 * 180.0 / Math.PI;
+        var (latitude, longitude) = ViewCentreLatLon;
         var angle = Sun.AngleAt(latitude, longitude);
         TerrainOptions.LightAzimuthDegrees = angle.AzimuthDegrees;
         // The light vector clamps altitude to stay above the horizon; how dark it is below is

@@ -1413,6 +1413,19 @@ Markers keep their colour: a pin is a label, not a thing the sun shines on.
 Measured at Rainier: midsummer noon puts the sun 66.5° up and the mean frame brightness at 101.9;
 local midnight puts it 19.7° below and brightness at 14.5.
 
+### On all four heads
+
+A toggle, a speed (1x to 256x), a jump forward or back, and the simulated time with the daylight
+level, in Avalonia, WPF, the Vulkan sample and both web heads. The two desktop Avalonia samples
+build the same panel from `samples/Shared/MapSamplePanel.cs`, so a control added for OpenGL
+appears on Vulkan without being copied. The standalone web head drives it through `[JSExport]`
+methods from plain HTML, which is also the pattern for driving the map from a Razor page.
+
+"Jump to dawn" searches for the actual sunrise where the view is rather than assuming six in the
+morning: at Rainier in December the sun does not clear the horizon until a quarter to eight. The
+search is checked against published sunrise and sunset times for Rainier and London, and returns
+nothing inside the polar circles in winter, where the sample says so instead of moving the clock.
+
 ### What it does not do
 
 There is no sun disc, no sky colour and no atmospheric scattering — the sun is a light direction

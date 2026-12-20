@@ -35,6 +35,23 @@
     <div id="mapgl-places"></div>
     <h4>Basemap</h4>
     <select id="mapgl-basemap" style="width:100%"></select>
+    <h4>Sun</h4>
+    <button id="mapgl-sun">Follow the real sun</button>
+    <select id="mapgl-sun-speed" title="how fast the clock runs">
+      <option value="1">1x</option>
+      <option value="4">4x</option>
+      <option value="16">16x</option>
+      <option value="64">64x</option>
+      <option value="256">256x</option>
+    </select>
+    <div class="note">
+      Drives the light from the time of day and where on the earth you are looking. On aerial
+      imagery nothing changes by day — the difference shows at dawn and dusk.
+    </div>
+    <button id="mapgl-sun-back" title="back six hours">-6h</button>
+    <button id="mapgl-sun-forward" title="on six hours">+6h</button>
+    <div class="note" id="mapgl-sun-state"></div>
+
     <h4>Spin</h4>
     <button id="mapgl-spin">Spin</button>
     <input id="mapgl-spin-rate" type="range" min="2" max="60" value="12" title="degrees per second" />

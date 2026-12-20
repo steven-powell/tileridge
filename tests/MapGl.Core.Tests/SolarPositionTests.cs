@@ -122,3 +122,48 @@ public class SolarPositionTests
         Assert.True(evening.AzimuthDegrees > noon.AzimuthDegrees, $"evening {evening.AzimuthDegrees:F0}° vs noon {noon.AzimuthDegrees:F0}°");
     }
 }
+
+/// <summary>
+/// Finding dawn, rather than assuming it is at six. Checked against times that can be looked up
+/// for real places, because a sunrise this code agrees with itself about is worth nothing.
+/// </summary>
+public class SunriseSearchTests
+{
+    private static readonly DateTimeOffset MidDecember = new(2025, 12, 20, 0, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public void RainierSunriseInDecemberIsAboutAQuarterToEight()
+    {
+        // 46.85 N, 121.76 W. Published sunrise there on 20 December is 07:51 local (15:51 UTC).
+        var dawn = SolarPosition.NextCrossing(MidDecember, 46.8523, -121.7603, -0.833, rising: true);
+        Assert.NotNull(dawn);
+        var utcHour = dawn!.Value.UtcDateTime.TimeOfDay.TotalHours;
+        Assert.InRange(utcHour, 15.5, 16.2);
+    }
+
+    [Fact]
+    public void LondonSunriseInDecemberIsAboutEight()
+    {
+        // 51.5 N, 0.13 W. Published sunrise on 20 December is 08:03 local, which is UTC there.
+        var dawn = SolarPosition.NextCrossing(MidDecember, 51.5074, -0.1278, -0.833, rising: true);
+        Assert.NotNull(dawn);
+        Assert.InRange(dawn!.Value.UtcDateTime.TimeOfDay.TotalHours, 7.7, 8.4);
+    }
+
+    [Fact]
+    public void InsideTheArcticCircleInDecemberTheSunNeverRises()
+    {
+        // 80 N in December: polar night, so there is no crossing to find and the honest answer
+        // is none, not a time that happens to be the least dark.
+        Assert.Null(SolarPosition.NextCrossing(MidDecember, 80.0, 20.0, -0.833, rising: true));
+    }
+
+    [Fact]
+    public void SunsetIsFoundAsWellAsSunrise()
+    {
+        var dusk = SolarPosition.NextCrossing(MidDecember, 51.5074, -0.1278, -0.833, rising: false);
+        Assert.NotNull(dusk);
+        // Published sunset in London on 20 December is 15:53.
+        Assert.InRange(dusk!.Value.UtcDateTime.TimeOfDay.TotalHours, 15.6, 16.2);
+    }
+}

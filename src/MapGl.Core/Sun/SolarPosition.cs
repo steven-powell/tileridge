@@ -115,4 +115,45 @@ public static class SolarPosition
         var r = value % modulus;
         return r < 0 ? r + modulus : r;
     }
+
+    /// <summary>
+    /// The next moment the sun passes the given altitude at this place, searched forward from
+    /// <paramref name="from"/> over at most <paramref name="withinHours"/>, or null if it never
+    /// does — which is the ordinary answer inside the polar circles in winter and summer.
+    ///
+    /// Needed because "dawn is six in the morning" is only true near an equinox. At Rainier in
+    /// December the sun does not clear the horizon until a quarter to eight, so a jump to six
+    /// landed in the dark and looked like the feature was broken.
+    /// </summary>
+    public static DateTimeOffset? NextCrossing(
+        DateTimeOffset from, double latitudeDegrees, double longitudeDegrees,
+        double altitudeDegrees, bool rising, double withinHours = 26)
+    {
+        // Ten-minute steps to find the bracket, then bisection: a crossing is a smooth sign
+        // change, so there is nothing to be gained from a finer scan.
+        const double StepMinutes = 10;
+        var steps = (int)(withinHours * 60 / StepMinutes);
+        var previous = At(from, latitudeDegrees, longitudeDegrees).AltitudeDegrees - altitudeDegrees;
+
+        for (var i = 1; i <= steps; i++)
+        {
+            var t = from.AddMinutes(i * StepMinutes);
+            var current = At(t, latitudeDegrees, longitudeDegrees).AltitudeDegrees - altitudeDegrees;
+            var crossed = rising ? previous < 0 && current >= 0 : previous > 0 && current <= 0;
+            if (crossed)
+            {
+                var low = t.AddMinutes(-StepMinutes);
+                var high = t;
+                for (var b = 0; b < 24; b++)
+                {
+                    var mid = low + (high - low) / 2;
+                    var value = At(mid, latitudeDegrees, longitudeDegrees).AltitudeDegrees - altitudeDegrees;
+                    if (rising == value < 0) low = mid; else high = mid;
+                }
+                return low + (high - low) / 2;
+            }
+            previous = current;
+        }
+        return null;
+    }
 }

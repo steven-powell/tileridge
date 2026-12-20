@@ -110,6 +110,41 @@ internal static partial class Program
     [JSExport]
     internal static string GpuFeatures() => _view is null ? "" : _view.Engine.GpuFeatures.ToString();
 
+    /// <summary>
+    /// The sun, driven from the page.
+    ///
+    /// Here rather than in a panel because this head has no Avalonia: the buttons are plain HTML
+    /// calling in, which is also how an ASP.NET page would drive the map.
+    /// </summary>
+    [JSExport]
+    internal static bool ToggleSun(double timeScale)
+    {
+        if (_view is null) return false;
+        _view.Engine.Sun.TimeScale = timeScale;
+        _view.Engine.Sun.Enabled = !_view.Engine.Sun.Enabled;
+        return _view.Engine.Sun.Enabled;
+    }
+
+    [JSExport]
+    internal static void SetSunSpeed(double timeScale)
+    {
+        if (_view is not null) _view.Engine.Sun.TimeScale = timeScale;
+    }
+
+    /// <summary>Jumps the simulated clock, in hours, so dawn and dusk can be reached at once.</summary>
+    [JSExport]
+    internal static void NudgeSun(double hours)
+    {
+        if (_view is not null) _view.Engine.Sun.SetTime(_view.Engine.Sun.Now.AddHours(hours));
+    }
+
+    /// <summary>The simulated time and how light it is, for the page to show.</summary>
+    [JSExport]
+    internal static string SunState() =>
+        _view is null || !_view.Engine.Sun.Enabled
+            ? ""
+            : $"{_view.Engine.Sun.Now:yyyy-MM-dd HH:mm} UTC   daylight {_view.Engine.Daylight:F2}";
+
     [JSExport]
     internal static int MarkerCount() => _view?.Engine.Markers.Count ?? 0;
 

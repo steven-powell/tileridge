@@ -20,6 +20,27 @@ export function setPlaces(newlineSeparatedNames) {
   });
 }
 
+export function wireSun() {
+  const b = document.getElementById('mapgl-sun');
+  const speed = document.getElementById('mapgl-sun-speed');
+  const state = document.getElementById('mapgl-sun-state');
+  if (!b) return;
+  const rate = () => Number(speed?.value ?? 1);
+  b.onclick = () => {
+    const on = exports?.Program.ToggleSun(rate());
+    b.textContent = on ? 'Stop following the sun' : 'Follow the real sun';
+    b.classList.toggle('on', !!on);
+  };
+  if (speed) speed.onchange = () => exports?.Program.SetSunSpeed(rate());
+  const back = document.getElementById('mapgl-sun-back');
+  const forward = document.getElementById('mapgl-sun-forward');
+  if (back) back.onclick = () => exports?.Program.NudgeSun(-6);
+  if (forward) forward.onclick = () => exports?.Program.NudgeSun(6);
+  // The clock has to be read rather than pushed: it advances on its own, and the page is the
+  // only thing that knows when to show it.
+  setInterval(() => { if (state) state.textContent = exports?.Program.SunState() ?? ''; }, 500);
+}
+
 export function wireSpin() {
   const b = document.getElementById('mapgl-spin');
   if (!b) return;
