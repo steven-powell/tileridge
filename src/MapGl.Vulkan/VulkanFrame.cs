@@ -238,27 +238,30 @@ public sealed unsafe partial class VulkanGlDevice
         _vk.CmdBindDescriptorSets(_drawCmd, PipelineBindPoint.Graphics, _tileLayout, 0, 1, &set, 0, null);
         _vk.CmdBindIndexBuffer(_drawCmd, _indexBuffer.Handle, 0, IndexType.Uint16);
 
+        // Hoisted out of the loop: a frame draws up to a couple of hundred tiles, and a
+        // stackalloc inside the loop would allocate for each of them in the same stack frame.
+        var images = stackalloc DescriptorImageInfo[2];
+        var writes = stackalloc WriteDescriptorSet[2];
+        var vertexBuffers = stackalloc Silk.NET.Vulkan.Buffer[2];
+        var offsets = stackalloc ulong[2] { 0, 0 };
+        for (uint i = 0; i < 2; i++)
+            writes[i] = new WriteDescriptorSet
+            {
+                SType = StructureType.WriteDescriptorSet,
+                DstBinding = i,
+                DescriptorCount = 1,
+                DescriptorType = DescriptorType.CombinedImageSampler,
+                PImageInfo = &images[i],
+            };
+
         int drawn = 0;
         foreach (ref readonly var t in tiles)
         {
             if (!_textures.TryGetValue(t.Texture, out var colour)) continue;
             var overlay = t.Overlay != 0 && _textures.TryGetValue(t.Overlay, out var o) ? o : _blankOverlay;
 
-            var images = stackalloc DescriptorImageInfo[2]
-            {
-                new() { Sampler = _sampler, ImageView = colour.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal },
-                new() { Sampler = _sampler, ImageView = overlay.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal },
-            };
-            var writes = stackalloc WriteDescriptorSet[2];
-            for (uint i = 0; i < 2; i++)
-                writes[i] = new WriteDescriptorSet
-                {
-                    SType = StructureType.WriteDescriptorSet,
-                    DstBinding = i,
-                    DescriptorCount = 1,
-                    DescriptorType = DescriptorType.CombinedImageSampler,
-                    PImageInfo = &images[i],
-                };
+            images[0] = new DescriptorImageInfo { Sampler = _sampler, ImageView = colour.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+            images[1] = new DescriptorImageInfo { Sampler = _sampler, ImageView = overlay.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
             _c.PushDescriptor.CmdPushDescriptorSet(_drawCmd, PipelineBindPoint.Graphics, _tileLayout, 1, 2, writes);
 
             var push = new TilePushBlock
@@ -271,8 +274,8 @@ public sealed unsafe partial class VulkanGlDevice
             _vk.CmdPushConstants(_drawCmd, _tileLayout, ShaderStageFlags.VertexBit, 0, TilePushBytes, &push);
 
             var heights = t.HeightBuffer != 0 && _buffers.TryGetValue(t.HeightBuffer, out var hb) ? hb : _flatHeights;
-            var vertexBuffers = stackalloc Silk.NET.Vulkan.Buffer[2] { _gridBuffer.Handle, heights.Handle };
-            var offsets = stackalloc ulong[2] { 0, 0 };
+            vertexBuffers[0] = _gridBuffer.Handle;
+            vertexBuffers[1] = heights.Handle;
             _vk.CmdBindVertexBuffers(_drawCmd, 0, 2, vertexBuffers, offsets);
             _vk.CmdDrawIndexed(_drawCmd, (uint)_indexCount, 1, 0, 0, 0);
             drawn++;
@@ -295,15 +298,18 @@ public sealed unsafe partial class VulkanGlDevice
         _vk.CmdPushConstants(_drawCmd, _sceneLayout,
             ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, ScenePushBytes, &push);
 
+        var sceneBuffers = stackalloc Silk.NET.Vulkan.Buffer[2];
+        var sceneOffsets = stackalloc ulong[2] { 0, 0 };
+
         int drawn = 0;
         foreach (ref readonly var d in draws)
         {
             if (d.InstanceCount <= 0 || !_meshes.TryGetValue(d.Mesh, out var mesh)) continue;
             if (!_buffers.TryGetValue(d.InstanceBuffer, out var instances)) continue;
 
-            var vertexBuffers = stackalloc Silk.NET.Vulkan.Buffer[2] { mesh.Vertices.Handle, instances.Handle };
-            var offsets = stackalloc ulong[2] { 0, 0 };
-            _vk.CmdBindVertexBuffers(_drawCmd, 0, 2, vertexBuffers, offsets);
+            sceneBuffers[0] = mesh.Vertices.Handle;
+            sceneBuffers[1] = instances.Handle;
+            _vk.CmdBindVertexBuffers(_drawCmd, 0, 2, sceneBuffers, sceneOffsets);
             _vk.CmdBindIndexBuffer(_drawCmd, mesh.Indices.Handle, 0, IndexType.Uint32);
             _vk.CmdDrawIndexed(_drawCmd, (uint)mesh.IndexCount, (uint)d.InstanceCount, 0, 0, 0);
             drawn += d.InstanceCount;
