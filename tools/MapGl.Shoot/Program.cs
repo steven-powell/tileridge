@@ -852,6 +852,226 @@ SettleFully();
                       $"{engine.LastFrame.MarkersDrawn} still drawn");
 }
 
+// ---- drawn shapes, draped on the terrain -------------------------------------------------
+//
+// The thing that can go wrong is not that a line fails to draw: it is that the line is placed at
+// a height the terrain mesh does not agree with, so it sinks into the mountain or floats above
+// it. Neither shows in a pixel count on its own, because a line half-buried still draws a line.
+//
+// So the measurement is a ratio. The same line is drawn twice: once draped, and once lifted well
+// clear of the ground where nothing can occlude it. If the draped line follows the surface, both
+// are almost entirely visible and the ratio is near one. If it sinks, the ratio collapses.
+Console.WriteLine();
+engine.Camera.CenterX = rainier.X; engine.Camera.CenterY = rainier.Y;
+engine.Camera.Resolution = 8; engine.Camera.Projection = ProjectionMode.Perspective;
+engine.Camera.Pitch = 60; engine.Camera.Bearing = 0;
+engine.SetTerrainEnabled(true);
+engine.TerrainOptions.Exaggeration = 1.0;
+Volatile.Write(ref dirty, true);
+SettleFully();
+
+{
+    // A line straight up the flank, from well below the summit to past it: it crosses as much
+    // vertical relief as the view holds, which is where draping either works or does not.
+    MapGl.Scene.MapShape FlankLine(double liftMetres) => new()
+    {
+        Kind = MapGl.Scene.ShapeKind.Polyline,
+        Points =
+        [
+            new Mapsui.MPoint(rainier.X - 300, rainier.Y - 7000),
+            new Mapsui.MPoint(rainier.X - 150, rainier.Y - 3500),
+            new Mapsui.MPoint(rainier.X,       rainier.Y),
+            new Mapsui.MPoint(rainier.X + 150, rainier.Y + 3500),
+        ],
+        Stroke = new MapGl.Scene.ShapeColour(1f, 0.1f, 0.9f),
+        StrokeWidthPixels = 6,
+        HeightMetres = liftMetres,
+    };
+
+    var bare = Path.Combine(outDir, "76-no-shapes.png");
+    SavePng(gl, width, height, bare);
+    var framesBare = SettleOnDemand();
+
+    // How many points of the line were on screen at all for the last measurement.
+    var lastLooked = 0;
+
+    // The measurement. Walk the line, work out where on screen each point of it should be if it
+    // is lying on the terrain the renderer drew, and look there for the line's own colour.
+    //
+    // A first attempt compared the pixel count against the same line lifted clear of the ground.
+    // That was no measurement at all: lifting a line at a tilt brings its far end up out of the
+    // horizon's compression, so the lifted line covered three times the pixels for reasons that
+    // have nothing to do with draping, and the "ratio" moved with the zoom.
+    double LineCoverage(string file, int samples = 160)
+    {
+        var path = Path.Combine(outDir, file);
+        SavePng(gl, width, height, path);
+        using var bmp = SKBitmap.Decode(path);
+        if (bmp is null) return 0;
+
+        var shape = engine.Shapes.Shapes[0];
+        var projector = new MapGl.Camera.GroundProjector(engine.Camera);
+        var exaggeration = engine.TerrainOptions.Enabled ? engine.TerrainOptions.Exaggeration : 0.0;
+        int looked = 0, found = 0;
+        for (var i = 0; i <= samples; i++)
+        {
+            // A point along the polyline, by arc length through its corners.
+            var t = i / (double)samples * (shape.Points.Count - 1);
+            var seg = Math.Min((int)t, shape.Points.Count - 2);
+            var f = t - seg;
+            var wx = shape.Points[seg].X + (shape.Points[seg + 1].X - shape.Points[seg].X) * f;
+            var wy = shape.Points[seg].Y + (shape.Points[seg + 1].Y - shape.Points[seg].Y) * f;
+
+            var metres = engine.GroundMetresAt(wx, wy);
+            if (metres is null) continue;        // no elevation here: nothing to be right about
+            var units = (metres.Value + shape.HeightMetres)
+                      * MapGl.Terrain.MercatorElevation.UnitsPerMetre(wy) * exaggeration;
+            var (sx, sy, visible) = projector.ToScreen(wx, wy, units);
+            if (!visible || sx < 2 || sy < 2 || sx >= bmp.Width - 2 || sy >= bmp.Height - 2) continue;
+
+            looked++;
+            // The line is drawn in a colour nothing on a map is: strong red and blue, little green.
+            for (var dy = -4; dy <= 4 && looked > found; dy++)
+                for (var dx = -4; dx <= 4; dx++)
+                {
+                    var px = bmp.GetPixel((int)sx + dx, (int)sy + dy);
+                    if (px.Red > 150 && px.Blue > 130 && px.Green < 110) { found++; break; }
+                }
+        }
+        // Reported, because "the line is nowhere" and "there was nowhere on screen to look"
+        // are different failures and a bare zero does not tell them apart.
+        lastLooked = looked;
+        return looked == 0 ? 0 : (double)found / looked;
+    }
+
+    double DrawAndMeasure(MapGl.Scene.MapShape shape, string file)
+    {
+        engine.Shapes.Clear();
+        engine.Shapes.Add(shape);
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+        return LineCoverage(file);
+    }
+
+    var draped = DrawAndMeasure(FlankLine(0), "77-shape-draped.png");
+    var drapedPixels = ChangedPixels(bare, Path.Combine(outDir, "77-shape-draped.png"));
+    Console.WriteLine($"77-shape-draped    {drapedPixels} px drawn; the line is visible at"
+                    + $" {draped:P0} of the places the terrain says it should be");
+
+    failures += Check("a drawn line reaches the picture at all", drapedPixels > 400, $"{drapedPixels} px");
+    failures += Check("a draped line follows the ground rather than sinking into it",
+                      draped > 0.80, $"visible at {draped:P0} of its own length");
+
+    // Looking down, nothing can hide a line that is lying on the ground, so this must be whole.
+    // Tilted it is not quite, and the reason is worth recording: a ribbon draped on a steep slope
+    // is seen nearly edge-on and projects thinner than the pixels it asked for, until pieces of
+    // it fall below one pixel and drop out. Measured, at this view: 100% at pitch 0 and 30, 90%
+    // at pitch 60, and widening the same line at pitch 60 to 12 px takes it to 99% and to 24 px
+    // takes it to 100%. Lifting the line instead changes nothing, which is what rules out the
+    // other explanation — that it was sinking into the ground.
+    foreach (var pitch in new[] { 0.0, 30.0 })
+    {
+        engine.Camera.Pitch = pitch;
+        var flatOn = DrawAndMeasure(FlankLine(0), $"80-shape-pitch{pitch:F0}.png");
+        Console.WriteLine($"   pitch {pitch,4:F0}: visible at {flatOn:P0} of {lastLooked} points");
+        failures += Check($"looking down at {pitch:F0} degrees, a draped line is unbroken",
+                          flatOn > 0.99, $"{flatOn:P0}");
+    }
+    engine.Camera.Pitch = 60;
+    {
+        var wideAtTilt = DrawAndMeasure(new MapGl.Scene.MapShape
+        {
+            Kind = MapGl.Scene.ShapeKind.Polyline,
+            Points = FlankLine(0).Points,
+            Stroke = new MapGl.Scene.ShapeColour(1f, 0.1f, 0.9f),
+            StrokeWidthPixels = 24,
+        }, "80-shape-wide.png");
+        Console.WriteLine($"   the same line 24 px wide at pitch 60: {wideAtTilt:P0}");
+        failures += Check("a wider ribbon closes the gaps, which is what makes them edge-on thinning",
+                          wideAtTilt > 0.99, $"{wideAtTilt:P0} at 24 px against {draped:P0} at 6 px");
+    }
+
+    // The control. Pushing the line below the surface must break the check above; without it, a
+    // high score could just mean the ground under the line happens to be flat.
+    engine.Shapes.DrapeBiasMetres = -400;
+    var sunk = DrawAndMeasure(FlankLine(0), "79-shape-sunk.png");
+    engine.Shapes.DrapeBiasMetres = 0.35;
+    Console.WriteLine($"   sunk 400 m below the surface: visible at {sunk:P0} of its length");
+    failures += Check("the drape check can fail: sinking the line hides most of it",
+                      sunk < 0.5, $"{sunk:P0} sunk vs {draped:P0} draped");
+
+    // Three zooms and an exaggeration change. The stroke is measured in pixels, so the ribbon is
+    // rebuilt on the ground at each one; the exaggeration moves the mountain under it.
+    var worst = 1.0;
+    foreach (var (res, exaggeration) in new[] { (4.0, 1.0), (16.0, 2.5), (32.0, 1.0), (8.0, 1.0) })
+    {
+        engine.Camera.Resolution = res;
+        engine.TerrainOptions.Exaggeration = exaggeration;
+        var here = DrawAndMeasure(FlankLine(0), $"81-shape-res{res:F0}-x{exaggeration:F1}.png");
+        worst = Math.Min(worst, here);
+        Console.WriteLine($"   {res,4:F0} m/px  x{exaggeration:F1}:  visible at {here:P0}"
+                        + $" of the {lastLooked} points of it that were on screen");
+    }
+    failures += Check("draping holds across zoom levels and exaggeration changes",
+                      worst > 0.80, $"worst {worst:P0}");
+
+    engine.TerrainOptions.Exaggeration = 1.0;
+    engine.Camera.Resolution = 8;
+
+    // Rings, circles and rectangles go through a different path from lines: a fill is
+    // triangulated, and a hole has to be cut into the ring before it can be.
+    engine.Shapes.Clear();
+    engine.Shapes.Add(new MapGl.Scene.MapShape
+    {
+        Kind = MapGl.Scene.ShapeKind.Polygon,
+        Points =
+        [
+            new Mapsui.MPoint(rainier.X - 3000, rainier.Y - 3000),
+            new Mapsui.MPoint(rainier.X + 3000, rainier.Y - 3000),
+            new Mapsui.MPoint(rainier.X + 3000, rainier.Y + 3000),
+            new Mapsui.MPoint(rainier.X - 3000, rainier.Y + 3000),
+        ],
+        Holes =
+        [
+            [
+                new Mapsui.MPoint(rainier.X - 1000, rainier.Y - 1000),
+                new Mapsui.MPoint(rainier.X + 1000, rainier.Y - 1000),
+                new Mapsui.MPoint(rainier.X + 1000, rainier.Y + 1000),
+                new Mapsui.MPoint(rainier.X - 1000, rainier.Y + 1000),
+            ],
+        ],
+        Stroke = new MapGl.Scene.ShapeColour(0.1f, 1f, 0.3f),
+        Fill = new MapGl.Scene.ShapeColour(0.1f, 0.6f, 1f),
+        StrokeWidthPixels = 4,
+    });
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var ringPath = Path.Combine(outDir, "83-shape-ring-with-hole.png");
+    SavePng(gl, width, height, ringPath);
+    var filled = ChangedPixels(bare, ringPath);
+    var holeKept = HoleIsOpen(bare, ringPath, width, height);
+    Console.WriteLine($"83-shape-ring      {filled} px filled; the hole {(holeKept ? "stayed open" : "was filled in")}");
+    failures += Check("a filled ring is drawn", filled > 5000, $"{filled} px");
+    failures += Check("a hole in a ring is left unfilled", holeKept,
+                      holeKept ? "the middle still shows the map" : "the hole was painted over");
+
+    // Shapes must not keep an on-demand host awake once they have settled.
+    Volatile.Write(ref dirty, true);
+    var framesWithShapes = SettleOnDemand();
+    Console.WriteLine($"   frames to settle: {framesBare} with nothing drawn, {framesWithShapes} with a shape");
+    failures += Check("a page with a drawn shape on it still goes quiet",
+                      framesWithShapes <= framesBare + 3,
+                      $"{framesWithShapes} frames vs {framesBare}");
+
+    engine.Shapes.Clear();
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var cleared = Path.Combine(outDir, "84-shapes-cleared.png");
+    SavePng(gl, width, height, cleared);
+    failures += Check("clearing the shapes removes them", Diff(bare, cleared) < 1.0,
+                      $"diff after clearing = {Diff(bare, cleared):F2}");
+}
+
 // ---- coverage when the view jumps somewhere new ----
 // This is the "black tiles" complaint: land somewhere unvisited and the renderer has neither the
 // tile nor any coarser ancestor to stand in for it, so the background shows through.
@@ -2004,6 +2224,48 @@ static double ChangedFraction(string a, string b)
 }
 
 /// Mean absolute per-channel difference, 0-255.
+/// <summary>How many pixels differ between two frames by more than a hair.</summary>
+static int ChangedPixels(string a, string b, int threshold = 12)
+{
+    using var ba = SKBitmap.Decode(a);
+    using var bb = SKBitmap.Decode(b);
+    if (ba is null || bb is null || ba.Width != bb.Width || ba.Height != bb.Height) return 0;
+    var n = 0;
+    for (var y = 0; y < ba.Height; y++)
+        for (var x = 0; x < ba.Width; x++)
+        {
+            var p = ba.GetPixel(x, y); var q = bb.GetPixel(x, y);
+            if (Math.Abs(p.Red - q.Red) > threshold ||
+                Math.Abs(p.Green - q.Green) > threshold ||
+                Math.Abs(p.Blue - q.Blue) > threshold) n++;
+        }
+    return n;
+}
+
+/// <summary>
+/// True if the middle of the frame still shows what it showed before the ring was drawn.
+///
+/// The ring is centred on the view, so a hole that was cut leaves the centre untouched and a hole
+/// that was filled in paints over it.
+/// </summary>
+static bool HoleIsOpen(string before, string after, int w, int h)
+{
+    using var ba = SKBitmap.Decode(before);
+    using var bb = SKBitmap.Decode(after);
+    if (ba is null || bb is null) return false;
+    var changed = 0; var looked = 0;
+    for (var y = h / 2 - 12; y <= h / 2 + 12; y++)
+        for (var x = w / 2 - 12; x <= w / 2 + 12; x++)
+        {
+            if (x < 0 || y < 0 || x >= ba.Width || y >= ba.Height) continue;
+            looked++;
+            var p = ba.GetPixel(x, y); var q = bb.GetPixel(x, y);
+            if (Math.Abs(p.Red - q.Red) > 12 || Math.Abs(p.Green - q.Green) > 12 ||
+                Math.Abs(p.Blue - q.Blue) > 12) changed++;
+        }
+    return looked > 0 && changed < looked * 0.2;
+}
+
 static double Diff(string a, string b)
 {
     using var ba = SKBitmap.Decode(a);

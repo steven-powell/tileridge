@@ -181,6 +181,12 @@ public sealed class MapGlEngine : IDisposable
     public MarkerLayer Markers { get; } = new();
 
     /// <summary>
+    /// Lines, rings, circles and rectangles a consumer of the library draws on the map. Empty
+    /// until something is put in it, and it costs nothing while it is empty.
+    /// </summary>
+    public ShapeLayer Shapes { get; } = new();
+
+    /// <summary>
     /// 3D buildings streamed as vector tiles, so they exist wherever the source has data rather
     /// than only in the one baked district. Null source until <see cref="SetBuildingSource"/>.
     /// </summary>
@@ -255,6 +261,9 @@ public sealed class MapGlEngine : IDisposable
             _markerGroundStale = true;
             InvalidateRequested?.Invoke();
         };
+        // The same for a drawn shape, and new elevation re-drapes whatever is on the ground.
+        Shapes.Changed += () => InvalidateRequested?.Invoke();
+        _terrainProvider.HeightsChanged += () => { if (Shapes.Count > 0) Shapes.Invalidate(); };
     }
 
     /// <summary>The basemap layer: aerial imagery, OSM, or any other raster quadtree.</summary>
@@ -469,6 +478,53 @@ public sealed class MapGlEngine : IDisposable
     }
 
     /// <summary>
+    /// Draws whatever is in <see cref="Shapes"/>.
+    ///
+    /// The geometry is built in map units around the layer's own anchor, so panning does not
+    /// rebuild it; only a change to the shapes, a material change of zoom (a stroke measured in
+    /// pixels has to become a new width on the ground) or elevation still arriving does that.
+    /// </summary>
+    private int DrawShapes(IGlDevice device, float lx, float ly, float lz, double maxGround)
+    {
+        if (Shapes.Count == 0)
+        {
+            if (_shapeDraws.Count > 0) { Shapes.ReleaseResources(device); _shapeDraws.Clear(); }
+            return 0;
+        }
+
+        Shapes.Rebuild(Camera.Resolution,
+            (x, y) => _terrainProvider.SampleHeightMetres(x, y)
+                      ?? (TerrainOptions.Enabled ? null : (float?)_groundHeightMetres),
+            TerrainStepUnits());
+
+        // Elevation arrives a tile at a time, so geometry draped before it landed is provisional.
+        // Another frame, and the layer re-drapes whatever has since turned up.
+        if (!Shapes.GroundResolved) InvalidateRequested?.Invoke();
+
+        _shapeDraws.Clear();
+        Shapes.BuildDrawList(device, _shapeDraws, out var anchor);
+        if (_shapeDraws.Count == 0) return 0;
+
+        var exaggerationNow = TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0;
+        var frame = new SceneFrameUniforms(
+            Camera.GetViewProjection((Camera.CenterX, Camera.CenterY)),
+            AnchorX: (float)(anchor.X - Camera.CenterX),
+            AnchorY: (float)(anchor.Y - Camera.CenterY),
+            UnitsPerMetre: 1f,              // the geometry is already in map units
+            GroundUnitsPerMetre: (float)exaggerationNow,
+            LightX: lx, LightY: ly, LightZ: lz,
+            // A drawn shape is an annotation: it must stay the colour it was given however far
+            // away it is, and whatever the hour.
+            FadeStart: (float)(maxGround * 1e6), FadeEnd: (float)(maxGround * 1e6 + 1),
+            BaseShadeMetres: 0f,
+            Daylight: 1f);
+
+        return device.DrawScene(frame, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_shapeDraws));
+    }
+
+    private readonly List<SceneDrawRecord> _shapeDraws = new();
+
+    /// <summary>
     /// Draws the markers.
     ///
     /// This is a second <c>DrawScene</c> call rather than extra instances in the city's: the city
@@ -642,6 +698,8 @@ public sealed class MapGlEngine : IDisposable
         _pinMesh = 0; _pinBuffer = 0;
         BuildingTiles.Forget();
         Scene?.Forget();
+        Shapes.Forget();
+        _shapeDraws.Clear();
         _base.Forget();
         _overlay.Forget();
         _heights?.Forget();
@@ -656,6 +714,7 @@ public sealed class MapGlEngine : IDisposable
         if (_device is not null)
         {
             Scene?.ReleaseResources(_device);
+            Shapes.ReleaseResources(_device);
             if (_pinMesh != 0) _device.DeleteMesh(_pinMesh);
             if (_pinBuffer != 0) _device.DeleteInstanceBuffer(_pinBuffer);
             BuildingTiles.ShutdownGl();
@@ -1052,6 +1111,7 @@ public sealed class MapGlEngine : IDisposable
 
         var sceneInstances = DrawSceneIfVisible(device, deltaSeconds, lx, ly, lz, maxGround);
         sceneInstances += DrawBuildingTiles(device, lx, ly, lz, maxGround);
+        sceneInstances += DrawShapes(device, lx, ly, lz, maxGround);
         var markersDrawn = DrawMarkers(device, lx, ly, lz, maxGround);
         var sceneMs = phase.Elapsed.TotalMilliseconds;
 
@@ -1302,6 +1362,14 @@ public sealed class MapGlEngine : IDisposable
 
         return Camera.TryScreenToSurface(x, y, SurfaceHeightUnits, TerrainStepUnits(), MaxPickDistance());
     }
+
+    /// <summary>
+    /// Ground elevation in metres at a point in world Mercator, or null where no elevation has
+    /// loaded for it. This is the same figure the terrain mesh is built from, so a caller placing
+    /// something on the ground and the renderer drawing the ground agree.
+    /// </summary>
+    public float? GroundMetresAt(double worldX, double worldY)
+        => _terrainProvider.SampleHeightMetres(worldX, worldY);
 
     /// <summary>
     /// Ground height at a projected point in render units — the same quantity the terrain mesh is

@@ -43,6 +43,29 @@ public sealed class MeshBuilder
         _indices.Add(start); _indices.Add(start + 1); _indices.Add(start + 2);
     }
 
+    /// <summary>
+    /// One triangle whose three vertices each stand on their own ground height, overriding
+    /// <see cref="Ground"/>.
+    ///
+    /// A building needs one ground height for the whole of it — it is a solid standing on a spot.
+    /// Anything draped over the terrain is the opposite: every vertex sits on different ground,
+    /// and the height has to travel per vertex or the exaggeration pulls the surface out from
+    /// under it.
+    /// </summary>
+    public void AddTriangle(Vector3 a, float groundA, Vector3 b, float groundB, Vector3 c, float groundC)
+    {
+        var n = Vector3.Cross(b - a, c - a);
+        if (n.LengthSquared() < 1e-20f) return;
+        n = Vector3.Normalize(n);
+        var start = (uint)VertexCount;
+        var was = Ground;
+        Ground = groundA; Add(a, n);
+        Ground = groundB; Add(b, n);
+        Ground = groundC; Add(c, n);
+        Ground = was;
+        _indices.Add(start); _indices.Add(start + 1); _indices.Add(start + 2);
+    }
+
     /// <summary>A flat quad, wound a→b→c→d.</summary>
     public void AddQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
     {
@@ -192,6 +215,81 @@ public sealed class MeshBuilder
         if (idx.Count == 3)
             result.Add((ccwRing[idx[0]], ccwRing[idx[1]], ccwRing[idx[2]]));
         return result;
+    }
+
+    /// <summary>
+    /// Cuts every hole into the outer ring, so the ear clipper above — which knows nothing about
+    /// holes — can triangulate the result.
+    ///
+    /// The method is the classic one: for each hole, take its rightmost vertex, find a visible
+    /// vertex on the outer ring, and walk the hole into the ring and back out along the same
+    /// bridge. The two bridge edges lie on top of each other, which is degenerate but harmless:
+    /// ear clipping skips zero-area triangles and the seam is invisible.
+    ///
+    /// Holes are processed rightmost first. Done in the other order, a bridge laid for one hole
+    /// can sit between a later hole and the ring, and the later hole has nothing to reach.
+    /// </summary>
+    public static List<Vector2> BridgeHoles(IReadOnlyList<Vector2> outer, IReadOnlyList<IReadOnlyList<Vector2>> holes)
+    {
+        var ring = new List<Vector2>(outer);
+        if (SignedArea(ring) < 0) ring.Reverse();                 // counter-clockwise
+
+        var pending = new List<List<Vector2>>();
+        foreach (var h in holes)
+        {
+            var hole = new List<Vector2>(h);
+            if (hole.Count > 1 && Vector2.Distance(hole[0], hole[^1]) < 1e-9f) hole.RemoveAt(hole.Count - 1);
+            if (hole.Count < 3) continue;
+            if (SignedArea(hole) > 0) hole.Reverse();             // clockwise, the other way round
+            pending.Add(hole);
+        }
+        pending.Sort((a, b) => Rightmost(b).X.CompareTo(Rightmost(a).X));
+
+        foreach (var hole in pending)
+        {
+            var start = IndexOfRightmost(hole);
+            var m = hole[start];
+
+            // The nearest ring vertex to the right of the hole's rightmost point. Nearest is not
+            // always visible, but on the polygons this draws — map shapes, not adversarial test
+            // cases — it is, and a bad bridge shows as a missing triangle rather than a crash.
+            var best = -1;
+            var bestDistance = double.MaxValue;
+            for (var i = 0; i < ring.Count; i++)
+            {
+                if (ring[i].X < m.X) continue;
+                var d = Vector2.DistanceSquared(ring[i], m);
+                if (d < bestDistance) { bestDistance = d; best = i; }
+            }
+            if (best < 0)
+            {
+                for (var i = 0; i < ring.Count; i++)
+                {
+                    var d = Vector2.DistanceSquared(ring[i], m);
+                    if (d < bestDistance) { bestDistance = d; best = i; }
+                }
+            }
+            if (best < 0) continue;
+
+            var bridged = new List<Vector2>(ring.Count + hole.Count + 2);
+            for (var i = 0; i <= best; i++) bridged.Add(ring[i]);
+            for (var i = 0; i < hole.Count; i++) bridged.Add(hole[(start + i) % hole.Count]);
+            bridged.Add(hole[start]);
+            bridged.Add(ring[best]);
+            for (var i = best + 1; i < ring.Count; i++) bridged.Add(ring[i]);
+            ring = bridged;
+        }
+        return ring;
+
+        static Vector2 Rightmost(List<Vector2> p) => p[IndexOfRightmost(p)];
+    }
+
+    private static int IndexOfRightmost(IReadOnlyList<Vector2> p)
+    {
+        var best = 0;
+        for (var i = 1; i < p.Count; i++)
+            if (p[i].X > p[best].X || (p[i].X == p[best].X && p[i].Y < p[best].Y)) best = i;
+        return best;
     }
 
     private static float Cross(Vector2 a, Vector2 b, Vector2 c)
