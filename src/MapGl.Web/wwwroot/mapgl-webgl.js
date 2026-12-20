@@ -236,7 +236,7 @@ export function createResources(vsSrc, fsSrc, gridData, indexData, stride) {
 
   for (const name of ['uTileRect','uColorUv','uOverlayUv','uViewProj','uUnitsPerMetre','uSkirtDepth',
                       'uBaseHeight','uFadeStart','uFadeEnd','uTexture','uOverlay','uOpacity',
-                      'uOverlayOpacity','uLightDir','uHillshade'])
+                      'uOverlayOpacity','uLightDir','uHillshade','uDaylight'])
     u[name] = gl.getUniformLocation(program, name);
   return 1;
 }
@@ -358,7 +358,7 @@ export function endFrame() {
 export function drawTiles(frame, tiles, count) {
   if (!program || count === 0) return 0;
 
-  const f = new Float32Array(frame.slice().buffer);        // 16 matrix floats then 8 scalars
+  const f = new Float32Array(frame.slice().buffer);        // 16 matrix floats then 9 scalars
   const raw = tiles.slice();
   const ints = new Uint32Array(raw.buffer, raw.byteOffset, count * 16);
   const flts = new Float32Array(raw.buffer, raw.byteOffset, count * 16);
@@ -381,6 +381,8 @@ export function drawTiles(frame, tiles, count) {
   gl.uniform3f(u.uLightDir, f[19], f[20], f[21]);
   gl.uniform1f(u.uFadeStart, f[22]);
   gl.uniform1f(u.uFadeEnd, f[23]);
+  // Appended last in TileFrameUniforms, so it reads one past the end of what used to be here.
+  gl.uniform1f(u.uDaylight, f[24]);
 
   let drawn = 0;
   for (let i = 0; i < count; i++) {
@@ -434,7 +436,7 @@ export function createSceneProgram(vsSrc, fsSrc) {
   sceneProgram = p;
   sceneVao = gl.createVertexArray();
   for (const n of ['uViewProj', 'uAnchor', 'uUnitsPerMetre', 'uGroundUnitsPerMetre',
-                   'uLightDir', 'uFadeStart', 'uFadeEnd', 'uBaseShadeMetres']) {
+                   'uLightDir', 'uFadeStart', 'uFadeEnd', 'uBaseShadeMetres', 'uDaylight']) {
     su[n] = gl.getUniformLocation(p, n);
   }
   for (const n of ['aPos', 'aNormal', 'aGround', 'iPos', 'iYaw', 'iScale', 'iColor']) {
@@ -488,7 +490,7 @@ export function deleteInstances(h) { if (h > 0) { gl.deleteBuffer(objs[h]); drop
 export function drawScene(frame, draws, count) {
   if (!sceneProgram || count === 0) return 0;
 
-  const f = new Float32Array(frame.slice().buffer);   // 16 matrix floats then 10 scalars
+  const f = new Float32Array(frame.slice().buffer);   // 16 matrix floats then 11 scalars
   const d = new Uint32Array(draws.slice().buffer);
 
   gl.enable(gl.DEPTH_TEST);
@@ -511,6 +513,7 @@ export function drawScene(frame, draws, count) {
   gl.uniform1f(su.uFadeStart, f[23]);
   gl.uniform1f(su.uFadeEnd, f[24]);
   gl.uniform1f(su.uBaseShadeMetres, f[25]);
+  gl.uniform1f(su.uDaylight, f[26]);
 
   let drawn = 0;
   const STRIDE = 32;             // bytes per SceneInstance

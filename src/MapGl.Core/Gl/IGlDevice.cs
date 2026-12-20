@@ -34,7 +34,12 @@ public readonly record struct TileFrameUniforms(
     float OverlayOpacity,
     float Hillshade,
     float LightX, float LightY, float LightZ,
-    float FadeStart, float FadeEnd);
+    float FadeStart, float FadeEnd,
+    /// <summary>
+    /// 1 by day, 0 at night. Appended last on purpose: every backend reads these as a flat run
+    /// of floats, so a field inserted anywhere else would silently shift the ones after it.
+    /// </summary>
+    float Daylight = 1f);
 
 /// <summary>
 /// The GL work the map needs, as the engine actually uses it.

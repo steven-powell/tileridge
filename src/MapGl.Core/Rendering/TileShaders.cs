@@ -58,6 +58,7 @@ public static class TileShaders
         uniform float uOverlayOpacity;
         uniform vec3 uLightDir;       // world space, unit length, surface towards the light
         uniform float uHillshade;     // 0 = off, 1 = full
+        uniform float uDaylight;      // 1 by day, 0 at night
         out vec4 fragColor;
         void main()
         {
@@ -88,6 +89,11 @@ public static class TileShaders
             // The overlay is premultiplied, so fading it scales colour and coverage together and
             // compositing is base*(1-a) + overlay. Drawing it as a second pass instead would
             // apply the distance fade twice and redraw the skirts.
+            // Night. A touch blue rather than simply dark, because unlit ground under a clear
+            // sky reads as moonlight, not as a switched-off screen. At uDaylight = 1 this is
+            // exactly a multiply by one and costs nothing.
+            rgb *= mix(vec3(0.10, 0.12, 0.18), vec3(1.0), uDaylight);
+
             vec4 o = texture(uOverlay, vOverlayUv) * uOverlayOpacity;
             rgb = rgb * (1.0 - o.a) + o.rgb;
             fragColor = vec4(rgb, c.a * uOpacity * vFade);

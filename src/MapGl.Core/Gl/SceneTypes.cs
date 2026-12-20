@@ -43,4 +43,6 @@ public readonly record struct SceneFrameUniforms(
     /// Appended last on purpose: both devices read these as a flat run of floats, so a field
     /// inserted anywhere else would silently shift every uniform after it.
     /// </summary>
-    float BaseShadeMetres = 0f);
+    float BaseShadeMetres = 0f,
+    /// <summary>1 by day, 0 at night. Appended last, for the same reason as the field above.</summary>
+    float Daylight = 1f);

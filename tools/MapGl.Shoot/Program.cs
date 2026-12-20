@@ -1311,6 +1311,82 @@ failures += Check("terrain does not inflate the level of detail",
     terrainOnDeepest <= 19 && terrainOnFailed == 0,
     $"deepest level {terrainOnDeepest}, {terrainOnFailed} failed requests");
 
+// ---- the sun ------------------------------------------------------------------------
+//
+// The light can be driven by a simulated clock rather than by the two sliders. Checked here
+// because the interesting part is not the astronomy — that has its own tests against the real
+// sky — but whether it reaches the pixels: the hillshade has to fade with the sun, and the
+// ground has to go dark after it sets.
+Console.WriteLine();
+Console.WriteLine("The sun");
+engine.ClearOverlaySource();
+engine.SetTerrainEnabled(true);
+engine.TerrainOptions.Exaggeration = 1.5;
+engine.TerrainOptions.HillshadeStrength = 0.7;
+engine.Camera.CenterX = rainier.X; engine.Camera.CenterY = rainier.Y;
+engine.Camera.Resolution = 30.0;
+engine.Camera.Pitch = 50;
+engine.Camera.Bearing = 0;
+engine.Camera.Projection = ProjectionMode.Perspective;
+Volatile.Write(ref dirty, true);
+SettleFully();
+
+double MeanBrightness(string path)
+{
+    using var bmp = SKBitmap.Decode(path);
+    if (bmp is null) return 0;
+    long sum = 0; long n = 0;
+    for (int y = 0; y < bmp.Height; y += 2)
+        for (int x = 0; x < bmp.Width; x += 2)
+        {
+            var p = bmp.GetPixel(x, y);
+            sum += p.Red + p.Green + p.Blue; n += 3;
+        }
+    return n == 0 ? 0 : (double)sum / n;
+}
+
+var sunDir = Path.Combine(outDir, "sun");
+Directory.CreateDirectory(sunDir);
+string RenderSun(string name)
+{
+    for (int i = 0; i < 6; i++) engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+    var path = Path.Combine(sunDir, name + ".png");
+    SavePng(gl, width, height, path);
+    return path;
+}
+
+engine.Sun.Enabled = true;
+// Rainier is at about 122 degrees west, so local noon is around 20:00 UTC and local midnight
+// around 08:00.
+engine.Sun.SetTime(new DateTimeOffset(2025, 6, 21, 20, 0, 0, TimeSpan.Zero));
+var noonPath = RenderSun("noon");
+var noonAltitude = engine.Sun.AngleAt(46.85, -121.76).AltitudeDegrees;
+var noonDaylight = engine.Daylight;
+var noonBrightness = MeanBrightness(noonPath);
+
+engine.Sun.SetTime(new DateTimeOffset(2025, 6, 21, 8, 0, 0, TimeSpan.Zero));
+var nightPath = RenderSun("night");
+var nightAltitude = engine.Sun.AngleAt(46.85, -121.76).AltitudeDegrees;
+var nightDaylight = engine.Daylight;
+var nightBrightness = MeanBrightness(nightPath);
+
+Console.WriteLine($"   midsummer noon at Rainier: sun {noonAltitude:F1}° up, daylight {noonDaylight:F2}, mean brightness {noonBrightness:F1}");
+Console.WriteLine($"   the same place at night  : sun {nightAltitude:F1}° up, daylight {nightDaylight:F2}, mean brightness {nightBrightness:F1}");
+
+failures += Check("the simulated sun is high at local noon and below the horizon at local midnight",
+    noonAltitude > 50 && nightAltitude < 0, $"noon {noonAltitude:F1}°, night {nightAltitude:F1}°");
+failures += Check("daylight follows the sun rather than the clock",
+    noonDaylight > 0.99 && nightDaylight < 0.01, $"{noonDaylight:F2} by day, {nightDaylight:F2} at night");
+failures += Check("night actually darkens the map",
+    nightBrightness < noonBrightness * 0.5, $"{noonBrightness:F1} by day, {nightBrightness:F1} at night");
+engine.Sun.Enabled = false;
+engine.TerrainOptions.LightAzimuthDegrees = 315;
+engine.TerrainOptions.LightAltitudeDegrees = 45;
+var restoredPath = RenderSun("sun-off");
+failures += Check("with the sun off the map is lit as before",
+    Math.Abs(MeanBrightness(restoredPath) - noonBrightness) < noonBrightness * 0.35,
+    $"{MeanBrightness(restoredPath):F1} against {noonBrightness:F1} at noon");
+
 // ---- optional graphics-card features ------------------------------------------------
 //
 // Every one of these is a switch, and a switch that silently does nothing is worse than no

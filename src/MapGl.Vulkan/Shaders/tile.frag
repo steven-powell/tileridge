@@ -15,7 +15,7 @@ layout(set = 0, binding = 0) uniform TileFrame {
     mat4 viewProj;
     vec4 light;        // xyz = direction, w = hillshade strength
     vec4 fade;         // x = start, y = end, z = opacity, w = overlay opacity
-    vec4 shadow;       // x = strength, y = ray start offset, z = ray length
+    vec4 shadow;       // x = strength, y = ray start offset, z = ray length, w = daylight
 } frame;
 
 // Pushed per tile rather than allocated per tile: the textures change on every draw and a
@@ -65,6 +65,10 @@ void main()
         ratio = clamp(ratio, 0.30, 1.0);
         rgb *= mix(1.0, ratio, frame.light.w);
     }
+
+    // Night. A touch blue rather than simply dark, because unlit ground under a clear sky reads
+    // as moonlight rather than as a switched-off screen.
+    rgb *= mix(vec3(0.10, 0.12, 0.18), vec3(1.0), frame.shadow.w);
 
     // Cast shadow goes on before the roads, as the hillshade does: a road in shadow should be
     // darkened with the ground it is painted on.

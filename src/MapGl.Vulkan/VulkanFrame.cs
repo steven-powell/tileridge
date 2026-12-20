@@ -241,9 +241,10 @@ public sealed unsafe partial class VulkanGlDevice
             Fade = new Vector4(frame.FadeStart, frame.FadeEnd, frame.Opacity, frame.OverlayOpacity),
             // The ray starts a little above the surface, or every point shadows itself, and
             // stops at the distance the ground is drawn to: nothing beyond it is in the scene.
-            Shadow = new Vector4(ShadowsThisFrame ? _shadowStrength : 0f,
+            // Cast shadows fade out with the sun: after dark there is nothing to cast them.
+            Shadow = new Vector4(ShadowsThisFrame ? _shadowStrength * frame.Daylight : 0f,
                                  ShadowRayOffsetMetres * MathF.Max(TileUnitsPerMetre(tiles), 1e-6f),
-                                 frame.FadeEnd * 1.5f, 0f),
+                                 frame.FadeEnd * 1.5f, frame.Daylight),
         };
         *(TileFrameBlock*)_tileFrameUbo.Mapped = block;
 
@@ -308,7 +309,7 @@ public sealed unsafe partial class VulkanGlDevice
             ViewProj = frame.ViewProjection,
             Anchor = new Vector4(frame.AnchorX, frame.AnchorY, frame.UnitsPerMetre, frame.GroundUnitsPerMetre),
             Light = new Vector4(frame.LightX, frame.LightY, frame.LightZ, frame.BaseShadeMetres),
-            Fade = new Vector4(frame.FadeStart, frame.FadeEnd, 0, 0),
+            Fade = new Vector4(frame.FadeStart, frame.FadeEnd, frame.Daylight, 0),
         };
         _vk.CmdBindPipeline(_drawCmd, PipelineBindPoint.Graphics, _scenePipeline);
         _vk.CmdPushConstants(_drawCmd, _sceneLayout,

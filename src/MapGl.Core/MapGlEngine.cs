@@ -6,6 +6,7 @@ using MapGl.Gl;
 using MapGl.Rendering;
 using MapGl.Scene;
 using MapGl.Terrain;
+using MapGl.Sun;
 using MapGl.Tiles;
 
 namespace MapGl;
@@ -245,6 +246,7 @@ public sealed class MapGlEngine : IDisposable
         _terrainProvider = new TerrainProvider(TerrainOptions);
         BuildingTiles = new BuildingTileLayer(OnTileReady);
         _terrainProvider.HeightsChanged += OnTileReady;
+        Sun.Moved += OnSunChanged;
         // New elevation can move a pin, so re-resolve the ground under every one of them.
         _terrainProvider.HeightsChanged += () => _markerGroundStale = true;
         // Adding or removing a pin needs a frame; nothing else about markers ever asks for one.
@@ -399,7 +401,8 @@ public sealed class MapGlEngine : IDisposable
             GroundUnitsPerMetre: (float)(units * exaggerationNow),
             LightX: lx, LightY: ly, LightZ: lz,
             FadeStart: (float)(maxGround * 0.65), FadeEnd: (float)maxGround,
-            BaseShadeMetres: (float)BuildingBaseShadeMetres);
+            BaseShadeMetres: (float)BuildingBaseShadeMetres,
+            Daylight: Daylight);
 
         var drawn = _sceneDraws.Count > 0
             ? device.DrawScene(frame, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_sceneDraws))
@@ -453,7 +456,8 @@ public sealed class MapGlEngine : IDisposable
                 GroundUnitsPerMetre: (float)groundUnits,
                 LightX: lx, LightY: ly, LightZ: lz,
                 FadeStart: (float)(maxGround * 0.65), FadeEnd: (float)maxGround,
-                BaseShadeMetres: (float)BuildingBaseShadeMetres);
+                BaseShadeMetres: (float)BuildingBaseShadeMetres,
+                Daylight: Daylight);
             drawn += device.DrawScene(frame,
                 System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_buildingDraws));
         }
@@ -530,7 +534,10 @@ public sealed class MapGlEngine : IDisposable
             FadeStart: (float)(maxGround * 1e6), FadeEnd: (float)(maxGround * 1e6 + 1),
             // No base shading: a pin is sized in map units rather than metres, so the ramp would
             // mean something different at every zoom, and a pin should stay the colour it was given.
-            BaseShadeMetres: 0f);
+            BaseShadeMetres: 0f,
+            // Markers deliberately keep their colour after dark: a pin is a label, not a thing
+            // the sun is shining on.
+            Daylight: 1f);
 
         _markerDraws.Clear();
         _markerDraws.Add(new SceneDrawRecord(_pinMesh, _pinBuffer, _markerInstances.Count));
@@ -675,6 +682,79 @@ public sealed class MapGlEngine : IDisposable
     /// </summary>
     public GpuOptions Gpu { get; }
 
+    /// <summary>
+    /// A simulated sun. Off by default; when on it drives the light from the time of day and
+    /// where on the earth the view is, rather than from the manual azimuth and altitude.
+    /// </summary>
+    public SunClock Sun { get; } = new();
+
+    /// <summary>
+    /// How much daylight the last frame was drawn with, 1 by day and 0 at night.
+    ///
+    /// 1 when the sun is not driving the light, so nothing dims unless it was asked to.
+    /// </summary>
+    public float Daylight { get; private set; } = 1f;
+
+    private Timer? _sunTimer;
+    private double _lastSunAzimuth = double.NaN, _lastSunAltitude = double.NaN;
+
+    /// <summary>
+    /// Degrees the sun must move before the view is redrawn.
+    ///
+    /// Small enough that the shadows creep rather than step, large enough that at one times
+    /// speed a still map is not redrawn every frame for an hour.
+    /// </summary>
+    public double SunRedrawStepDegrees { get; set; } = 0.25;
+
+    private void OnSunChanged()
+    {
+        RestartSunTimer();
+        _lastSunAzimuth = _lastSunAltitude = double.NaN;    // force the next frame to apply it
+        InvalidateRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// Wakes the engine often enough for the sun to appear to move.
+    ///
+    /// Needed because every host draws on demand: with nothing else happening the view would
+    /// hold the light it was last drawn with, however fast time was supposed to be running. The
+    /// sun covers fifteen degrees an hour, so the interval is whatever makes it cover
+    /// <see cref="SunRedrawStepDegrees"/> at the current speed.
+    /// </summary>
+    private void RestartSunTimer()
+    {
+        _sunTimer?.Dispose();
+        _sunTimer = null;
+        if (!Sun.Enabled || Sun.TimeScale <= 0) return;
+
+        var degreesPerRealSecond = 15.0 * Sun.TimeScale / 3600.0;
+        var seconds = Math.Clamp(SunRedrawStepDegrees / Math.Max(degreesPerRealSecond, 1e-9), 0.05, 60.0);
+        var period = TimeSpan.FromSeconds(seconds);
+        _sunTimer = new Timer(_ => InvalidateRequested?.Invoke(), null, period, period);
+    }
+
+    /// <summary>
+    /// Points the light where the sun is. Returns true when it moved enough to matter.
+    /// </summary>
+    private void ApplySun()
+    {
+        if (!Sun.Enabled)
+        {
+            Daylight = 1f;
+            return;
+        }
+        var latitude = MercatorElevation.LatitudeDegrees(Camera.CenterY);
+        var longitude = Camera.CenterX / 6378137.0 * 180.0 / Math.PI;
+        var angle = Sun.AngleAt(latitude, longitude);
+        TerrainOptions.LightAzimuthDegrees = angle.AzimuthDegrees;
+        // The light vector clamps altitude to stay above the horizon; how dark it is below is
+        // carried by the daylight scalar instead.
+        TerrainOptions.LightAltitudeDegrees = Math.Max(angle.AltitudeDegrees, 1.0);
+        Daylight = SunClock.DaylightAt(angle.AltitudeDegrees);
+        _lastSunAzimuth = angle.AzimuthDegrees;
+        _lastSunAltitude = angle.AltitudeDegrees;
+    }
+
 
     /// <summary>What the backend did with <see cref="Gpu"/> on the last frame.</summary>
     public GpuFeatureReport GpuFeatures => _device?.GpuFeatures ?? GpuFeatureReport.Empty;
@@ -784,6 +864,7 @@ public sealed class MapGlEngine : IDisposable
 
         // Settle the reference plane onto the ground before selecting tiles: everything from the
         // eye position to the visible footprint is measured from it.
+        ApplySun();
         UpdateGroundHeight(terrainOn);
 
         var phase = System.Diagnostics.Stopwatch.StartNew();
@@ -913,6 +994,9 @@ public sealed class MapGlEngine : IDisposable
         // Hillshade reads the same per-vertex slope the displacement uses, so with terrain off
         // — or exaggeration at zero — the slope is zero and the shading is neutral by construction.
         var hillshade = terrainOn ? (float)Math.Clamp(TerrainOptions.HillshadeStrength, 0.0, 1.0) : 0f;
+        // Relief shading is the sun picking out slopes, so it fades with the sun. Without this
+        // the ground would still be lit from a direction after the sun had set.
+        hillshade *= Daylight;
         var (lx, ly, lz) = TerrainOptions.LightDirection();
         var maxGround = Camera.DefaultMaxGroundDistance();
         var frameUniforms = new TileFrameUniforms(
@@ -921,7 +1005,8 @@ public sealed class MapGlEngine : IDisposable
             OverlayOpacity: _overlay.Opacity,
             Hillshade: hillshade,
             LightX: lx, LightY: ly, LightZ: lz,
-            FadeStart: (float)(maxGround * 0.65), FadeEnd: (float)maxGround);
+            FadeStart: (float)(maxGround * 0.65), FadeEnd: (float)maxGround,
+            Daylight: Daylight);
         var drawn = device.DrawTiles(frameUniforms, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(draws));
         var drawMs = phase.Elapsed.TotalMilliseconds; phase.Restart();
 
@@ -1229,6 +1314,11 @@ public sealed class MapGlEngine : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        // Stopped first: it fires on a pool thread and would otherwise ask a disposed engine for
+        // a frame.
+        Sun.Moved -= OnSunChanged;
+        _sunTimer?.Dispose();
+        _sunTimer = null;
         _base.Dispose();
         _overlay.Dispose();
         BuildingTiles.Dispose();

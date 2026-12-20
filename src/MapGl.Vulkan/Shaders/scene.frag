@@ -9,7 +9,7 @@ layout(push_constant) uniform ScenePush {
     mat4 viewProj;
     vec4 anchor;
     vec4 light;       // xyz = direction, w = base shade metres
-    vec4 fade;
+    vec4 fade;        // x = start, y = end, z = daylight
 } pc;
 
 layout(location = 0) out vec4 fragColor;
@@ -35,5 +35,8 @@ void main()
         roof = upness * (0.05 + 0.11 * clamp(vUp / 80.0, 0.0, 1.0));
     }
 
-    fragColor = vec4(vColor * (shade * occlusion + roof), vFade);
+    vec3 surface = vColor * (shade * occlusion + roof);
+    // Night. A touch blue rather than simply dark; at daylight 1 this is a multiply by one.
+    surface *= mix(vec3(0.10, 0.12, 0.18), vec3(1.0), pc.fade.z);
+    fragColor = vec4(surface, vFade);
 }

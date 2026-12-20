@@ -32,7 +32,7 @@ public sealed class SilkGlDevice : IGlDevice
     // hundred needless round trips a frame.
     private uint _aPos, _aNormal, _aGround, _iPos, _iYaw, _iScale, _iColor;
     private int _uViewProj, _uAnchor, _uUnitsPerMetre, _uGroundUnits, _uLightDir,
-                _uFadeStart, _uFadeEnd, _uBaseShade;
+                _uFadeStart, _uFadeEnd, _uBaseShade, _uSceneDaylight;
     private readonly Dictionary<uint, (uint Vbo, uint Ebo, int IndexCount)> _meshes = new();
     private uint _nextMesh = 1;
 
@@ -312,6 +312,7 @@ public sealed class SilkGlDevice : IGlDevice
         _uFadeStart = _sceneProgram.Uniform("uFadeStart");
         _uFadeEnd = _sceneProgram.Uniform("uFadeEnd");
         _uBaseShade = _sceneProgram.Uniform("uBaseShadeMetres");
+        _uSceneDaylight = _sceneProgram.Uniform("uDaylight");
 
         _locRect = _program.Uniform("uTileRect");
         _locColorUv = _program.Uniform("uColorUv");
@@ -612,6 +613,7 @@ public sealed class SilkGlDevice : IGlDevice
         _gl.Uniform1(_program.Uniform("uOpacity"), frame.Opacity);
         _gl.Uniform1(_program.Uniform("uOverlayOpacity"), frame.OverlayOpacity);
         _gl.Uniform1(_program.Uniform("uHillshade"), frame.Hillshade);
+        _gl.Uniform1(_program.Uniform("uDaylight"), frame.Daylight);
         _gl.Uniform3(_program.Uniform("uLightDir"), frame.LightX, frame.LightY, frame.LightZ);
         _gl.Uniform1(_program.Uniform("uFadeStart"), frame.FadeStart);
         _gl.Uniform1(_program.Uniform("uFadeEnd"), frame.FadeEnd);
@@ -728,6 +730,7 @@ public sealed class SilkGlDevice : IGlDevice
         _gl.Uniform1(_uFadeStart, frame.FadeStart);
         _gl.Uniform1(_uFadeEnd, frame.FadeEnd);
         _gl.Uniform1(_uBaseShade, frame.BaseShadeMetres);
+        _gl.Uniform1(_uSceneDaylight, frame.Daylight);
 
         uint aPos = _aPos, aNormal = _aNormal, aGround = _aGround;
         uint iPos = _iPos, iYaw = _iYaw, iScale = _iScale, iColor = _iColor;
