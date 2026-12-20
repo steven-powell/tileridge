@@ -21,7 +21,15 @@ public enum ShapeKind
     Point,
 }
 
-/// <summary>A colour with an alpha, 0 to 1 each.</summary>
+/// <summary>
+/// A colour with an alpha, 0 to 1 each.
+///
+/// <para><b>The renderer ignores the alpha.</b> It is here because GeoJSON carries
+/// <c>stroke-opacity</c> and <c>fill-opacity</c>, and a file that goes in should come back out
+/// saying the same thing. Drawing it would mean an alpha channel on every scene instance, which
+/// all three backends read as a flat run of floats, so it is a change to the vertex format
+/// rather than a line of shader. A filled shape draws solid.</para>
+/// </summary>
 public readonly record struct ShapeColour(float R, float G, float B, float A = 1f)
 {
     public static ShapeColour FromBytes(byte r, byte g, byte b, byte a = 255)

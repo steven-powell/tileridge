@@ -53,4 +53,15 @@ public sealed class WpfSectionStack
     }
 
     public void Add(UIElement control) => _current.Children.Add(control);
+
+    /// <summary>
+    /// Reopens a group made earlier, so controls built further down the file can still be put in
+    /// the group they belong to. See the Avalonia <c>SectionStack.Into</c> for why.
+    /// </summary>
+    public void Into(string title)
+    {
+        foreach (var g in Groups)
+            if ((g.Header as string) == title && g.Content is StackPanel body) { _current = body; return; }
+        throw new ArgumentException($"no group called \"{title}\"", nameof(title));
+    }
 }

@@ -159,20 +159,42 @@ public sealed class MapSamplePanel
         }
     }
 
+    /// <summary>How many entries at the front of the list are curated landmarks.</summary>
+    private static int LandmarkCount => NotablePlaces.All.Count();
+
+    private readonly Dictionary<string, double> _landmarkResolutions = new(StringComparer.Ordinal);
+
     private MapGl.Places.PlaceIndex? Places()
     {
         if (_places is not null || _placeLoadTried) return _places;
         _placeLoadTried = true;
+
+        // The landmarks exist whether or not the baked list does, so they are built first and
+        // the file merely adds to them. A build shipped without places.bin.gz still has a
+        // working "Go to" — and none of these is a settlement, so none of them is in GeoNames.
+        var landmarks = new List<MapGl.Places.Place>();
+        foreach (var l in NotablePlaces.All)
+        {
+            landmarks.Add(new MapGl.Places.Place(l.Name, l.Name, "", l.Latitude, l.Longitude, 0));
+            _landmarkResolutions[l.Name] = l.Resolution;
+        }
+
         try
         {
             var path = Path.Combine(AppContext.BaseDirectory, "places", "places.bin.gz");
-            if (!File.Exists(path)) { _placeLoadError = "No place list shipped with this build."; return null; }
+            if (!File.Exists(path))
+            {
+                _placeLoadError = "Only the landmarks: no place list shipped with this build.";
+                _places = new MapGl.Places.PlaceIndex(landmarks);
+                return _places;
+            }
             using var file = File.OpenRead(path);
-            _places = MapGl.Places.PlaceIndex.Load(file);
+            _places = MapGl.Places.PlaceIndex.Load(file).With(landmarks);
         }
         catch (Exception ex)
         {
-            _placeLoadError = $"The place list would not load: {ex.Message}";
+            _placeLoadError = $"Only the landmarks: {ex.Message}";
+            _places = new MapGl.Places.PlaceIndex(landmarks);
         }
         return _places;
     }
@@ -331,24 +353,6 @@ public sealed class MapSamplePanel
         panel.Add(exagLabel);
         panel.Add(exagSlider);
 
-        var places = new WrapPanel();
-        foreach (var place in NotablePlaces.All)
-        {
-            var btn = new Button { Content = place.Name, Margin = new Thickness(0, 0, 4, 4), FontSize = 11 };
-            ToolTip.SetTip(btn, UiText.LandmarkTip);
-            var (px, py) = place.Center;
-            var pres = place.Resolution;
-            btn.Click += (_, _) =>
-            {
-                _map.Camera.CenterX = px; _map.Camera.CenterY = py; _map.Camera.Resolution = pres;
-                // Deliberately NOT ClearCache(): throwing the textures away guarantees a black
-                // screen on every jump, and makes coming back to a place as slow as the first
-                // visit. The cache is bounded by its own eviction.
-                _map.Engine.InvalidateNow();
-                _map.FocusMap();
-            };
-            places.Children.Add(btn);
-        }
         // ---- searching for a place by name ----
         // The landmark buttons below are a handful of views chosen for how they look. This is the
         // other thing a map needs: somewhere to type "whitehorse" and be taken there.
@@ -379,8 +383,25 @@ public sealed class MapSamplePanel
             _map.Camera.CenterX = p.X;
             _map.Camera.CenterY = p.Y;
             _map.Camera.Resolution = resolution;
+            // Deliberately NOT ClearCache(): throwing the textures away guarantees a black
+            // screen on every jump, and makes coming back to a place as slow as the first visit.
+            // The cache is bounded by its own eviction.
             _map.Engine.InvalidateNow();
             _map.FocusMap();
+        }
+
+        // The list starts with the landmarks, so an empty box offers the views this sample was
+        // built around rather than nothing at all.
+        void ShowLandmarks()
+        {
+            var index = Places();
+            if (index is null) return;
+            _searchHits = index.All.Take(LandmarkCount).ToList();
+            searchResults.ItemsSource = _searchHits.Select(h => h.Describe()).ToList();
+            searchResults.IsVisible = true;
+            searchNote.Text = index.Count > LandmarkCount
+                ? $"{index.Count - LandmarkCount:N0} more places. Start typing."
+                : (_placeLoadError ?? "");
         }
 
         // On the property rather than on TextChanged. TextChanged does not reach a control that
@@ -396,12 +417,7 @@ public sealed class MapSamplePanel
                 return;
             }
             var typed = searchBox.Text ?? "";
-            if (typed.Trim().Length < 2)
-            {
-                searchResults.IsVisible = false;
-                searchNote.Text = $"{index.Count:N0} places. Type two letters or more.";
-                return;
-            }
+            if (typed.Trim().Length < 2) { ShowLandmarks(); return; }
             var hits = index.Search(typed, 10);
             searchResults.ItemsSource = hits
                 .Select(h => $"{h.Describe()}{(h.Population > 0 ? $"   {h.Population:N0}" : "")}")
@@ -415,15 +431,16 @@ public sealed class MapSamplePanel
             var i = searchResults.SelectedIndex;
             if (_searchHits is null || i < 0 || i >= _searchHits.Count) return;
             var hit = _searchHits[i];
-            // Close enough to see the streets, which is what someone searching a town wants.
-            GoTo(hit.Latitude, hit.Longitude, 4);
+            // A landmark carries the zoom it was chosen for; a town gets a street-level view,
+            // which is what someone who typed its name wants.
+            GoTo(hit.Latitude, hit.Longitude, _landmarkResolutions.GetValueOrDefault(hit.Name, 4));
         };
 
         panel.Group("Go to", UiText.GoToTip, expanded: false);
         panel.Add(searchBox);
         panel.Add(searchResults);
         panel.Add(searchNote);
-        panel.Add(places);
+        ShowLandmarks();
 
         // These two exercise paths that are easy to get wrong: swapping the source touches the GL
         // texture cache from the UI thread, and detaching used to dispose the engine for good.
@@ -538,6 +555,42 @@ public sealed class MapSamplePanel
         _map.Engine.MarkerClicked += marker =>
             markerLabel.Text = $"Clicked: {marker.Id ?? "(unnamed)"}"
                              + (marker.GroundMetres is { } gm ? $"  at {gm:F0} m" : "");
+
+        // ---- traffic on the streamed roads ------------------------------------
+        // The baked district has its own streets. This reads the roads out of the very vector
+        // tiles the buildings arrive in, so there is traffic wherever the source has data.
+        var streamedTraffic = new CheckBox
+        {
+            Content = "Traffic on streamed roads", IsChecked = false, Foreground = Brushes.White,
+        };
+        ToolTip.SetTip(streamedTraffic, UiText.TrafficTip);
+        var streamedTrafficLabel = new TextBlock
+        {
+            Foreground = Brushes.Gray, FontSize = 10, TextWrapping = TextWrapping.Wrap,
+            Text = "Off. Needs the streamed buildings; zoom in to a city.",
+        };
+        streamedTraffic.IsCheckedChanged += (_, _) =>
+        {
+            var on = streamedTraffic.IsChecked == true;
+            if (on && !_map.Engine.BuildingTiles.HasSource)
+            {
+                streamedTrafficLabel.Text = "Turn the streamed buildings on first: the roads come "
+                                          + "out of the same tiles.";
+                streamedTraffic.IsChecked = false;
+                return;
+            }
+            _map.Engine.Traffic.Enabled = on;
+            // Reading the roads means fetching every building tile again, because a tile decoded
+            // without them cannot grow them later. They come from the disk cache, so this costs
+            // decoding rather than downloads.
+            streamedTrafficLabel.Text = on
+                ? "On. The tiles are being read again for their roads."
+                : "Off. Needs the streamed buildings; zoom in to a city.";
+            _map.Engine.InvalidateNow();
+            _map.FocusMap();
+        };
+        panel.Add(streamedTraffic);
+        panel.Add(streamedTrafficLabel);
 
         panel.Add(Header("Markers"));
         panel.Add(markerCheck);
@@ -705,6 +758,10 @@ public sealed class MapSamplePanel
 
         void SwapSource() => SelectBasemap(basemapIndex + 1);
 
+        // Back into View. Spin is declared here because the basemap switch above reads it, which
+        // is an accident of the order this method builds things in, not a reason to file turning
+        // the camera under which imagery is underneath it.
+        panel.Into(UiText.ViewTitle);
         panel.Add(Header("Spin"));
         var spinCheck = new CheckBox { Content = "Rotate the view  (Space)", Foreground = Brushes.White };
         ToolTip.SetTip(spinCheck, UiText.SpinTip);
@@ -865,6 +922,8 @@ public sealed class MapSamplePanel
         panel.Add(lightLabel);
         panel.Add(lightSlider);
 
+        // The overlay is drawn over the basemap and belongs with it, not with the light.
+        panel.Into(UiText.BasemapTitle);
         panel.Add(Header("Overlay"));
         var roadsOpacity = new Slider { Minimum = 0, Maximum = 1, Value = 1, Width = 180 };
         ToolTip.SetTip(roadsOpacity, "How strongly the overlay is drawn over the basemap.");
@@ -901,6 +960,7 @@ public sealed class MapSamplePanel
             _map.FocusMap();
         }
         detachButton.Click += async (_, _) => await DetachReattach();
+        panel.Group("Window", UiText.DetachTip, expanded: false);
         panel.Add(detachButton);
 
         // Same actions from the keyboard, which also makes them scriptable.
@@ -947,7 +1007,12 @@ public sealed class MapSamplePanel
         ApplyBasemapShading();
 
         if (extraSections is not null)
+        {
+            // A host's own section gets its own group rather than falling into whichever one the
+            // line above happened to leave open.
+            panel.Group("This build", "Controls only this backend has.", expanded: false);
             foreach (var section in extraSections) panel.Add(section);
+        }
 
         // ---- drawing a path ----------------------------------------------------------
         // The engine's shape layer draped on the terrain, driven by clicking. Saving writes

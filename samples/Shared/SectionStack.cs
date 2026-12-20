@@ -106,6 +106,24 @@ public sealed class SectionStack
 
     public void Add(Control control) => _current.Children.Add(control);
 
+    /// <summary>
+    /// Reopens a group made earlier, so controls built further down the file can still be put in
+    /// the group they belong to.
+    ///
+    /// The panel is one long method and the order it builds things in is not the order they
+    /// should be read in: the spin controls are declared after the basemap list because the
+    /// basemap switch reads them, but spinning the view is nothing to do with which imagery is
+    /// underneath it. Without this they land in whichever group happened to be open, which is
+    /// exactly what happened — spin ended up under Basemap, and the overlay and the detach
+    /// button under Light.
+    /// </summary>
+    public void Into(string title)
+    {
+        foreach (var g in Groups)
+            if ((g.Header as string) == title && g.Content is StackPanel body) { _current = body; return; }
+        throw new ArgumentException($"no group called \"{title}\"", nameof(title));
+    }
+
     /// <summary>Shuts every group but the one named, so the panel opens on one topic.</summary>
     public void OpenOnly(string title)
     {

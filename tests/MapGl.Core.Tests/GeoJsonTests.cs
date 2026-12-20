@@ -283,3 +283,30 @@ public class GpxTests
         Assert.Single(ShapeFile.Read(Sample), s => s.Kind == ShapeKind.Point);
     }
 }
+
+public class ShapeFillTests
+{
+    [Fact]
+    public void A_polygon_with_no_fill_property_is_outlined_rather_than_filled()
+    {
+        // The renderer has no alpha on a scene instance, so a default translucent fill would
+        // come out as an opaque slab over the map. Better to draw no fill than the wrong one.
+        const string json = """{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]]]}""";
+        var shape = Assert.Single(GeoJson.ReadShapes(json));
+        Assert.Null(shape.Fill);
+        Assert.NotNull(shape.Stroke);
+    }
+
+    [Fact]
+    public void A_fill_the_file_asks_for_is_kept_opacity_and_all()
+    {
+        const string json = """
+        {"type":"Feature","properties":{"fill":"#00ff00","fill-opacity":0.25},
+         "geometry":{"type":"Polygon","coordinates":[[[0,0],[1,0],[1,1],[0,0]]]}}
+        """;
+        var shape = Assert.Single(GeoJson.ReadShapes(json));
+        Assert.Equal(0.25f, shape.Fill!.Value.A, 2);
+        // Round-tripped, because the file said so — even though nothing draws it.
+        Assert.Equal(0.25f, Assert.Single(GeoJson.ReadShapes(GeoJson.Write([shape]))).Fill!.Value.A, 2);
+    }
+}

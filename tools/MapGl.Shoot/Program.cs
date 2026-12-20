@@ -780,6 +780,28 @@ Console.WriteLine();
                         + $" {ChangedPixels(noTraffic, offAgain)} px differ from the same view"
                         + " with the vehicles merely hidden");
 
+        // Rebuilding the scene reseeds every vehicle, so a rebuild is a teleport. The trigger is
+        // the resident tile count and how far the camera has moved, and tiles arrive constantly
+        // while panning — so this counts how often it actually happens rather than assuming the
+        // gates are wide enough. Last, because panning moves the camera away from the view every
+        // check above was measured against.
+        engine.Traffic.Enabled = true;
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+        var rebuildsBefore = engine.Traffic.Rebuilds;
+        for (var i = 0; i < 240; i++)
+        {
+            engine.Drag((width / 2.0, height / 2.0), (width / 2.0 - 6, height / 2.0 - 3));
+            engine.RenderFrame(0, width, height, 1.0, 1 / 60.0);
+        }
+        var rebuildsDuringPan = engine.Traffic.Rebuilds - rebuildsBefore;
+        Console.WriteLine($"   panning 240 frames rebuilt the traffic {rebuildsDuringPan} times"
+                        + $" (radius {engine.Traffic.BuiltRadiusMetres:F0} m)");
+        failures += Check("panning does not reseed the traffic on every tile that arrives",
+                          rebuildsDuringPan <= 12,
+                          $"{rebuildsDuringPan} rebuilds over 240 frames; each one teleports every vehicle");
+        engine.Traffic.Enabled = false;
+
         engine.SetBuildingSource(null);
         Volatile.Write(ref dirty, true);
         SettleOnDemand();

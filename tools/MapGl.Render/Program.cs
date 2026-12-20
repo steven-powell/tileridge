@@ -167,11 +167,19 @@ if (path is not null && options.Shapes && shapes.Count > 0)
     Log($"warm-up: flying the path once in {steps} steps to load the ground under it");
     for (var i = 0; i < steps; i++)
     {
-        var (position, bearing) = path.At(i / (double)(steps - 1));
+        // The same frames the recording will take, sampled. Flying the path with its own
+        // bearing while the recording spins means the warm-up never looks where the recording
+        // looks, and the first pass loads that ground as it goes — which is exactly what the
+        // self test caught: --spin alone made two warm passes differ on six frames of eight.
+        var frame = (int)Math.Round(i * (frameCount - 1) / (double)Math.Max(steps - 1, 1));
+        var (position, bearing) = path.At(frameCount == 1 ? 0 : frame / (double)(frameCount - 1));
         engine.Camera.CenterX = position.X;
         engine.Camera.CenterY = position.Y;
         engine.Camera.Bearing = options.Bearing ?? bearing;
-        Settle(engine, options, frameSeconds);
+        if (options.SpinDegreesPerSecond != 0)
+            engine.Camera.Bearing = (engine.Camera.Bearing
+                                   + options.SpinDegreesPerSecond * frameSeconds * frame) % 360;
+        Settle(engine, options);
     }
 }
 
@@ -196,12 +204,21 @@ for (var frame = 0; frame < frameCount; frame++)
         engine.Camera.CenterY = position.Y;
         engine.Camera.Bearing = options.Bearing ?? bearing;
     }
+    // Added to whatever the path asked for, not to the previous frame's bearing: the path
+    // overwrites the bearing every frame, so accumulating onto it gave a constant offset and
+    // no spin at all.
     if (options.SpinDegreesPerSecond != 0)
-        engine.Camera.Bearing = (engine.Camera.Bearing + options.SpinDegreesPerSecond * frameSeconds) % 360;
+        engine.Camera.Bearing = (engine.Camera.Bearing
+                               + options.SpinDegreesPerSecond * frameSeconds * frame) % 360;
     if (options.Sun)
         engine.Sun.SetTime(sunStart + TimeSpan.FromSeconds(frame * frameSeconds * options.SunSpeed));
 
-    var settled = Settle(engine, options, frameSeconds);
+    // Settling draws as many frames as it takes for the tiles to arrive, and that number
+    // depends on the network. Simulated time must not advance through any of them, or the
+    // traffic runs several times too fast and at a speed that depends on the connection. One
+    // step of exactly one frame, taken once the view has settled.
+    var settled = Settle(engine, options);
+    engine.RenderFrame(0, options.Width, options.Height, 1.0, frameSeconds);
     if (settled) settledFrames++; else impatientFrames++;
 
     ReadPixels(gl, options.Width, options.Height, pixels);
@@ -250,6 +267,10 @@ for (var frame = 0; frame < frameCount; frame++)
         }
         hashes.Clear();
         if (options.Sun) engine.Sun.SetTime(sunStart);
+        // The streamed traffic has to be rebuilt, not merely rewound: its scene is made from
+        // whichever roads were resident when it was last built, and the flight rebuilds it
+        // several times on the way.
+        engine.Traffic.Invalidate();
         engine.Traffic.Scene?.ResetMovers();
         engine.Scene?.ResetMovers();
         pass++;
@@ -302,14 +323,15 @@ return 0;
 //
 // Every render frame is advanced by the same simulated step whatever happens here, so waiting
 // for tiles changes how long the render takes and never what the video shows.
-static bool Settle(MapGlEngine engine, RenderOptions options, double frameSeconds)
+static bool Settle(MapGlEngine engine, RenderOptions options)
 {
     var clock = Stopwatch.StartNew();
     var quiet = 0;
     var lastHeightVersion = -1L;
     while (clock.Elapsed.TotalSeconds < options.SettleSeconds)
     {
-        var s = engine.RenderFrame(0, options.Width, options.Height, 1.0, frameSeconds);
+        // Zero delta: nothing that moves may move while this is waiting.
+        var s = engine.RenderFrame(0, options.Width, options.Height, 1.0, 0);
         // Elevation arriving bumps this. A terrain mesh built from a coarse tile is replaced the
         // moment a finer one lands, so a frame drawn while the version is still moving shows
         // whatever had arrived by then — which is a question about the network, not about the
@@ -331,9 +353,6 @@ static bool Settle(MapGlEngine engine, RenderOptions options, double frameSecond
         else quiet = 0;
         Thread.Sleep(4);
     }
-    // One more, so the frame handed over is the latest state rather than whatever the loop
-    // happened to stop on.
-    engine.RenderFrame(0, options.Width, options.Height, 1.0, frameSeconds);
     return false;
 }
 

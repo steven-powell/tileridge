@@ -52,6 +52,17 @@ public sealed class PlaceIndex
         Attribution = attribution;
     }
 
+    /// <summary>
+    /// A copy with more places in front of the rest.
+    ///
+    /// Used to put the curated landmarks — Mount Rainier, Moraine Lake, the baked Amsterdam
+    /// district — ahead of thirty thousand towns. None of them is a settlement, so none is in
+    /// GeoNames, and a search box without them would have lost the views the samples were built
+    /// around.
+    /// </summary>
+    public PlaceIndex With(IEnumerable<Place> first)
+        => new([.. first, .. _places], Attribution);
+
     public int Count => _places.Length;
     public IReadOnlyList<Place> All => _places;
 

@@ -37,18 +37,42 @@ public class MainWindow : Window
     private bool _placeLoadTried;
     private string? _placeLoadError;
 
+    /// <summary>How many entries at the front of the list are curated landmarks.</summary>
+    private static int LandmarkCount => NotablePlaces.All.Count();
+
+    private readonly Dictionary<string, double> _landmarkResolutions = new(StringComparer.Ordinal);
+
     private MapGl.Places.PlaceIndex? PlaceList()
     {
         if (_places is not null || _placeLoadTried) return _places;
         _placeLoadTried = true;
+
+        // The landmarks exist whether or not the baked list does, and none of them is a
+        // settlement, so none of them is in GeoNames.
+        var landmarks = new List<MapGl.Places.Place>();
+        foreach (var l in NotablePlaces.All)
+        {
+            landmarks.Add(new MapGl.Places.Place(l.Name, l.Name, "", l.Latitude, l.Longitude, 0));
+            _landmarkResolutions[l.Name] = l.Resolution;
+        }
+
         try
         {
             var path = Path.Combine(AppContext.BaseDirectory, "places", "places.bin.gz");
-            if (!File.Exists(path)) { _placeLoadError = "No place list shipped with this build."; return null; }
+            if (!File.Exists(path))
+            {
+                _placeLoadError = "Only the landmarks: no place list shipped with this build.";
+                _places = new MapGl.Places.PlaceIndex(landmarks);
+                return _places;
+            }
             using var file = File.OpenRead(path);
-            _places = MapGl.Places.PlaceIndex.Load(file);
+            _places = MapGl.Places.PlaceIndex.Load(file).With(landmarks);
         }
-        catch (Exception ex) { _placeLoadError = $"The place list would not load: {ex.Message}"; }
+        catch (Exception ex)
+        {
+            _placeLoadError = $"Only the landmarks: {ex.Message}";
+            _places = new MapGl.Places.PlaceIndex(landmarks);
+        }
         return _places;
     }
 
@@ -278,24 +302,6 @@ public class MainWindow : Window
         panel.Add(exagLabel);
         panel.Add(exagSlider);
 
-        var places = new WrapPanel();
-        foreach (var place in NotablePlaces.All)
-        {
-            var btn = new Button { Content = place.Name, Margin = new Thickness(0, 0, 4, 4), Padding = new Thickness(7, 2, 7, 2) };
-            btn.ToolTip = UiText.LandmarkTip;
-            var (px, py) = place.Center;
-            var pres = place.Resolution;
-            btn.Click += (_, _) =>
-            {
-                _map.Camera.CenterX = px; _map.Camera.CenterY = py; _map.Camera.Resolution = pres;
-                // Deliberately NOT ClearCache(): throwing the textures away guarantees a black
-                // screen on every jump, and makes coming back to a place as slow as the first
-                // visit. The cache is bounded by its own eviction.
-                _map.Engine.InvalidateNow();
-                _map.Focus();
-            };
-            places.Children.Add(btn);
-        }
         // Searching by name, the same as the Avalonia demos. The landmark buttons below are a
         // handful of views chosen for how they look; this is for everywhere else.
         var searchBox = new TextBox { FontSize = 12, Margin = new Thickness(0, 0, 0, 2), ToolTip = UiText.SearchTip };
@@ -312,16 +318,25 @@ public class MainWindow : Window
         };
         IReadOnlyList<MapGl.Places.Place>? searchHits = null;
 
+        // The list starts with the landmarks, so an empty box offers the views this sample was
+        // built around rather than nothing at all.
+        void ShowLandmarks()
+        {
+            var index = PlaceList();
+            if (index is null) return;
+            searchHits = index.All.Take(LandmarkCount).ToList();
+            searchResults.ItemsSource = searchHits.Select(h => h.Describe()).ToList();
+            searchResults.Visibility = Visibility.Visible;
+            searchNote.Text = index.Count > LandmarkCount
+                ? $"{index.Count - LandmarkCount:N0} more places. Start typing."
+                : (_placeLoadError ?? "");
+        }
+
         searchBox.TextChanged += (_, _) =>
         {
             var index = PlaceList();
             if (index is null) { searchNote.Text = _placeLoadError ?? "Loading the place list…"; return; }
-            if (searchBox.Text.Trim().Length < 2)
-            {
-                searchResults.Visibility = Visibility.Collapsed;
-                searchNote.Text = $"{index.Count:N0} places. Type two letters or more.";
-                return;
-            }
+            if (searchBox.Text.Trim().Length < 2) { ShowLandmarks(); return; }
             searchHits = index.Search(searchBox.Text, 10);
             searchResults.ItemsSource = searchHits
                 .Select(h => $"{h.Describe()}{(h.Population > 0 ? $"   {h.Population:N0}" : "")}")
@@ -337,7 +352,10 @@ public class MainWindow : Window
             var p = MapGl.Geo.GeoJson.ToMercator(hit.Longitude, hit.Latitude);
             _map.Camera.CenterX = p.X;
             _map.Camera.CenterY = p.Y;
-            _map.Camera.Resolution = 4;
+            // A landmark carries the zoom it was chosen for; a town gets a street-level view.
+            _map.Camera.Resolution = _landmarkResolutions.GetValueOrDefault(hit.Name, 4);
+            // Deliberately NOT ClearCache(): throwing the textures away guarantees a black
+            // screen on every jump, and makes coming back to a place as slow as the first visit.
             _map.Engine.InvalidateNow();
             _map.Focus();
         };
@@ -346,7 +364,7 @@ public class MainWindow : Window
         panel.Add(searchBox);
         panel.Add(searchResults);
         panel.Add(searchNote);
-        panel.Add(places);
+        ShowLandmarks();
 
         // Declared before the basemap swapper, which reads them when it switches basemap.
         // The baked district of buildings and streets. It ships beside the executable, and the
@@ -470,6 +488,39 @@ public class MainWindow : Window
         _map.Engine.MarkerClicked += marker =>
             markerLabel.Text = $"Clicked: {marker.Id ?? "(unnamed)"}"
                              + (marker.GroundMetres is { } gm ? $"  at {gm:F0} m" : "");
+
+        // ---- traffic on the streamed roads ----
+        var streamedTraffic = new CheckBox
+        {
+            Content = "Traffic on streamed roads", IsChecked = false, Foreground = Brushes.White,
+            Margin = new Thickness(0, 2, 0, 2), ToolTip = UiText.TrafficTip,
+        };
+        var streamedTrafficLabel = new TextBlock
+        {
+            Foreground = Brushes.Gray, FontSize = 10, TextWrapping = TextWrapping.Wrap,
+            Text = "Off. Needs the streamed buildings; zoom in to a city.",
+        };
+        void ApplyStreamedTraffic()
+        {
+            var on = streamedTraffic.IsChecked == true;
+            if (on && !_map.Engine.BuildingTiles.HasSource)
+            {
+                streamedTrafficLabel.Text = "Turn the streamed buildings on first: the roads come "
+                                          + "out of the same tiles.";
+                streamedTraffic.IsChecked = false;
+                return;
+            }
+            _map.Engine.Traffic.Enabled = on;
+            streamedTrafficLabel.Text = on
+                ? "On. The tiles are being read again for their roads."
+                : "Off. Needs the streamed buildings; zoom in to a city.";
+            _map.Engine.InvalidateNow();
+            _map.Focus();
+        }
+        streamedTraffic.Checked += (_, _) => ApplyStreamedTraffic();
+        streamedTraffic.Unchecked += (_, _) => ApplyStreamedTraffic();
+        panel.Add(streamedTraffic);
+        panel.Add(streamedTrafficLabel);
 
         panel.Add(Header("Markers"));
         panel.Add(markerCheck);
@@ -686,6 +737,8 @@ public class MainWindow : Window
             : "";
         sunTimer.Start();
 
+        // Back into View: spin is declared here because the basemap switch above reads it.
+        panel.Into(UiText.ViewTitle);
         panel.Add(Header("Spin"));
         var spinCheck = new CheckBox { Content = "Rotate the view  (Space)", Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
         spinCheck.ToolTip = UiText.SpinTip;
@@ -707,6 +760,7 @@ public class MainWindow : Window
         panel.Add(spinLabel);
         panel.Add(spinSlider);
 
+        panel.Into(UiText.LightTitle);
         panel.Add(Header("Relief shading"));
         void ApplyShading()
         {
@@ -738,6 +792,8 @@ public class MainWindow : Window
         panel.Add(lightLabel);
         panel.Add(lightSlider);
 
+        // The overlay is drawn over the basemap and belongs with it, not with the light.
+        panel.Into(UiText.BasemapTitle);
         panel.Add(Header("Overlay"));
         var roadsOpacity = new Slider { Minimum = 0, Maximum = 1, Value = 1, Width = 180 };
         roadsOpacity.ToolTip = "How strongly the overlay is drawn over the basemap.";
@@ -804,6 +860,7 @@ public class MainWindow : Window
             _map.Focus();
         }
         detachButton.Click += async (_, _) => await DetachReattach();
+        panel.Group("Window", UiText.DetachTip, expanded: false);
         panel.Add(detachButton);
 
         // Forward handles: the key handler has to exist before the controls it reaches, because

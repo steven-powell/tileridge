@@ -1695,7 +1695,7 @@ draped over the terrain.
 ```csharp
 engine.Shapes.Add(MapShapes.Line([(51.50, -0.12), (48.85, 2.35), (52.37, 4.89)]));
 engine.Shapes.Add(MapShapes.Circle(46.8523, -121.7603, radiusMetres: 2000,
-                                   fill: ShapeColour.FromBytes(0, 120, 255, 70)));
+                                   fill: ShapeColour.FromBytes(0, 120, 255)));
 engine.Shapes.Add(MapShapes.Rectangle(40.70, -74.02, 40.80, -73.93));
 ```
 
@@ -1759,6 +1759,12 @@ between.
   split to the terrain's own spacing before triangulating, but a very large filled area over
   broken ground will cut through it.
 - **Clicking does not pick a shape.** `MarkerAt` finds pins; there is no equivalent for shapes.
+- **A fill is solid: `ShapeColour.A` is not drawn.** It exists so that GeoJSON's
+  `stroke-opacity` and `fill-opacity` survive a round trip through a file. Drawing it means an
+  alpha channel on every scene instance, which all three backends read as a flat run of floats —
+  a change to the vertex format rather than a line of shader. A polygon read from a file with no
+  `fill` property is therefore outlined and not filled, rather than being given a translucent
+  fill that would come out as an opaque slab over the map.
 
 ## Searching for a place
 

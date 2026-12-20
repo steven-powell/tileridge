@@ -374,7 +374,10 @@ public sealed class GeoJsonDocument
         if (Num(props, "stroke-opacity") is { } so) stroke = stroke with { A = (float)so };
         ShapeColour? fill = ShapeColour.TryParse(Text(props, "fill"));
         if (fill is { } f && Num(props, "fill-opacity") is { } fo) fill = f with { A = (float)fo };
-        if (fill is null && kind is ShapeKind.Polygon) fill = stroke with { A = 0.35f };
+        // No fill unless the file asks for one. A default translucent fill would be a lie: the
+        // scene instance carries three colour channels and no alpha, so every fill draws solid
+        // and a polygon would come out as an opaque slab over the map. See ShapeColour.A.
+
 
         var elevations = ring.Select(p => p.Altitude).ToList();
         return new MapShape

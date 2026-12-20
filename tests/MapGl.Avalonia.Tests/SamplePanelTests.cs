@@ -90,6 +90,33 @@ public class SamplePanelTests
         }
     }
 
+    [InlineData("Rotate the view  (Space)", "View")]
+    [InlineData("3D ground  (T)", "Terrain")]
+    [InlineData("Roads and labels  (O)", "Basemap")]
+    [InlineData("Traffic and people  (C)", "City")]
+    [InlineData("World buildings  (B)", "City")]
+    [InlineData("Traffic on streamed roads", "City")]
+    [InlineData("Markers  (M)", "City")]
+    [InlineData("Follow the real sun", "Light")]
+    [InlineData("Hillshade  (H)", "Light")]
+    [InlineData("Measure GPU time  (G)", "Graphics card")]
+    [InlineData("Draw a path  (D)", "Draw")]
+    [InlineData("Detach / re-attach  (R)", "Window")]
+    [AvaloniaTheory]
+    public void A_control_is_in_the_group_it_belongs_to(string content, string group)
+    {
+        // Grouping was done by renaming headings in the order the panel's method happens to
+        // build things, which is not the order they should be read in. Spin landed under
+        // Basemap, and the overlay and the detach button under Light, and nothing noticed:
+        // every group had a name and something in it. This is what notices.
+        var (root, _) = Build();
+        var control = Walk(root).FirstOrDefault(c => (c as ContentControl)?.Content as string == content);
+        Assert.True(control is not null, $"no control labelled \"{content}\"");
+        var holder = control!.FindLogicalAncestorOfType<Expander>();
+        Assert.True(holder is not null, $"\"{content}\" is not in any group");
+        Assert.Equal(group, holder!.Header as string);
+    }
+
     [AvaloniaFact]
     public void The_panel_can_be_hidden_and_brought_back()
     {
@@ -120,6 +147,39 @@ public class SamplePanelTests
         b.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
 
     [AvaloniaFact]
+    public void The_landmarks_are_in_the_list_rather_than_a_row_of_buttons()
+    {
+        // The ask was for a box to type in, not a box plus the twelve buttons it replaced. None
+        // of the landmarks is a settlement, so none is in GeoNames: they are merged into the
+        // front of the list rather than dropped.
+        var (root, _) = Build();
+        var list = Walk(root).OfType<ListBox>().First();
+        var items = list.ItemsSource!.Cast<string>().ToList();
+        Assert.Contains("Rainier", items);
+        Assert.Contains("Moraine Lake", items);
+        Assert.Contains("Amsterdam 3D", items);
+
+        Assert.DoesNotContain(Walk(root).OfType<Button>(),
+            b => (b.Content as string) == "Moraine Lake");
+    }
+
+    [AvaloniaFact]
+    public void A_landmark_keeps_the_zoom_it_was_chosen_for()
+    {
+        var (root, map) = Build();
+        var list = Walk(root).OfType<ListBox>().First();
+        var items = list.ItemsSource!.Cast<string>().ToList();
+        var i = items.IndexOf("Amsterdam 3D");
+        Assert.True(i >= 0);
+
+        list.SelectedIndex = i;
+        // The baked district is only worth looking at from close up; a town searched by name
+        // gets 4 m/px, and sending a landmark there too would miss the point of listing it.
+        Assert.True(map.Camera.Resolution < 2,
+            $"went to {map.Camera.Resolution} m/px, not the landmark's own zoom");
+    }
+
+    [AvaloniaFact]
     public void Searching_for_a_place_lists_it()
     {
         var (root, _) = Build();
@@ -134,16 +194,21 @@ public class SamplePanelTests
     }
 
     [AvaloniaFact]
-    public void Two_letters_is_the_shortest_search_worth_running()
+    public void Under_two_letters_the_list_falls_back_to_the_landmarks()
     {
+        // Scanning thirty thousand places for one letter gives a list of nothing useful. The box
+        // shows the landmarks instead, which is also what it shows before anything is typed.
         var (root, _) = Build();
         var box = Walk(root).OfType<TextBox>()
             .First(t => t.PlaceholderText?.StartsWith("Search") == true);
         var list = Walk(root).OfType<ListBox>().First();
 
         box.Text = "w";
-        Assert.False(list.IsVisible);
+        Assert.Contains(list.ItemsSource!.Cast<string>(), s => s == "Rainier");
+
         box.Text = "wh";
-        Assert.True(list.IsVisible);
+        var hits = list.ItemsSource!.Cast<string>().ToList();
+        Assert.NotEmpty(hits);
+        Assert.All(hits, s => Assert.StartsWith("Wh", s, StringComparison.OrdinalIgnoreCase));
     }
 }
