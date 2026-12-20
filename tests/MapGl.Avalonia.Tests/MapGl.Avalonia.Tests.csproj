@@ -15,4 +15,15 @@
     <ProjectReference Include="../../src/MapGl.Avalonia/MapGl.Avalonia.csproj" />
     <ProjectReference Include="../../src/MapGl.Avalonia.Vulkan/MapGl.Avalonia.Vulkan.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <!-- The sample panel itself, so the demo UI can be checked without a window. -->
+    <Compile Include="../../samples/Shared/UiText.cs" Link="Shared/UiText.cs" />
+    <Compile Include="../../samples/Shared/SectionStack.cs" Link="Shared/SectionStack.cs" />
+    <Compile Include="../../samples/Shared/MapSamplePanel.cs" Link="Shared/MapSamplePanel.cs" />
+    <Compile Include="../../samples/Shared/DemoMarkers.cs" Link="Shared/DemoMarkers.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Include="../../samples/Shared/places/*.gz" Link="places/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../samples/Shared/cities/*.json" Link="cities/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

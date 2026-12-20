@@ -18,4 +18,10 @@
     <Compile Include="..\Shared\DemoMarkers.cs" Link="DemoMarkers.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- Only the words, not the controls: the toolkits share no types, but they must
+         not drift in what they say. -->
+    <Compile Include="../Shared/UiText.cs" Link="UiText.cs" />
+    <Content Include="../Shared/places/*.gz" Link="places/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

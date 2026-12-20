@@ -169,10 +169,32 @@ public class MapGlControl : System.Windows.Controls.ContentControl, IDisposable
         if (_lastDragPoint is { } lp && e.LeftButton == MouseButtonState.Pressed)
         {
             _pointerTravel += Math.Sqrt((pos.X - lp.X) * (pos.X - lp.X) + (pos.Y - lp.Y) * (pos.Y - lp.Y));
-            _engine.Drag((lp.X, lp.Y), (pos.X, pos.Y));
+            // Drawing takes the drag: panning while placing points would move the map out from
+            // under the path being drawn.
+            if (!DrawMode) _engine.Drag((lp.X, lp.Y), (pos.X, pos.Y));
             _lastDragPoint = pos;
         }
+
+        // Last, and only when something is listening: this runs on every mouse move, and
+        // ray-marching the terrain for a readout nobody asked for would be work for nothing.
+        if (PointerOverGround is { } listener)
+            listener(pos, _engine.ScreenToGround(pos.X, pos.Y));
     }
+
+    /// <summary>
+    /// While this is on, dragging with the left button no longer pans: a click puts a point on
+    /// the ground instead. Zooming, tilting and turning are unaffected.
+    /// </summary>
+    public bool DrawMode { get; set; }
+
+    /// <summary>
+    /// Where the mouse is on the ground, in world Mercator, each time it moves. Null when it is
+    /// past the horizon, which at a tilt is most of the upper half of the window.
+    /// </summary>
+    public event Action<System.Windows.Point, Mapsui.MPoint?>? PointerOverGround;
+
+    /// <summary>A click on the ground while <see cref="DrawMode"/> is on.</summary>
+    public event Action<Mapsui.MPoint>? GroundClicked;
 
     protected override void OnMouseUp(MouseButtonEventArgs e)
     {
@@ -182,7 +204,11 @@ public class MapGlControl : System.Windows.Controls.ContentControl, IDisposable
         if (_pressPoint is not null && _pointerTravel <= ClickSlopPixels)
         {
             var pos = e.GetPosition(this);
-            _engine.ClickAt(pos.X, pos.Y);
+            if (DrawMode)
+            {
+                if (_engine.ScreenToGround(pos.X, pos.Y) is { } ground) GroundClicked?.Invoke(ground);
+            }
+            else _engine.ClickAt(pos.X, pos.Y);
         }
 
         _pressPoint = null;

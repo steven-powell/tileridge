@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Input;
 using MapGl.Camera;
+using Mapsui;
 
 namespace MapGl.Avalonia;
 
@@ -31,6 +32,22 @@ public sealed class MapGlPointerInput
     /// <summary>Zoom-out limit in metres per pixel.</summary>
     public double MaxResolution { get; set; } = 156543.033928;
 
+    /// <summary>
+    /// While this is on, dragging with the left button no longer pans: a click puts a point on
+    /// the ground instead. Zooming, tilting and turning are unaffected, so the view can still be
+    /// moved while a path is being drawn — with the right button, or the wheel, or the keyboard.
+    /// </summary>
+    public bool DrawMode { get; set; }
+
+    /// <summary>
+    /// Where the pointer is on the ground, in world Mercator, each time it moves. Null when it is
+    /// past the horizon, which at a tilt is most of the upper half of the window.
+    /// </summary>
+    public event Action<Point, MPoint?>? PointerOverGround;
+
+    /// <summary>A click on the ground while <see cref="DrawMode"/> is on.</summary>
+    public event Action<MPoint>? GroundClicked;
+
     public void Pressed(Point position, bool rightButton)
     {
         if (rightButton) _lastRightDragPoint = position;
@@ -58,16 +75,30 @@ public sealed class MapGlPointerInput
             var dx = position.X - lp.X;
             var dy = position.Y - lp.Y;
             _pointerTravel += Math.Sqrt(dx * dx + dy * dy);
-            _engine.Drag((lp.X, lp.Y), (position.X, position.Y));
+            // Drawing takes the drag: panning while placing points would move the map out from
+            // under the path being drawn.
+            if (!DrawMode) _engine.Drag((lp.X, lp.Y), (position.X, position.Y));
             _lastDragPoint = position;
         }
+
+        // Last, and only when something is listening: this runs on every pointer move, and
+        // ray-marching the terrain for a readout nobody asked for would be work for nothing.
+        if (PointerOverGround is { } listener)
+            listener(position, _engine.ScreenToGround(position.X, position.Y));
     }
 
     public void Released(Point position)
     {
         // A press that barely moved is a click; the engine decides whether it landed on a marker.
         if (_pressPoint is not null && _pointerTravel <= ClickSlopPixels)
-            _engine.ClickAt(position.X, position.Y);
+        {
+            if (DrawMode)
+            {
+                if (_engine.ScreenToGround(position.X, position.Y) is { } ground)
+                    GroundClicked?.Invoke(ground);
+            }
+            else _engine.ClickAt(position.X, position.Y);
+        }
 
         _pressPoint = null;
         _lastDragPoint = null;

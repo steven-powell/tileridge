@@ -22,4 +22,7 @@
     <Compile Include="..\Shared\*.cs" Link="Shared/%(Filename)%(Extension)" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="../Shared/places/*.gz" Link="places/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>

@@ -1,0 +1,86 @@
+namespace MapGl.Samples;
+
+/// <summary>
+/// The words the demos put on screen: group titles, and the tooltip under each one.
+///
+/// One table rather than four. The panels for Avalonia, WPF and the two web pages have drifted
+/// apart before in this project — the WPF basemap switch quietly lost the roads overlay because
+/// the two copies were edited separately — and labels drift more easily than behaviour, because
+/// nothing fails when they do.
+/// </summary>
+public static class UiText
+{
+    public const string ViewTitle = "View";
+    public const string ViewTip =
+        "Where the camera is and which way it is pointing. 2 and 3 switch between flat and tilted; "
+        + "PgUp and PgDn tilt; the arrow keys turn.";
+
+    public const string GoToTitle = "Go to";
+    public const string GoToTip =
+        "Type a few letters of a town or city anywhere in the world, or pick one of the landmarks.";
+
+    public const string TerrainTitle = "Terrain";
+    public const string TerrainTip =
+        "3-D ground from elevation tiles. Exaggeration stretches the heights; real relief is "
+        + "gentler than people expect, so a little helps.";
+
+    public const string BasemapTitle = "Basemap";
+    public const string BasemapTip =
+        "Which imagery or cartography is drawn on the ground, and whether roads and labels go "
+        + "over the top of it. S cycles through them.";
+
+    public const string CityTitle = "City";
+    public const string CityTip =
+        "Buildings extruded from footprints, and the cars and people moving between them.";
+
+    public const string LightTitle = "Light";
+    public const string LightTip =
+        "Where the sun is, and what it does: relief shading, shadows traced on the graphics card, "
+        + "and lit windows after dark.";
+
+    public const string DrawTitle = "Draw";
+    public const string DrawTip =
+        "Draw a path on the map, then save it as GeoJSON or GPX. Files of either kind can be "
+        + "loaded back, including features this demo does not itself write.";
+
+    public const string GpuTitle = "Graphics card";
+    public const string GpuTip =
+        "Optional hardware features. Each one reports whether this machine actually offers it, "
+        + "rather than silently doing nothing.";
+
+    public const string ReadoutTitle = "Readout";
+    public const string ReadoutTip =
+        "What the renderer did with the last frame, and where the pointer is on the ground.";
+
+    public const string AboutTitle = "Credits";
+    public const string AboutTip = "Who the map data belongs to. Required by most of these licences.";
+
+    // ---- individual controls -------------------------------------------------------------
+
+    public const string PerspectiveTip = "Jump between a flat map, a gentle tilt and a steep one.";
+    public const string PitchTip = "Tilt, in degrees from straight down. The ceiling keeps the camera above ground.";
+    public const string BearingTip = "Which compass direction is up the screen.";
+    public const string SpinTip = "Turn the view continuously, to see the relief from every side.";
+    public const string SpinRateTip = "Degrees of turn per second.";
+    public const string SearchTip = "Type at least two letters. Accents are ignored, so \"zurich\" finds Zürich.";
+    public const string LandmarkTip = "Somewhere chosen for the view rather than for its size.";
+    public const string TerrainOnTip = "Off draws the ground as a flat plane at sea level.";
+    public const string ExaggerationTip = "Multiplies every elevation. 1 is life-size.";
+    public const string ShadingTip = "Light and shade from the slope of the ground. Aerial photographs already contain shadows, so it defaults to nothing over those.";
+    public const string OverlayTip = "Roads, boundaries and place names drawn over the basemap.";
+    public const string BasemapListTip = "Each one names its source and its licence.";
+    public const string CityBakedTip = "A district of Amsterdam baked into a file that ships with the sample.";
+    public const string WorldBuildingsTip = "Footprints streamed as vector tiles, so a city exists wherever the source has data.";
+    public const string TrafficTip = "Cars and people on the roads that arrive with those same tiles. Needs the streamed buildings.";
+    public const string MarkersTip = "Pins that stand on the ground and can be clicked.";
+    public const string SunTip = "Move the sun the way the real one moves, for this date and place.";
+    public const string SunSpeedTip = "How much faster than real time the clock runs.";
+    public const string ShadowTip = "Shadows traced against the terrain and the buildings on the graphics card. Vulkan only.";
+    public const string FacadeTip = "Windows, mullions and floor bands on the walls, lit after dark. Vulkan only.";
+    public const string DrawModeTip = "While this is on, clicking the map adds a point to the path instead of panning it.";
+    public const string SaveTip = "Write the drawn path to a file. The extension chooses the format.";
+    public const string LoadTip = "Read a GeoJSON or GPX file and draw everything in it.";
+    public const string ClearTip = "Remove everything drawn on the map.";
+    public const string HideTip = "Hide this panel to see the whole map. F2, or the button, brings it back.";
+    public const string DetachTip = "Take the map out of the window and put it back, which is what a tab switch does.";
+}

@@ -13,6 +13,8 @@ using MapGl.Scene;
 using MapGl.Interop;
 using MapGl.Terrain;
 using MapGl.Tiles;
+using MapGl.Geo;
+using global::Avalonia.Platform.Storage;
 
 namespace MapGl.Samples;
 
@@ -30,6 +32,14 @@ public sealed class MapSamplePanel
     private bool _loggedDepth;
     private readonly TextBlock _stats = new() { Foreground = Brushes.White, FontFamily = new FontFamily("Consolas"), FontSize = 12 };
     private readonly TextBlock _attribution = new() { Foreground = Brushes.LightGray, FontSize = 10, TextWrapping = TextWrapping.Wrap };
+    /// <summary>Where the pointer is on the ground: latitude, longitude and elevation.</summary>
+    private readonly TextBlock _pointerReadout = new()
+    {
+        Foreground = Brushes.Aqua, FontFamily = new FontFamily("Consolas"), FontSize = 11,
+        TextWrapping = TextWrapping.Wrap,
+        Text = "move the pointer over the map",
+    };
+
     private readonly TextBlock _glInfo = new() { Foreground = Brushes.LightGreen, FontFamily = new FontFamily("Consolas"), FontSize = 11, TextWrapping = TextWrapping.Wrap };
 
     /// <summary>
@@ -38,6 +48,134 @@ public sealed class MapSamplePanel
     /// works, which is the failure mode worth making visible.
     /// </summary>
     private readonly List<DiskTileCache> _caches = new();
+
+    /// <summary>
+    /// The searchable place list, loaded the first time something looks for one.
+    ///
+    /// Lazy on purpose. The file is three quarters of a megabyte and on the web it is fetched
+    /// over the network, so loading it at start-up would delay the first frame of the map for a
+    /// box most people never type in.
+    /// </summary>
+    private MapGl.Places.PlaceIndex? _places;
+    private bool _placeLoadTried;
+    private string? _placeLoadError;
+    private IReadOnlyList<MapGl.Places.Place>? _searchHits;
+
+    /// <summary>
+    /// Writes everything on the map to a file the user picks.
+    ///
+    /// Everything, not only the drawn path: a file loaded earlier is still on the map, so saving
+    /// after loading gives back what came in. GeoJSON is the format this demo defaults to; GPX
+    /// is offered because a path is what GPX is for, and it carries the elevation and the time
+    /// that GeoJSON has no place for.
+    /// </summary>
+    private async void SaveShapes(string extension, TextBlock result)
+    {
+        try
+        {
+            var shapes = _map.Engine.Shapes.Shapes.ToList();
+            if (shapes.Count == 0) { result.Text = "Nothing drawn to save."; return; }
+
+            var top = TopLevel.GetTopLevel(_map.AsControl);
+            if (top is null) { result.Text = "No window to open a file dialog from."; return; }
+
+            var file = await top.StorageProvider.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Save the drawn shapes",
+                SuggestedFileName = $"path.{extension}",
+                DefaultExtension = extension,
+            });
+            if (file is null) { result.Text = "Save cancelled."; return; }
+
+            var format = extension == "gpx" ? ShapeFormat.Gpx : ShapeFormat.GeoJson;
+            var text = ShapeFile.Write(shapes, format);
+            await using var stream = await file.OpenWriteAsync();
+            await using var writer = new StreamWriter(stream);
+            await writer.WriteAsync(text);
+            result.Text = $"Saved {shapes.Count} shape{(shapes.Count == 1 ? "" : "s")}"
+                        + $" to {file.Name} ({text.Length:N0} characters).";
+        }
+        catch (Exception ex)
+        {
+            result.Text = $"Could not save: {ex.Message}";
+        }
+    }
+
+    /// <summary>
+    /// Reads a GeoJSON or GPX file and draws everything in it.
+    ///
+    /// The format is sniffed from the content rather than the extension, and the reader covers
+    /// the whole of each format rather than only the parts this panel writes — a polygon with
+    /// holes, a nested GeometryCollection, a GPX file of several track segments.
+    /// </summary>
+    private async void LoadShapes(TextBlock result, List<Mapsui.MPoint> pathPoints, Action redraw)
+    {
+        try
+        {
+            var top = TopLevel.GetTopLevel(_map.AsControl);
+            if (top is null) { result.Text = "No window to open a file dialog from."; return; }
+
+            var files = await top.StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
+            {
+                Title = "Open a GeoJSON or GPX file",
+                AllowMultiple = false,
+            });
+            if (files.Count == 0) { result.Text = "Load cancelled."; return; }
+
+            await using var stream = await files[0].OpenReadAsync();
+            using var reader = new StreamReader(stream);
+            var text = await reader.ReadToEndAsync();
+            var shapes = ShapeFile.Read(text);
+
+            // The drawn path and a loaded file are two different things, so loading does not
+            // silently take over the path being drawn.
+            pathPoints.Clear();
+            _map.Engine.Shapes.Clear();
+            redraw();
+            _map.Engine.Shapes.AddRange(shapes);
+
+            var extent = _map.Engine.Shapes.Extent();
+            if (extent is not null)
+            {
+                _map.Camera.CenterX = extent.Centroid.X;
+                _map.Camera.CenterY = extent.Centroid.Y;
+                // Fit it, with a margin, and never closer than a quarter of a metre a pixel.
+                var span = Math.Max(extent.Width, extent.Height);
+                if (span > 0)
+                    _map.Camera.Resolution = Math.Max(span / Math.Max(_map.Camera.Width, 1) * 1.4, 0.25);
+            }
+            _map.Engine.InvalidateNow();
+
+            var kinds = shapes.GroupBy(s => s.Kind)
+                              .Select(g => $"{g.Count()} {g.Key.ToString().ToLowerInvariant()}")
+                              .ToList();
+            result.Text = shapes.Count == 0
+                ? $"{files[0].Name} held nothing this map can draw."
+                : $"Loaded {files[0].Name}: {string.Join(", ", kinds)}.";
+        }
+        catch (Exception ex)
+        {
+            result.Text = $"Could not load: {ex.Message}";
+        }
+    }
+
+    private MapGl.Places.PlaceIndex? Places()
+    {
+        if (_places is not null || _placeLoadTried) return _places;
+        _placeLoadTried = true;
+        try
+        {
+            var path = Path.Combine(AppContext.BaseDirectory, "places", "places.bin.gz");
+            if (!File.Exists(path)) { _placeLoadError = "No place list shipped with this build."; return null; }
+            using var file = File.OpenRead(path);
+            _places = MapGl.Places.PlaceIndex.Load(file);
+        }
+        catch (Exception ex)
+        {
+            _placeLoadError = $"The place list would not load: {ex.Message}";
+        }
+        return _places;
+    }
 
     /// <summary>
     /// Wraps a source so its tiles survive between runs.
@@ -126,6 +264,7 @@ public sealed class MapSamplePanel
         _map.Engine.SetTerrainSource(Cached(TerrainSource.AwsTerrarium(userAgent)));
 
         var pitchSlider = new Slider { Minimum = 0, Maximum = 65, Value = 0, Width = 180 };
+        ToolTip.SetTip(pitchSlider, UiText.PitchTip);
         pitchSlider.PropertyChanged += (_, e) =>
         {
             if (e.Property == RangeBase.ValueProperty)
@@ -133,23 +272,15 @@ public sealed class MapSamplePanel
         };
 
         var bearingSlider = new Slider { Minimum = 0, Maximum = 360, Value = 0, Width = 180 };
+        ToolTip.SetTip(bearingSlider, UiText.BearingTip);
         bearingSlider.PropertyChanged += (_, e) =>
         {
             if (e.Property == RangeBase.ValueProperty)
                 _map.Engine.SetBearing(bearingSlider.Value);
         };
 
-        var panel = new StackPanel
-        {
-            Orientation = Orientation.Vertical,
-            Spacing = 6,
-            Margin = new Thickness(12),
-            HorizontalAlignment = HorizontalAlignment.Left,
-            VerticalAlignment = VerticalAlignment.Top,
-            Background = new SolidColorBrush(Color.FromArgb(190, 20, 24, 30)),
-            Width = 300
-        };
-        panel.Children.Add(Header("Perspective"));
+        var panel = new SectionStack(width: 288);
+        panel.Group("View", UiText.ViewTip, expanded: true);
 
         var buttons = new WrapPanel { Orientation = Orientation.Horizontal };
         foreach (var (label, p) in new (string, MapPerspective)[]
@@ -161,7 +292,8 @@ public sealed class MapSamplePanel
                      ("60°", MapPerspective.Tilted60),
                  })
         {
-            var btn = new Button { Content = label, Margin = new Thickness(0, 0, 6, 6) };
+            var btn = new Button { Content = label, Margin = new Thickness(0, 0, 4, 4), FontSize = 11 };
+            ToolTip.SetTip(btn, UiText.PerspectiveTip);
             var perspective = p;
             btn.Click += (_, _) =>
             {
@@ -171,18 +303,20 @@ public sealed class MapSamplePanel
             };
             buttons.Children.Add(btn);
         }
-        panel.Children.Add(buttons);
+        panel.Add(buttons);
 
-        panel.Children.Add(Header("Pitch"));
-        panel.Children.Add(pitchSlider);
-        panel.Children.Add(Header("Bearing"));
-        panel.Children.Add(bearingSlider);
+        panel.Add(Header("Pitch"));
+        panel.Add(pitchSlider);
+        panel.Add(Header("Bearing"));
+        panel.Add(bearingSlider);
         // ---- terrain ----
-        panel.Children.Add(Header("Terrain"));
+        panel.Group("Terrain", UiText.TerrainTip, expanded: false);
 
         var terrainCheck = new CheckBox { Content = "3D ground  (T)", IsChecked = true, Foreground = Brushes.White };
+        ToolTip.SetTip(terrainCheck, UiText.TerrainOnTip);
         var exagLabel = new TextBlock { Foreground = Brushes.White, FontSize = 11, Text = "Exaggeration 1.0x" };
         var exagSlider = new Slider { Minimum = 0, Maximum = 3, Value = 1, Width = 180 };
+        ToolTip.SetTip(exagSlider, UiText.ExaggerationTip);
 
         void ApplyTerrain()
         {
@@ -193,14 +327,15 @@ public sealed class MapSamplePanel
         terrainCheck.IsCheckedChanged += (_, _) => ApplyTerrain();
         exagSlider.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) ApplyTerrain(); };
 
-        panel.Children.Add(terrainCheck);
-        panel.Children.Add(exagLabel);
-        panel.Children.Add(exagSlider);
+        panel.Add(terrainCheck);
+        panel.Add(exagLabel);
+        panel.Add(exagSlider);
 
         var places = new WrapPanel();
         foreach (var place in NotablePlaces.All)
         {
-            var btn = new Button { Content = place.Name, Margin = new Thickness(0, 0, 6, 6) };
+            var btn = new Button { Content = place.Name, Margin = new Thickness(0, 0, 4, 4), FontSize = 11 };
+            ToolTip.SetTip(btn, UiText.LandmarkTip);
             var (px, py) = place.Center;
             var pres = place.Resolution;
             btn.Click += (_, _) =>
@@ -214,8 +349,81 @@ public sealed class MapSamplePanel
             };
             places.Children.Add(btn);
         }
-        panel.Children.Add(Header("Go to"));
-        panel.Children.Add(places);
+        // ---- searching for a place by name ----
+        // The landmark buttons below are a handful of views chosen for how they look. This is the
+        // other thing a map needs: somewhere to type "whitehorse" and be taken there.
+        var searchBox = new TextBox
+        {
+            PlaceholderText = "Search a town or city…",
+            FontSize = 12,
+            Margin = new Thickness(0, 0, 0, 2),
+        };
+        ToolTip.SetTip(searchBox, UiText.SearchTip);
+        var searchResults = new ListBox
+        {
+            MaxHeight = 150,
+            FontSize = 11,
+            Background = Brushes.Transparent,
+            Foreground = Brushes.White,
+            IsVisible = false,
+        };
+        ToolTip.SetTip(searchResults, UiText.SearchTip);
+        var searchNote = new TextBlock
+        {
+            Foreground = Brushes.Gray, FontSize = 10, TextWrapping = TextWrapping.Wrap,
+        };
+
+        void GoTo(double lat, double lon, double resolution)
+        {
+            var p = MapGl.Geo.GeoJson.ToMercator(lon, lat);
+            _map.Camera.CenterX = p.X;
+            _map.Camera.CenterY = p.Y;
+            _map.Camera.Resolution = resolution;
+            _map.Engine.InvalidateNow();
+            _map.FocusMap();
+        }
+
+        // On the property rather than on TextChanged. TextChanged does not reach a control that
+        // has never been shown, which is exactly the case a headless test is, and the point of
+        // the test is to catch a search box that has quietly stopped searching.
+        searchBox.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != TextBox.TextProperty) return;
+            var index = Places();
+            if (index is null)
+            {
+                searchNote.Text = _placeLoadError ?? "Loading the place list…";
+                return;
+            }
+            var typed = searchBox.Text ?? "";
+            if (typed.Trim().Length < 2)
+            {
+                searchResults.IsVisible = false;
+                searchNote.Text = $"{index.Count:N0} places. Type two letters or more.";
+                return;
+            }
+            var hits = index.Search(typed, 10);
+            searchResults.ItemsSource = hits
+                .Select(h => $"{h.Describe()}{(h.Population > 0 ? $"   {h.Population:N0}" : "")}")
+                .ToList();
+            searchResults.IsVisible = hits.Count > 0;
+            searchNote.Text = hits.Count == 0 ? "Nothing of that name." : index.Attribution;
+            _searchHits = hits;
+        };
+        searchResults.SelectionChanged += (_, _) =>
+        {
+            var i = searchResults.SelectedIndex;
+            if (_searchHits is null || i < 0 || i >= _searchHits.Count) return;
+            var hit = _searchHits[i];
+            // Close enough to see the streets, which is what someone searching a town wants.
+            GoTo(hit.Latitude, hit.Longitude, 4);
+        };
+
+        panel.Group("Go to", UiText.GoToTip, expanded: false);
+        panel.Add(searchBox);
+        panel.Add(searchResults);
+        panel.Add(searchNote);
+        panel.Add(places);
 
         // These two exercise paths that are easy to get wrong: swapping the source touches the GL
         // texture cache from the UI thread, and detaching used to dispose the engine for good.
@@ -233,6 +441,7 @@ public sealed class MapSamplePanel
             Foreground = Brushes.White,
             IsEnabled = city is not null,
         };
+        ToolTip.SetTip(trafficCheck, UiText.CityBakedTip);
         trafficCheck.IsCheckedChanged += (_, _) =>
         {
             _map.Engine.ShowMovers = trafficCheck.IsChecked == true;
@@ -240,15 +449,15 @@ public sealed class MapSamplePanel
         };
         if (city is not null)
         {
-            panel.Children.Add(Header("City"));
-            panel.Children.Add(new TextBlock
+            panel.Group("City", UiText.CityTip, expanded: false);
+            panel.Add(new TextBlock
             {
                 Foreground = Brushes.White, FontSize = 11, Margin = new Thickness(0, 0, 0, 4),
                 Text = $"{city.Name}: {city.BuildingCount} buildings, " +
                        $"{city.CarCount} cars, {city.WalkerCount} on foot\n" +
                        "Press \"Amsterdam 3D\" above to fly there.",
             });
-            panel.Children.Add(trafficCheck);
+            panel.Add(trafficCheck);
         }
 
         // ---- streamed 3D buildings -----------------------------------------
@@ -262,6 +471,7 @@ public sealed class MapSamplePanel
             Text = "Off. Footprints from OpenFreeMap, anywhere in the world.",
         };
         var worldBuildings = new CheckBox { Content = "World buildings  (B)", IsChecked = false, Foreground = Brushes.White };
+        ToolTip.SetTip(worldBuildings, UiText.WorldBuildingsTip);
         var buildingSourceLoading = false;
 
         async Task ApplyWorldBuildings()
@@ -297,9 +507,9 @@ public sealed class MapSamplePanel
 
         worldBuildings.IsCheckedChanged += async (_, _) => await ApplyWorldBuildings();
 
-        panel.Children.Add(Header("World buildings"));
-        panel.Children.Add(worldBuildings);
-        panel.Children.Add(worldBuildingsLabel);
+        panel.Add(Header("World buildings"));
+        panel.Add(worldBuildings);
+        panel.Add(worldBuildingsLabel);
 
         // ---- markers -------------------------------------------------------
         var markerLabel = new TextBlock
@@ -309,6 +519,7 @@ public sealed class MapSamplePanel
             Text = "Off. Pins stand on the terrain; click one.",
         };
         var markerCheck = new CheckBox { Content = "Markers  (M)", IsChecked = false, Foreground = Brushes.White };
+        ToolTip.SetTip(markerCheck, UiText.MarkersTip);
 
         void ApplyMarkers()
         {
@@ -328,9 +539,9 @@ public sealed class MapSamplePanel
             markerLabel.Text = $"Clicked: {marker.Id ?? "(unnamed)"}"
                              + (marker.GroundMetres is { } gm ? $"  at {gm:F0} m" : "");
 
-        panel.Children.Add(Header("Markers"));
-        panel.Children.Add(markerCheck);
-        panel.Children.Add(markerLabel);
+        panel.Add(Header("Markers"));
+        panel.Add(markerCheck);
+        panel.Add(markerLabel);
 
         // ---- optional graphics-card features ----------------------------------
         //
@@ -338,13 +549,17 @@ public sealed class MapSamplePanel
         // to honour a request: Avalonia reaches the card through ANGLE and Direct3D 11, which
         // offers a different set from the desktop driver WPF gets.
         var msaaBox = new ComboBox { Width = 180 };
+        ToolTip.SetTip(msaaBox, "Smooths the hard edges of buildings and terrain. Costs fill rate.");
         foreach (var label in new[] { "No antialiasing", "2x", "4x", "8x", "16x" }) msaaBox.Items.Add(label);
         msaaBox.SelectedIndex = 0;   // after the items: set before them, it does not take
 
         var anisoSlider = new Slider { Minimum = 1, Maximum = 16, Value = 8, Width = 180 };
+        ToolTip.SetTip(anisoSlider, "Sharpens tiles seen at a glancing angle, which is most of them at a tilt.");
         var anisoLabel = new TextBlock { Foreground = Brushes.White, FontSize = 11, Text = "Anisotropy 8x" };
         var gpuTimeCheck = new CheckBox { Content = "Measure GPU time  (G)", IsChecked = false, Foreground = Brushes.White };
+        ToolTip.SetTip(gpuTimeCheck, "Asks the card how long the frame took on it, rather than how long the CPU waited.");
         var vramCheck = new CheckBox { Content = "Size caches from VRAM", IsChecked = false, Foreground = Brushes.White };
+        ToolTip.SetTip(vramCheck, "Sizes the texture and mesh caches from the video memory this card reports free.");
         var gpuStatus = new TextBlock
         {
             Foreground = Brushes.LightGreen, FontSize = 10, TextWrapping = TextWrapping.Wrap,
@@ -364,20 +579,24 @@ public sealed class MapSamplePanel
         gpuTimeCheck.IsCheckedChanged += (_, _) => ApplyGpu();
         vramCheck.IsCheckedChanged += (_, _) => ApplyGpu();
 
-        panel.Children.Add(Header("Graphics card"));
-        panel.Children.Add(msaaBox);
-        panel.Children.Add(anisoLabel);
-        panel.Children.Add(anisoSlider);
-        panel.Children.Add(gpuTimeCheck);
-        panel.Children.Add(vramCheck);
-        panel.Children.Add(gpuStatus);
+        panel.Group("Graphics card", UiText.GpuTip, expanded: false);
+        panel.Add(msaaBox);
+        panel.Add(anisoLabel);
+        panel.Add(anisoSlider);
+        panel.Add(gpuTimeCheck);
+        panel.Add(vramCheck);
+        panel.Add(gpuStatus);
 
         var shadeCheck = new CheckBox { Content = "Hillshade  (H)", IsChecked = true, Foreground = Brushes.White };
+        ToolTip.SetTip(shadeCheck, UiText.ShadingTip);
         var shadeSlider = new Slider { Minimum = 0, Maximum = 1, Value = 0, Width = 180 };
+        ToolTip.SetTip(shadeSlider, UiText.ShadingTip);
         var shadeLabel = new TextBlock { Foreground = Brushes.White, FontSize = 11, Text = "Strength 0%" };
         var lightSlider = new Slider { Minimum = 0, Maximum = 360, Value = 315, Width = 180 };
+        ToolTip.SetTip(lightSlider, "Which way the light comes from, as a compass bearing. Ignored while the sun follows the clock.");
         var lightLabel = new TextBlock { Foreground = Brushes.White, FontSize = 11, Text = "Light from 315° (NW)" };
         var roadsCheck = new CheckBox { Content = "Roads and labels  (O)", IsChecked = false, Foreground = Brushes.White };
+        ToolTip.SetTip(roadsCheck, UiText.OverlayTip);
 
         // Factories, not instances: see SwapSource.
         // Shading strength travels with the basemap: aerial photography already carries the
@@ -424,7 +643,7 @@ public sealed class MapSamplePanel
             && double.TryParse(shade, System.Globalization.CultureInfo.InvariantCulture, out var sv0))
             shadeOverride = Math.Clamp(sv0, 0, 1);
 
-        panel.Children.Add(Header("Basemap  (S)"));
+        panel.Group("Basemap", UiText.BasemapTip, expanded: false);
         var basemapNames = new string[basemaps.Length];
         for (int i = 0; i < basemaps.Length; i++) basemapNames[i] = basemaps[i].Label;
         var basemapBox = new ComboBox
@@ -434,6 +653,7 @@ public sealed class MapSamplePanel
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Margin = new Thickness(0, 4, 0, 0),
         };
+        ToolTip.SetTip(basemapBox, UiText.BasemapListTip);
 
         // Two guards, because both of these fire handlers that would otherwise do the work twice.
         // A second ApplyBasemap is not merely wasted: each one builds a fresh loader, so the first
@@ -481,14 +701,16 @@ public sealed class MapSamplePanel
         // SelectionChanged is not the last word: closing the drop-down can take focus back
         // afterwards, so hand it over again once the popup has gone.
         basemapBox.DropDownClosed += (_, _) => _map.FocusMap();
-        panel.Children.Add(basemapBox);
+        panel.Add(basemapBox);
 
         void SwapSource() => SelectBasemap(basemapIndex + 1);
 
-        panel.Children.Add(Header("Spin"));
+        panel.Add(Header("Spin"));
         var spinCheck = new CheckBox { Content = "Rotate the view  (Space)", Foreground = Brushes.White };
+        ToolTip.SetTip(spinCheck, UiText.SpinTip);
         var spinLabel = new TextBlock { Foreground = Brushes.White, FontSize = 11, Text = "12 deg/s" };
         var spinSlider = new Slider { Minimum = 2, Maximum = 60, Value = 12, Width = 180 };
+        ToolTip.SetTip(spinSlider, UiText.SpinRateTip);
         void ApplySpin()
         {
             // Driven by the engine from the frame delta, so it turns at the same rate whatever
@@ -499,21 +721,23 @@ public sealed class MapSamplePanel
         }
         spinCheck.IsCheckedChanged += (_, _) => ApplySpin();
         spinSlider.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) ApplySpin(); };
-        panel.Children.Add(spinCheck);
-        panel.Children.Add(spinLabel);
-        panel.Children.Add(spinSlider);
+        panel.Add(spinCheck);
+        panel.Add(spinLabel);
+        panel.Add(spinSlider);
 
         // ---- the sun -------------------------------------------------------
         //
         // In the shared panel because it works on every backend: it only moves the light that
         // all three already use. The ray-traced shadows below need Vulkan, and say so there
         // rather than being hidden.
-        panel.Children.Add(Header("Sun"));
+        panel.Group("Light", UiText.LightTip, expanded: false);
         var sunCheck = new CheckBox { Content = "Follow the real sun", Foreground = Brushes.White };
+        ToolTip.SetTip(sunCheck, UiText.SunTip);
         var sunTimeLabel = Note("");
         var speedLabel = Note("Speed 1x");
         var speeds = new[] { 1.0, 4.0, 16.0, 64.0, 256.0 };
         var speedBox = new ComboBox { Width = 180 };
+        ToolTip.SetTip(speedBox, UiText.SunSpeedTip);
         foreach (var sp in speeds) speedBox.Items.Add($"{sp:0}x");
         speedBox.SelectedIndex = 0;
         var sunNote = Note("Drives the light from the time of day and where on the earth the view "
@@ -532,8 +756,10 @@ public sealed class MapSamplePanel
         speedBox.SelectionChanged += (_, _) => ApplySun();
 
         var sunNow = new Button { Content = "Set to now", Margin = new Thickness(0, 4, 0, 0) };
+        ToolTip.SetTip(sunNow, "Set the clock back to the real time now.");
         sunNow.Click += (_, _) => _map.Engine.Sun.SetTime(DateTimeOffset.UtcNow);
         var sunDawn = new Button { Content = "Jump to dawn", Margin = new Thickness(4, 4, 0, 0) };
+        ToolTip.SetTip(sunDawn, "Jump to the next sunrise here, which is when the shadows are longest.");
         sunDawn.Click += (_, _) =>
         {
             // The actual sunrise where the view is, searched for rather than assumed to be six
@@ -557,54 +783,58 @@ public sealed class MapSamplePanel
                 sunTimeLabel.Text = "the sun does not rise here at this time of year";
             }
         };
-        panel.Children.Add(sunCheck);
-        panel.Children.Add(sunNote);
-        panel.Children.Add(speedLabel);
-        panel.Children.Add(speedBox);
+        panel.Add(sunCheck);
+        panel.Add(sunNote);
+        panel.Add(speedLabel);
+        panel.Add(speedBox);
         // The same six-hour nudges WPF and both web heads have, so every head can reach night
         // without waiting for one.
         var sunBack = new Button { Content = "-6h", Margin = new Thickness(0, 4, 0, 0) };
+        ToolTip.SetTip(sunBack, "Wind the clock back six hours.");
         var sunForward = new Button { Content = "+6h", Margin = new Thickness(4, 4, 0, 0) };
+        ToolTip.SetTip(sunForward, "Wind the clock on six hours.");
         sunBack.Click += (_, _) => { sunCheck.IsChecked = true; _map.Engine.Sun.SetTime(_map.Engine.Sun.Now.AddHours(-6)); };
         sunForward.Click += (_, _) => { sunCheck.IsChecked = true; _map.Engine.Sun.SetTime(_map.Engine.Sun.Now.AddHours(6)); };
-        panel.Children.Add(new WrapPanel { Children = { sunNow, sunDawn, sunBack, sunForward } });
-        panel.Children.Add(sunTimeLabel);
+        panel.Add(new WrapPanel { Children = { sunNow, sunDawn, sunBack, sunForward } });
+        panel.Add(sunTimeLabel);
         _sunTimeLabel = sunTimeLabel;
 
         // ---- ray-traced shadows --------------------------------------------
-        panel.Children.Add(Header("Ray-traced shadows"));
-        panel.Children.Add(Note("Vulkan only. Relief shading asks which way the ground faces; "
+        panel.Add(Header("Ray-traced shadows"));
+        panel.Add(Note("Vulkan only. Relief shading asks which way the ground faces; "
                               + "this asks what stands between it and the sun, so a mountain can "
                               + "shade the valley beyond it. Lower the sun to see it."));
         var shadowLabel = Note("Off");
         var shadowSlider = new Slider { Minimum = 0, Maximum = 1, Value = 0, Width = 180 };
+        ToolTip.SetTip(shadowSlider, UiText.ShadowTip);
         shadowSlider.PropertyChanged += (_, e) =>
         {
             if (e.Property != RangeBase.ValueProperty) return;
             _map.Engine.Gpu.RayTracedShadows = (float)shadowSlider.Value;
             shadowLabel.Text = shadowSlider.Value <= 0.001 ? "Off" : $"Strength {shadowSlider.Value:F2}";
         };
-        panel.Children.Add(shadowLabel);
-        panel.Children.Add(shadowSlider);
+        panel.Add(shadowLabel);
+        panel.Add(shadowSlider);
 
         // ---- building facades ----------------------------------------------
-        panel.Children.Add(Header("Building facades"));
-        panel.Children.Add(Note("Windows, mullions, floor bands and a little grain, worked out "
+        panel.Add(Header("Building facades"));
+        panel.Add(Note("Windows, mullions, floor bands and a little grain, worked out "
                               + "in the shader from where each pixel sits on the wall — no "
                               + "texture files. Some windows light up after dark. Vulkan only "
                               + "so far; the other backends say so rather than doing nothing."));
         var facadeLabel = Note("Off");
         var facadeSlider = new Slider { Minimum = 0, Maximum = 1, Value = 0, Width = 180 };
+        ToolTip.SetTip(facadeSlider, UiText.FacadeTip);
         facadeSlider.PropertyChanged += (_, e) =>
         {
             if (e.Property != RangeBase.ValueProperty) return;
             _map.Engine.Gpu.BuildingFacades = (float)facadeSlider.Value;
             facadeLabel.Text = facadeSlider.Value <= 0.001 ? "Off" : $"Strength {facadeSlider.Value:F2}";
         };
-        panel.Children.Add(facadeLabel);
-        panel.Children.Add(facadeSlider);
+        panel.Add(facadeLabel);
+        panel.Add(facadeSlider);
 
-        panel.Children.Add(Header("Relief shading"));
+        panel.Add(Header("Relief shading"));
 
         void ApplyShading()
         {
@@ -629,14 +859,15 @@ public sealed class MapSamplePanel
         shadeCheck.IsCheckedChanged += (_, _) => ApplyShading();
         shadeSlider.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) ApplyShading(); };
         lightSlider.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) ApplyShading(); };
-        panel.Children.Add(shadeCheck);
-        panel.Children.Add(shadeLabel);
-        panel.Children.Add(shadeSlider);
-        panel.Children.Add(lightLabel);
-        panel.Children.Add(lightSlider);
+        panel.Add(shadeCheck);
+        panel.Add(shadeLabel);
+        panel.Add(shadeSlider);
+        panel.Add(lightLabel);
+        panel.Add(lightSlider);
 
-        panel.Children.Add(Header("Overlay"));
+        panel.Add(Header("Overlay"));
         var roadsOpacity = new Slider { Minimum = 0, Maximum = 1, Value = 1, Width = 180 };
+        ToolTip.SetTip(roadsOpacity, "How strongly the overlay is drawn over the basemap.");
         var roadsLabel = new TextBlock { Foreground = Brushes.White, FontSize = 11, Text = "Road opacity 100%" };
         void ApplyOpacity()
         {
@@ -656,11 +887,12 @@ public sealed class MapSamplePanel
         }
         roadsCheck.IsCheckedChanged += (_, _) => { if (!applyingBasemap) ApplyRoads(); };
         roadsOpacity.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) ApplyOpacity(); };
-        panel.Children.Add(roadsCheck);
-        panel.Children.Add(roadsLabel);
-        panel.Children.Add(roadsOpacity);
+        panel.Add(roadsCheck);
+        panel.Add(roadsLabel);
+        panel.Add(roadsOpacity);
 
         var detachButton = new Button { Content = "Detach / re-attach  (R)", Margin = new Thickness(0, 4, 0, 0) };
+        ToolTip.SetTip(detachButton, UiText.DetachTip);
         async Task DetachReattach()
         {
             root.Children.Remove(_map.AsControl);
@@ -669,9 +901,15 @@ public sealed class MapSamplePanel
             _map.FocusMap();
         }
         detachButton.Click += async (_, _) => await DetachReattach();
-        panel.Children.Add(detachButton);
+        panel.Add(detachButton);
 
         // Same actions from the keyboard, which also makes them scriptable.
+        // Forward handles, for the same reason refreshAttribution above is one: the key handler
+        // has to exist before the controls it reaches, because the draw section and the panel's
+        // own scroller are built further down.
+        Action? toggleDraw = null;
+        Action? togglePanel = null;
+
         root.AddHandler(InputElement.KeyDownEvent, async (object? _, KeyEventArgs e) =>
         {
             if (e.Key == Key.T) { terrainCheck.IsChecked = terrainCheck.IsChecked != true; e.Handled = true; }
@@ -683,6 +921,8 @@ public sealed class MapSamplePanel
             else if (e.Key == Key.B) { worldBuildings.IsChecked = worldBuildings.IsChecked != true; e.Handled = true; }
             else if (e.Key == Key.G) { gpuTimeCheck.IsChecked = gpuTimeCheck.IsChecked != true; e.Handled = true; }
             else if (e.Key == Key.Space) { spinCheck.IsChecked = spinCheck.IsChecked != true; e.Handled = true; }
+            else if (e.Key == Key.D && toggleDraw is not null) { toggleDraw(); e.Handled = true; }
+            else if (e.Key == Key.F2 && togglePanel is not null) { togglePanel(); e.Handled = true; }
             else if (e.Key == Key.R) { await DetachReattach(); e.Handled = true; }
         }, RoutingStrategies.Tunnel);
 
@@ -707,35 +947,197 @@ public sealed class MapSamplePanel
         ApplyBasemapShading();
 
         if (extraSections is not null)
-            foreach (var section in extraSections) panel.Children.Add(section);
+            foreach (var section in extraSections) panel.Add(section);
 
-        panel.Children.Add(Header("Frame"));
-        panel.Children.Add(_stats);
-        panel.Children.Add(Header("Context"));
-        panel.Children.Add(_glInfo);
-        panel.Children.Add(new TextBlock
+        // ---- drawing a path ----------------------------------------------------------
+        // The engine's shape layer draped on the terrain, driven by clicking. Saving writes
+        // GeoJSON or GPX; loading reads either, including the parts of those formats this panel
+        // never writes — a MultiPolygon with holes in it, a GPX file of several track segments.
+        var drawCheck = new CheckBox { Content = "Draw a path  (D)", Foreground = Brushes.White };
+        ToolTip.SetTip(drawCheck, UiText.DrawModeTip);
+        var drawNote = new TextBlock
+        {
+            Foreground = Brushes.Gray, FontSize = 10, TextWrapping = TextWrapping.Wrap,
+            Text = "Off. Dragging pans the map.",
+        };
+        var pathPoints = new List<Mapsui.MPoint>();
+        MapShape? pathShape = null;
+
+        void RedrawPath()
+        {
+            if (pathShape is not null) _map.Engine.Shapes.Remove(pathShape);
+            pathShape = null;
+            if (pathPoints.Count >= 2)
+            {
+                pathShape = new MapShape
+                {
+                    Id = "drawn path",
+                    Kind = ShapeKind.Polyline,
+                    Points = pathPoints.ToArray(),
+                    Stroke = new ShapeColour(1f, 0.35f, 0.15f),
+                    StrokeWidthPixels = 5,
+                };
+                _map.Engine.Shapes.Add(pathShape);
+            }
+            else if (pathPoints.Count == 1)
+            {
+                pathShape = new MapShape
+                {
+                    Id = "drawn path",
+                    Kind = ShapeKind.Point,
+                    Points = pathPoints.ToArray(),
+                    Stroke = new ShapeColour(1f, 0.35f, 0.15f),
+                    StrokeWidthPixels = 6,
+                };
+                _map.Engine.Shapes.Add(pathShape);
+            }
+            drawNote.Text = drawCheck.IsChecked == true
+                ? $"On. {pathPoints.Count} point{(pathPoints.Count == 1 ? "" : "s")}; click the map to add another."
+                : $"Off. {pathPoints.Count} point{(pathPoints.Count == 1 ? "" : "s")} drawn.";
+            _map.Engine.InvalidateNow();
+        }
+
+        drawCheck.IsCheckedChanged += (_, _) =>
+        {
+            _map.Input.DrawMode = drawCheck.IsChecked == true;
+            RedrawPath();
+            _map.FocusMap();
+        };
+        _map.Input.GroundClicked += p =>
+        {
+            pathPoints.Add(p);
+            RedrawPath();
+        };
+
+        var drawButtons = new WrapPanel();
+        Button DrawButton(string text, string tip, Action action)
+        {
+            var b = new Button { Content = text, Margin = new Thickness(0, 0, 4, 4), FontSize = 11 };
+            ToolTip.SetTip(b, tip);
+            b.Click += (_, _) => action();
+            drawButtons.Children.Add(b);
+            return b;
+        }
+
+        var drawResult = new TextBlock
+        {
+            Foreground = Brushes.LightGray, FontSize = 10, TextWrapping = TextWrapping.Wrap,
+        };
+
+        DrawButton("Undo", "Remove the last point of the path.", () =>
+        {
+            if (pathPoints.Count > 0) pathPoints.RemoveAt(pathPoints.Count - 1);
+            RedrawPath();
+        });
+        DrawButton("Clear", UiText.ClearTip, () =>
+        {
+            pathPoints.Clear();
+            pathShape = null;
+            _map.Engine.Shapes.Clear();
+            RedrawPath();
+            drawResult.Text = "";
+        });
+        DrawButton("Save GeoJSON", UiText.SaveTip, () => SaveShapes("geojson", drawResult));
+        DrawButton("Save GPX", UiText.SaveTip, () => SaveShapes("gpx", drawResult));
+        DrawButton("Load…", UiText.LoadTip, () => LoadShapes(drawResult, pathPoints, () =>
+        {
+            pathShape = null;
+            RedrawPath();
+        }));
+
+        toggleDraw = () => drawCheck.IsChecked = drawCheck.IsChecked != true;
+
+        panel.Group(UiText.DrawTitle, UiText.DrawTip, expanded: false);
+        panel.Add(drawCheck);
+        panel.Add(drawNote);
+        panel.Add(drawButtons);
+        panel.Add(drawResult);
+
+        panel.Group("Readout", UiText.ReadoutTip, expanded: false);
+        panel.Add(_pointerReadout);
+        panel.Add(_stats);
+        panel.Add(Header("Context"));
+        panel.Add(_glInfo);
+        panel.Add(new TextBlock
         {
             Foreground = Brushes.Gray,
             FontSize = 11,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 8, 0, 0),
-            Text = "Drag to pan · wheel to zoom · right-drag to tilt and rotate · keys 2 / 3, PgUp / PgDn, arrows"
+            Text = "Drag to pan · wheel to zoom · right-drag to tilt and rotate\n"
+                 + "2 / 3 flat or tilted · PgUp / PgDn tilt · arrows turn · F2 hides this panel"
         });
-        panel.Children.Add(Header("Attribution"));
-        panel.Children.Add(_attribution);
+        panel.Group("Credits", UiText.AboutTip, expanded: false);
+        panel.Add(_attribution);
 
         // The panel outgrew the window once terrain controls arrived.
         var panelScroll = new ScrollViewer
         {
-            Content = panel,
+            Content = panel.Root,
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Stretch,
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             MaxHeight = 760,
             Width = 330
         };
+        // ---- hiding the panel --------------------------------------------------------
+        // The panel covers a third of a small window. F2 or the button puts it away; a small
+        // tab stays behind so it can be brought back without knowing the key.
+        var showButton = new Button
+        {
+            Content = "› Controls",
+            FontSize = 11,
+            IsVisible = false,
+            Margin = new Thickness(8),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            VerticalAlignment = VerticalAlignment.Top,
+            Background = new SolidColorBrush(Color.FromArgb(205, 18, 22, 28)),
+            Foreground = Brushes.White,
+        };
+        ToolTip.SetTip(showButton, UiText.HideTip);
+
+        var hideButton = new Button
+        {
+            Content = "‹ Hide",
+            FontSize = 11,
+            Margin = new Thickness(0, 0, 0, 4),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Background = Brushes.Transparent,
+            Foreground = Brushes.LightGray,
+        };
+        ToolTip.SetTip(hideButton, UiText.HideTip);
+        panel.Root.Children.Insert(0, hideButton);
+
+        void SetPanelVisible(bool visible)
+        {
+            panelScroll.IsVisible = visible;
+            showButton.IsVisible = !visible;
+            // Focus goes back to the map, or the next key press lands on a button nobody can see.
+            _map.FocusMap();
+        }
+        hideButton.Click += (_, _) => SetPanelVisible(false);
+        showButton.Click += (_, _) => SetPanelVisible(true);
+        togglePanel = () => SetPanelVisible(!panelScroll.IsVisible);
+
+        // Where the pointer is on the ground. The engine ray-marches the terrain for this, so it
+        // is the elevation actually drawn rather than a plane through the view centre.
+        _map.Input.PointerOverGround += (_, ground) =>
+        {
+            if (ground is null)
+            {
+                _pointerReadout.Text = "past the horizon";
+                return;
+            }
+            var (lon, lat) = MapGl.Geo.GeoJson.ToLonLat(ground.X, ground.Y);
+            var metres = _map.Engine.GroundMetresAt(ground.X, ground.Y);
+            _pointerReadout.Text = $"{Math.Abs(lat):F5}°{(lat >= 0 ? 'N' : 'S')}"
+                                 + $"  {Math.Abs(lon):F5}°{(lon >= 0 ? 'E' : 'W')}"
+                                 + (metres is { } m ? $"   {m:F0} m" : "   elevation loading");
+        };
+
         root.Children.Add(_map.AsControl);
         root.Children.Add(panelScroll);
+        root.Children.Add(showButton);
 
         // Refresh the readout on a timer rather than per frame, so it never drives rendering.
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
