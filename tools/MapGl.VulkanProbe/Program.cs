@@ -191,7 +191,11 @@ public class VulkanSurfaceControl : Control
             await _surface.UpdateWithSemaphoresAsync(_imported, _renderFinished!, _compositorFinished!);
             if (_frame == 1) Say("first frame presented");
             if (_frame % 20 == 0)
-                Say($"frames presented: {_frame}   validation: {_vk!.ValidationErrors} errors, {_vk.ValidationWarnings} warnings");
+                // "0 errors" with no layer loaded means nothing was checked, not that nothing
+                // was wrong, and the two read identically if you do not say so.
+                Say(_vk!.ValidationLayerMissing
+                    ? $"frames presented: {_frame}   validation: NOT RUN (VK_LAYER_KHRONOS_validation is not installed)"
+                    : $"frames presented: {_frame}   validation: {_vk.ValidationErrors} errors, {_vk.ValidationWarnings} warnings");
         }
         catch (Exception ex) { Say("render failed: " + ex.Message); Console.WriteLine(ex); }
         finally { _busy = false; }

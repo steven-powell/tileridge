@@ -154,7 +154,12 @@ void main()
     // Buildings keep a little more light at night than the ground does: a city is never truly
     // black, and without this the towers lost their silhouettes entirely and the lit windows
     // floated in nothing.
-    vec3 night = vColor * 0.42 * vec3(0.10, 0.12, 0.18) * (pc.light.w > 0.0 ? 2.1 : 1.0);
+    //
+    // Scaled by the facade strength, deliberately. It exists to give the lit windows something
+    // to sit against, so with facades off it should not apply — and it must not, because
+    // OpenGL's scene shader has no facades and the two backends are compared pixel for pixel.
+    float cityFloor = 1.0 + 1.1 * clamp(pc.fade.w, 0.0, 1.0) * step(0.001, pc.light.w);
+    vec3 night = vColor * 0.42 * vec3(0.10, 0.12, 0.18) * cityFloor;
     // Lit windows are added after the night mix, because they are light coming out of the
     // building rather than sunlight falling on it: the darker it gets, the more they matter.
     fragColor = vec4(mix(night, surface, pc.fade.z) + glow, vFade);

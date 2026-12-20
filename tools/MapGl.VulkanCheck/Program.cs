@@ -30,8 +30,14 @@ bool shadowsLiveInDuskSweep = false;
 bool facadesChangeTheWall = false;
 bool facadesFadeWithDistance = false;
 bool facadesLightUpAtNight = false;
+bool roofsStayDark = false;
+long warmerPixelsReported = 0;
+bool exaggerationSurvives = false;
 bool buildingsCastShadows = false;
 bool buildingShadowsFollowTheSun = false;
+bool shadowsArriveOnDemand = false;
+byte[]? nightScene = null;
+byte[]? nightSceneGl = null;
 int shadowPanErrors = -1;
 var manhattan = ToMercator(-73.9855, 40.7580);
 var scene = args.Contains("--scene");   // buildings, traffic and markers rather than bare terrain
@@ -410,6 +416,8 @@ var vkPixels = new byte[Width * Height * 4];
             Console.WriteLine($"              total {cost.BuildMs,7:F1} ms, worst single tile"
                 + $" {cost.LargestBuildMs,6:F1} ms over {cost.LargestTriangles} triangles");
         }
+        Console.WriteLine($"  mesh geometry kept on the CPU for occluders:"
+            + $" {device.OccluderSourceBytes / (1024.0 * 1024.0):F1} MB");
         var free = device.FreeVideoMemoryMb;
         Console.WriteLine($"  free video memory: {free?.ToString() ?? "unknown"} MB");
     }
@@ -512,6 +520,20 @@ if (scene)
     // Allowed a little more movement than flat shading, not several times more.
     facadesFadeWithDistance = crawlTextured < crawlPlain + 0.004;
     facadesLightUpAtNight = warmerPixels > 200;
+    warmerPixelsReported = warmerPixels;
+
+    // Roofs, in the ordinary tilted view rather than straight down.
+    //
+    // The glow was first computed from the wall pattern without asking which way the surface
+    // faced, and laid bright bars across every flat roof. Counting warm pixels catches it only
+    // because the roofs add to the count: 42,554 of them without the (1 - upness) factor, and
+    // 32,217 with it, in this view. The bound sits between the two and is break-tested.
+    //
+    // Looking straight down does NOT catch it, which is where this check started: with every
+    // pane forced lit and the factor removed it still read zero, while 227,325 pixels showed
+    // the roof mottle, so roofs were plainly in view. A bound on the tilted view is the thing
+    // that actually fails when the factor goes.
+    roofsStayDark = warmerPixels < 37000;
 }
 
     // ---- buildings as occluders ----
@@ -582,6 +604,49 @@ if (scene)
         }
         Console.WriteLine($"  turning the sun around: {movedAway} pixels left the shade, {stayed} stayed in it");
 
+        // ---- the same thing on a host that draws only when asked ----
+        //
+        // Every capture above loops frames, which no real host does: Avalonia and WPF draw when
+        // something asks them to. Occluders are collected during the draws and the structure for
+        // the frame was recorded before them, so a shadow appears one frame later — and on a
+        // settled city there is no later frame unless the engine asks for one.
+        // The per-frame build cap asks for another frame when it is hit, which would carry this
+        // test on its own and hide whether a built occluder asks for the frame that uses it. The
+        // cap is lifted so it cannot: this is also the ordinary case for a small city, where
+        // there are fewer tiles than the cap and it never trips.
+        var capWas = device.MaxOccluderBuildsPerFrame;
+        device.MaxOccluderBuildsPerFrame = 10000;
+        engine.Gpu.RayTracedShadows = 0f;
+        for (var i = 0; i < 40; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+        Thread.Sleep(400);
+        var settled = new byte[Width * Height * 4];
+        device.Readback(settled);
+
+        var asked = false;
+        void OnAsk() => asked = true;
+        engine.InvalidateRequested += OnAsk;
+        engine.Gpu.RayTracedShadows = 0.85f;
+        // One frame for the change, then frames ONLY while the engine keeps asking for them.
+        asked = true;
+        var onDemandFrames = 0;
+        while (asked && onDemandFrames < 400)
+        {
+            asked = false;
+            engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+            onDemandFrames++;
+            Thread.Sleep(4);
+        }
+        engine.InvalidateRequested -= OnAsk;
+        device.MaxOccluderBuildsPerFrame = capWas;
+        var onDemand = new byte[Width * Height * 4];
+        device.Readback(onDemand);
+        long onDemandDark = 0;
+        for (var i = 0; i < settled.Length; i += 4) if (settled[i] - onDemand[i] > 12) onDemandDark++;
+        var onDemandFraction = (double)onDemandDark / (Width * Height);
+        Console.WriteLine($"  drawing only when asked: {onDemandFrames} frames,"
+            + $" {onDemandFraction:P1} of the frame in shade");
+        shadowsArriveOnDemand = onDemandFraction > 0.03;
+
         buildingsCastShadows = shadowFraction > 0.03;
         // A fifth of the shade, not a majority of it. Between towers this close together a good
         // deal of the street is in a permanent well and is shaded whichever way the sun points,
@@ -590,6 +655,31 @@ if (scene)
         // actually for is that the shade depends on where the sun is at all.
         var shadeTotal = movedAway + stayed;
         buildingShadowsFollowTheSun = shadeTotal > 0 && movedAway > shadeTotal / 5;
+
+        // The exaggeration slider with shadows on. Building geometry carries the ground folded
+        // in, so every structure has to be rebuilt when it moves — the one case terrain does not
+        // have, and the one most likely to leave shadows standing where the ground used to be.
+        // The reference is taken HERE, not reused from above: the sun was moved for the test
+        // before this one, so comparing against the earlier frame measured the light, not the
+        // rebuild, and read 39.88%.
+        var beforeExaggeration = ShotRt();
+        var exaggerationWas = engine.TerrainOptions.Exaggeration;
+        engine.TerrainOptions.Exaggeration = exaggerationWas * 2.5;
+        var stretched = ShotRt();
+        long stretchedDiff = 0;
+        for (var i = 0; i < stretched.Length; i += 4)
+            if (Math.Abs(beforeExaggeration[i] - stretched[i]) > 8) stretchedDiff++;
+        engine.TerrainOptions.Exaggeration = exaggerationWas;
+        var backAgain = ShotRt();
+        long exaggerationDiff = 0;
+        for (var i = 0; i < beforeExaggeration.Length; i += 4)
+            if (Math.Abs(beforeExaggeration[i] - backAgain[i]) > 8) exaggerationDiff++;
+        Console.WriteLine($"  stretching the ground 2.5x moved {(double)stretchedDiff / (Width * Height):P1}"
+            + " of the frame, so the slider was doing something");
+        var exaggerationFraction = (double)exaggerationDiff / (Width * Height);
+        Console.WriteLine($"  exaggeration out and back with shadows on: {exaggerationFraction:P2} of pixels differ"
+            + $" from before, {context.ValidationErrors} validation errors");
+        exaggerationSurvives = exaggerationFraction < 0.02 && context.ValidationErrors == 0;
 
         // One wider frame to look at. The measurement above is deliberately close in, where a
         // tower fills half the view; this is the picture the feature is for.
@@ -607,6 +697,39 @@ if (scene)
         engine.TerrainOptions.HillshadeStrength = shadeWas;
         engine.TerrainOptions.LightAzimuthDegrees = 315;
         engine.Gpu.RayTracedShadows = 0f;
+    }
+
+    // The two backends must still agree after dark, where the scene shader's night floor lives.
+    // Vulkan gained a brighter floor for buildings when facades are on, and OpenGL has no
+    // facades; this is where that would show if it were not tied to the facade strength.
+    if (scene)
+    {
+        // Put back exactly where Configure left it. Everything above moves the camera — the
+        // crawl test slides it a third of a pixel, the shadow test pulls out four times and
+        // back — and the first version of this compared two different viewpoints and called the
+        // 8.1% difference a shader divergence.
+        engine.Camera.CenterX = manhattan.X;
+        engine.Camera.CenterY = manhattan.Y;
+        engine.Camera.Resolution = 0.5;
+        engine.Camera.Pitch = 62;
+        engine.Camera.Bearing = 25;
+        engine.Gpu.BuildingFacades = 0f;
+        engine.SetDaylightForTest(0f);
+        // Settled until the picture stops moving. The shadow section above pulled the camera
+        // out and back, so the tiles for this view have to come round again; thirty frames read
+        // 8.1% different from OpenGL purely because they had not.
+        var vkNight = new byte[Width * Height * 4];
+        var nightPrev = new byte[Width * Height * 4];
+        for (var attempt = 0; attempt < 50; attempt++)
+        {
+            for (var i = 0; i < 4; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+            device.Readback(vkNight);
+            if (attempt > 0 && vkNight.AsSpan().SequenceEqual(nightPrev)) break;
+            vkNight.CopyTo(nightPrev, 0);
+            Thread.Sleep(40);
+        }
+        nightScene = vkNight;
+        engine.SetDaylightForTest(null);
     }
 
     var pool = device.BufferPoolCounts;
@@ -655,6 +778,27 @@ var glPixels = new byte[Width * Height * 4];
             gl.ReadPixels(0, 0, (uint)Width, (uint)Height, Silk.NET.OpenGL.PixelFormat.Rgba,
                 Silk.NET.OpenGL.PixelType.UnsignedByte, p);
     }
+    // The same frame after dark, to compare with Vulkan's. The scene shader's night floor is
+    // the one place the two were allowed to drift.
+    if (scene)
+    {
+        engine.SetDaylightForTest(0f);
+        for (var i = 0; i < 30; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+        var raw = new byte[Width * Height * 4];
+        unsafe
+        {
+            fixed (byte* p = raw)
+                gl.ReadPixels(0, 0, (uint)Width, (uint)Height, Silk.NET.OpenGL.PixelFormat.Rgba,
+                    Silk.NET.OpenGL.PixelType.UnsignedByte, p);
+        }
+        // GL reads bottom-up; the Vulkan readback is top-down.
+        nightSceneGl = new byte[raw.Length];
+        var rowBytes = Width * 4;
+        for (var y = 0; y < Height; y++)
+            Array.Copy(raw, (Height - 1 - y) * rowBytes, nightSceneGl, y * rowBytes, rowBytes);
+        engine.SetDaylightForTest(null);
+    }
+
     glPan = Pan(engine, Width, Height, 240);
     // GL reads bottom-up; the Vulkan readback is already top-down.
     SavePng(glPixels, Width, Height, Path.Combine(outDir, scene ? "gl-scene.png" : "gl.png"), flip: true);
@@ -723,11 +867,43 @@ if (scene)
             : "the pattern crawls when the camera moves a fraction of a pixel");
     failures += Check("windows light up at night, and not on the roofs",
         facadesLightUpAtNight, facadesLightUpAtNight ? "lit panes found" : "no lit windows");
+    failures += Check("no window light lands on a flat roof",
+        roofsStayDark,
+        roofsStayDark ? $"{warmerPixelsReported} lit pixels, under the 37,000 that roofs would add"
+                      : $"{warmerPixelsReported} lit pixels: roofs are glowing like walls");
 
     if (context.SupportsRayQuery)
     {
         failures += Check("buildings cast ray-traced shadows on the ground",
             buildingsCastShadows, buildingsCastShadows ? "a real part of the street is in shade" : "nothing darkened");
+        if (nightScene is not null && nightSceneGl is not null)
+    {
+        long nightDiff = 0;
+        for (var i = 0; i < nightScene.Length; i += 4)
+            if (Math.Abs(nightScene[i] - nightSceneGl[i]) > 8) nightDiff++;
+        var nightFraction = (double)nightDiff / (Width * Height);
+        long nightSum = 0;
+        for (var i = 0; i < nightScene.Length; i += 4)
+            for (var c = 0; c < 3; c++) nightSum += Math.Abs(nightScene[i + c] - nightSceneGl[i + c]);
+        var nightDiffImage = new byte[nightScene.Length];
+        for (var i = 0; i < nightScene.Length; i += 4)
+        {
+            for (var c = 0; c < 3; c++)
+                nightDiffImage[i + c] = (byte)Math.Min(255, Math.Abs(nightScene[i + c] - nightSceneGl[i + c]) * 12);
+            nightDiffImage[i + 3] = 255;
+        }
+        SavePng(nightDiffImage, Width, Height, Path.Combine(outDir, "night-diff.png"), flip: false);
+        SavePng(nightScene, Width, Height, Path.Combine(outDir, "night-vk.png"), flip: false);
+        SavePng(nightSceneGl, Width, Height, Path.Combine(outDir, "night-gl.png"), flip: false);
+        Console.WriteLine($"  the two backends after dark: {nightFraction:P2} of pixels differ,"
+            + $" mean channel difference {(double)nightSum / (Width * Height * 3):F3} of 255");
+        failures += Check("the two backends agree after dark as well as by day",
+            nightFraction < 0.03, $"{nightFraction:P2} of pixels differ at daylight 0");
+    }
+
+    failures += Check("shadows appear on a host that draws only when asked",
+            shadowsArriveOnDemand,
+            shadowsArriveOnDemand ? "the engine asked for the frames it needed" : "nothing happened without being kicked");
         failures += Check("building shadows move when the sun does",
             buildingShadowsFollowTheSun,
             buildingShadowsFollowTheSun

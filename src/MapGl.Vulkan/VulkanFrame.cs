@@ -325,8 +325,10 @@ public sealed unsafe partial class VulkanGlDevice
             if (d.InstanceCount <= 0 || !_meshes.TryGetValue(d.Mesh, out var mesh)) continue;
             if (!_buffers.TryGetValue(d.InstanceBuffer, out var instances)) continue;
 
-            // Collected for the NEXT frame's structure, as terrain occluders are: the top-level
-            // structure for this frame was built before any of these draws were recorded.
+            // For this frame, not the next one. The top-level structure is built in EndFrame
+            // into the setup buffer, which is submitted ahead of the drawing, so a tile
+            // collected here is already an occluder for the very frame that draws it. Checked:
+            // switching shadows on over a settled city needs exactly one frame.
             CollectBuildingOccluder(d, frame);
 
             sceneBuffers[0] = mesh.Vertices.Handle;

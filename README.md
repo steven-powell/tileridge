@@ -1462,6 +1462,17 @@ offset and the vertical scale — goes into the top-level transform, exactly as 
 Only single-instance draws become occluders. A building tile is one instance; traffic is hundreds
 whose positions live only on the GPU and move every frame.
 
+**The cost is 16.5 MB of CPU memory over Manhattan**, four floats a vertex, and it is paid on any
+card that can trace whether or not shadows are ever switched on: the meshes arrive long before
+the slider is touched, and the drawn buffer interleaves normals so it cannot be read as
+positions. Moving the exaggeration rebuilds every one of them; stretching the ground 2.5x and
+back moves 5.4% of the frame and returns to 0.00% difference, with no validation error.
+
+The structure is built in `EndFrame` into a setup buffer that is submitted ahead of the drawing,
+so a tile collected during the draws is already an occluder for the very frame that drew it.
+Switching shadows on over a settled city takes exactly one frame, which matters because every
+host here draws only when something asks it to.
+
 Measured in midtown Manhattan at 0.5 m/px: **4.3% of the frame darkens, 31 occluders**, where the
 same view with buildings left out of the structure darkens **0.0%** — flat ground casts nothing.
 
@@ -1630,10 +1641,8 @@ turned off entirely.
 Switching it on has to build a structure for everything already resident. All at once that
 stalled a frame for 107 ms, so it is spread over frames at `MaxOccluderBuildsPerFrame`.
 
-**Buildings cast too, as of now.** Terrain and buildings both go into the structure: their mesh keeps the ground height in a
-separate vertex attribute scaled by a per-frame uniform, so the geometry an acceleration
-structure needs has to be baked rather than pointed at. Manhattan therefore looks the same with
-shadows on as off.
+**Buildings cast too.** See the Buildings section below for how, and for what they still do not
+do: a tower shades the street, not its neighbour.
 
 Memory, measured over Manhattan's 2.83 million triangles: 190 MB of structures built for fast
 tracing, 148 MB built for fast building, against 6 GB free.

@@ -280,6 +280,23 @@ public sealed unsafe partial class VulkanGlDevice
     /// <summary>How many occluders went into the last top-level structure.</summary>
     public int OccluderCount { get; private set; }
 
+    /// <summary>
+    /// Bytes of mesh geometry kept on the CPU so buildings can become occluders.
+    ///
+    /// Worth reporting because it is paid on any card that can trace, whether or not shadows
+    /// are ever switched on: the meshes arrive long before the slider is touched, and the drawn
+    /// buffer interleaves normals and cannot be read as positions.
+    /// </summary>
+    public long OccluderSourceBytes
+    {
+        get
+        {
+            long n = 0;
+            foreach (var (_, src) in _meshSource) n += src.PosAndGround.Length * sizeof(float);
+            return n;
+        }
+    }
+
     private void BuildTerrainBlas(uint heightHandle, ReadOnlySpan<float> heights)
     {
         if (!_c.SupportsRayQuery || _grid is null || _asIndexCount == 0) return;
