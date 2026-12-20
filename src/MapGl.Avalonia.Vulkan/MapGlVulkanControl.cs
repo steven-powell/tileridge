@@ -44,6 +44,9 @@ public class MapGlVulkanControl : Control, ICustomHitTest, IDisposable
     private int _importedWidth, _importedHeight;
 
     private bool _starting, _started, _disposed, _presenting, _pendingFrame;
+    private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
+    private TimeSpan _lastFrameAt;
+    private int _presentFailures;
 
     public MapGlVulkanControl()
     {
@@ -71,6 +74,15 @@ public class MapGlVulkanControl : Control, ICustomHitTest, IDisposable
 
     /// <summary>Raised once the device is up, or once it is known that it cannot be.</summary>
     public event Action<GlCapabilities?, string?>? Ready;
+
+    /// <summary>Raised when a present fails, with the reason.</summary>
+    public event Action<string>? PresentFailed;
+
+    /// <summary>How many presents have failed. Zero is the only acceptable number.</summary>
+    public int PresentFailures => _presentFailures;
+
+    /// <summary>Frames handed to the compositor.</summary>
+    public int PresentedFrames { get; private set; }
 
     /// <summary>
     /// Makes the control receive pointer input.
@@ -178,7 +190,13 @@ public class MapGlVulkanControl : Control, ICustomHitTest, IDisposable
             var pxW = Math.Max((int)Math.Round(Bounds.Width * scale), 1);
             var pxH = Math.Max((int)Math.Round(Bounds.Height * scale), 1);
 
-            _engine.RenderFrame(0, pxW, pxH, scale, 1.0 / 60.0);
+            // The real elapsed time, not a nominal sixtieth: the engine advances spin and
+            // animation by it, and a fixed value makes both follow the refresh rate.
+            var now = _clock.Elapsed;
+            var delta = _lastFrameAt == default ? 1.0 / 60.0
+                      : Math.Clamp((now - _lastFrameAt).TotalSeconds, 0.0, 0.1);
+            _lastFrameAt = now;
+            _engine.RenderFrame(0, pxW, pxH, scale, delta);
 
             var target = _device.Target;
             if (target.Width == 0 || target.SharedHandle == 0) return;
@@ -213,12 +231,21 @@ public class MapGlVulkanControl : Control, ICustomHitTest, IDisposable
             }
 
             await _surface.UpdateWithSemaphoresAsync(_importedImage, _importedRenderDone!, _importedCompositorDone!);
+            PresentedFrames++;
             // From here the compositor does signal it, so the next frame may wait.
             _device.EnableWait(true);
         }
         catch (Exception ex)
         {
-            Unavailable = ex.Message;
+            // Not swallowed: a present that fails silently is a white window with no explanation,
+            // which is exactly the thing that is hardest to diagnose later.
+            _presentFailures++;
+            Unavailable = $"present failed ({_presentFailures}): {ex.Message}";
+            PresentFailed?.Invoke(Unavailable);
+            Console.Error.WriteLine("[MapGl.Vulkan] " + Unavailable);
+
+            // The next submit must not wait on a semaphore the compositor never signalled.
+            _device?.EnableWait(false);
         }
         finally
         {

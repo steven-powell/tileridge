@@ -20,6 +20,8 @@ static (double X, double Y) ToMercator(double lon, double lat)
 }
 var rainier = ToMercator(-121.7603, 46.8523);
 int vkDrawn = 0, glDrawn = 0;
+(double Median, double P99, double Max) vkPan = default, glPan = default;
+double vkSettled = 0, glSettled = 0;
 double meanDifference = 0, overEightPercent = 0;
 var manhattan = ToMercator(-73.9855, 40.7580);
 var scene = args.Contains("--scene");   // buildings, traffic and markers rather than bare terrain
@@ -74,6 +76,23 @@ static void Settle(MapGlEngine engine, int w, int h, double seconds)
         Thread.Sleep(10);
     }
     for (int i = 0; i < 4; i++) engine.RenderFrame(0, w, h, 1.0, 1 / 60.0);
+}
+
+static (double Median, double P99, double Max) Pan(MapGlEngine engine, int w, int h, int frames)
+{
+    // A travel pan, the same motion the performance harness uses, so the two backends are
+    // compared doing the work that actually costs something rather than sitting still.
+    var times = new List<double>();
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    for (int i = 0; i < frames; i++)
+    {
+        engine.Drag((w / 2.0, h / 2.0), (w / 2.0 - 30, h / 2.0 - 12));
+        var before = clock.Elapsed.TotalMilliseconds;
+        engine.RenderFrame(0, w, h, 1.0, 1 / 60.0);
+        times.Add(clock.Elapsed.TotalMilliseconds - before);
+    }
+    times.Sort();
+    return (times[times.Count / 2], times[(int)(times.Count * 0.99)], times[^1]);
 }
 
 static void SavePng(ReadOnlySpan<byte> rgba, int w, int h, string path, bool flip)
@@ -157,6 +176,10 @@ var vkPixels = new byte[Width * Height * 4];
     Console.WriteLine();
 
     device.Readback(vkPixels);
+    vkSettled = engine.LastFrame.FrameMs;
+    vkPan = Pan(engine, Width, Height, 240);
+    var pool = device.BufferPoolCounts;
+    Console.WriteLine($"  buffer pool: {pool.Allocations} allocations, {pool.Reuses} reuses");
     SavePng(vkPixels, Width, Height, Path.Combine(outDir, scene ? "vk-scene.png" : "vk.png"), flip: false);
     engine.ShutdownGl();
 }
@@ -187,6 +210,7 @@ var glPixels = new byte[Width * Height * 4];
     Settle(engine, Width, Height, 90);
     Console.WriteLine($"opengl frame: {engine.LastFrame}");
     glDrawn = engine.LastFrame.TilesDrawn;
+    glSettled = engine.LastFrame.FrameMs;
     if (scene) Console.WriteLine($"  buildings {engine.BuildingTiles.BuildingCount} in {engine.BuildingTiles.ResidentTiles} tiles, markers {engine.Markers.Count}");
     unsafe
     {
@@ -195,6 +219,7 @@ var glPixels = new byte[Width * Height * 4];
             gl.ReadPixels(0, 0, (uint)Width, (uint)Height, Silk.NET.OpenGL.PixelFormat.Rgba,
                 Silk.NET.OpenGL.PixelType.UnsignedByte, p);
     }
+    glPan = Pan(engine, Width, Height, 240);
     // GL reads bottom-up; the Vulkan readback is already top-down.
     SavePng(glPixels, Width, Height, Path.Combine(outDir, scene ? "gl-scene.png" : "gl.png"), flip: true);
 }
@@ -260,6 +285,13 @@ failures += Check("the two frames agree pixel for pixel, bar edge rounding",
     meanDifference < 1.5, $"mean channel difference {meanDifference:F3} of 255");
 failures += Check("no part of the frame is structurally different",
     overEightPercent < 3.0, $"{overEightPercent:F2}% of pixels differ by more than 8");
+
+Console.WriteLine();
+Console.WriteLine("  frame time over a 240-frame travel pan, and settled:");
+Console.WriteLine($"    vulkan  median {vkPan.Median,6:F2}  p99 {vkPan.P99,6:F2}  max {vkPan.Max,6:F2}  settled {vkSettled,6:F2}");
+Console.WriteLine($"    opengl  median {glPan.Median,6:F2}  p99 {glPan.P99,6:F2}  max {glPan.Max,6:F2}  settled {glSettled,6:F2}");
+Console.WriteLine("    (Vulkan's figure includes waiting for the previous frame's fence, which is");
+Console.WriteLine("     the GPU catching up. OpenGL's does not: it queues and returns.)");
 
 Console.WriteLine(failures == 0 ? "VULKAN MATCHES OPENGL" : $"{failures} CHECK(S) FAILED");
 return failures == 0 ? 0 : 2;

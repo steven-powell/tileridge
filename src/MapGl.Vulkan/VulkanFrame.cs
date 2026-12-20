@@ -212,7 +212,11 @@ public sealed unsafe partial class VulkanGlDevice
             submit.PSignalSemaphores = &signal;
         }
         VulkanContext.Check(_vk.QueueSubmit(_c.Queue, 1, &submit, _frameFence), "vkQueueSubmit");
+        _alloc.MarkSubmitted();
         _timingPending = _timingOn;
+
+        // A GPU timing result needs another frame to collect, and another to show.
+        if (_timingOn) _needsRedraw = true;
     }
 
     // ---- drawing -------------------------------------------------------------
@@ -227,10 +231,7 @@ public sealed unsafe partial class VulkanGlDevice
             Light = new Vector4(frame.LightX, frame.LightY, frame.LightZ, frame.Hillshade),
             Fade = new Vector4(frame.FadeStart, frame.FadeEnd, frame.Opacity, frame.OverlayOpacity),
         };
-        void* mapped;
-        _vk.MapMemory(_c.Device, _tileFrameUbo.Memory, 0, (ulong)sizeof(TileFrameBlock), 0, &mapped);
-        *(TileFrameBlock*)mapped = block;
-        _vk.UnmapMemory(_c.Device, _tileFrameUbo.Memory);
+        *(TileFrameBlock*)_tileFrameUbo.Mapped = block;
 
         _vk.CmdBindPipeline(_drawCmd, PipelineBindPoint.Graphics, _tilePipeline);
         var set = _tileFrameSet;

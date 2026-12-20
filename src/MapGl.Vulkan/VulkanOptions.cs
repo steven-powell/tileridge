@@ -19,6 +19,9 @@ public sealed unsafe partial class VulkanGlDevice
     private Semaphore _signalSemaphore, _waitSemaphore;
     private bool _waitEnabled;
 
+    /// <summary>Buffer allocations made, and reuses from the pool. Reuses should dominate.</summary>
+    public (long Allocations, long Reuses) BufferPoolCounts => (_alloc.Allocations, _alloc.Reuses);
+
     public GpuFeatureReport GpuFeatures => _report;
     public double? LastGpuMilliseconds => _lastGpuMs;
 
@@ -176,10 +179,7 @@ public sealed unsafe partial class VulkanGlDevice
                 PipelineStageFlags.TransferBit, PipelineStageFlags.FragmentShaderBit);
             EndOneOff(cmd);
 
-            void* mapped;
-            _vk.MapMemory(_c.Device, readback.Memory, 0, size, 0, &mapped);
-            new Span<byte>(mapped, (int)size).CopyTo(rgba);
-            _vk.UnmapMemory(_c.Device, readback.Memory);
+            new Span<byte>((void*)readback.Mapped, (int)size).CopyTo(rgba);
         }
         finally { _alloc.Destroy(readback); }
     }

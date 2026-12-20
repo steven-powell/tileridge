@@ -23,7 +23,9 @@ static class Program
             // Required, not a preference: in Avalonia's default ANGLE mode the compositor accepts
             // only Direct3D 11 texture handles, and a Vulkan image cannot be handed over as one.
             .With(new Win32PlatformOptions { RenderingMode = new[] { Win32RenderingMode.Vulkan } })
-            .LogToTrace()
+            // To the console, not Trace, which nothing was listening to: when the window came up
+            // blank there was no way to find out why.
+            .LogToTrace(global::Avalonia.Logging.LogEventLevel.Warning)
             .StartWithClassicDesktopLifetime(args);
 }
 
@@ -31,7 +33,7 @@ class App : Application
 {
     private const string UserAgent = "MapGl-Sample/0.1 (+https://github.com/unknown/mapgl)";
 
-    private readonly MapGlVulkanControl _map = new();
+    private readonly MapGlVulkanControl _map = new() { Validate = Environment.GetEnvironmentVariable("MAPGL_VK_VALIDATE") == "1" };
     private readonly TextBlock _stats = new()
     {
         Foreground = Brushes.White, FontFamily = new FontFamily("Consolas"), FontSize = 12,
@@ -58,6 +60,11 @@ class App : Application
         engine.Camera.CenterX = rx; engine.Camera.CenterY = ry; engine.Camera.Resolution = rainier.Resolution;
         engine.SetPerspective(MapPerspective.Tilted45, animate: false);
 
+        _map.PresentFailed += reason => Dispatcher.UIThread.Post(() =>
+        {
+            _info.Foreground = Brushes.Salmon;
+            _info.Text = reason;
+        });
         _map.Ready += (caps, failure) => Dispatcher.UIThread.Post(() =>
         {
             _info.Text = failure is null
@@ -219,7 +226,8 @@ class App : Application
         {
             var s = engine.LastFrame;
             _stats.Text = $"{s}\npitch {engine.Camera.Pitch:F1}°  bearing {engine.Camera.Bearing:F0}°\n"
-                        + $"res {engine.Camera.Resolution:F2} m/px  {engine.Camera.Projection}";
+                        + $"res {engine.Camera.Resolution:F2} m/px  {engine.Camera.Projection}\n"
+                        + $"presented {_map.PresentedFrames}  failed {_map.PresentFailures}";
         };
         timer.Start();
 
