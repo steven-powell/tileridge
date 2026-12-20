@@ -26,6 +26,13 @@ public sealed class SilkGlDevice : IGlDevice
     // draw, which is a handful of calls for a handful of meshes.
     private ShaderProgram? _sceneProgram;
     private uint _sceneVao;
+    // Attribute and uniform locations are fixed once the program links, but glGetAttribLocation
+    // is a round trip to the driver every time it is asked. The scene pass used to ask for all
+    // seven on every call, and the building layer calls it once per resident tile: around three
+    // hundred needless round trips a frame.
+    private uint _aPos, _aNormal, _aGround, _iPos, _iYaw, _iScale, _iColor;
+    private int _uViewProj, _uAnchor, _uUnitsPerMetre, _uGroundUnits, _uLightDir,
+                _uFadeStart, _uFadeEnd, _uBaseShade;
     private readonly Dictionary<uint, (uint Vbo, uint Ebo, int IndexCount)> _meshes = new();
     private uint _nextMesh = 1;
 
@@ -281,6 +288,22 @@ public sealed class SilkGlDevice : IGlDevice
 
         _sceneProgram = new ShaderProgram(_gl, Capabilities, SceneShaders.Vertex, SceneShaders.Fragment);
         _sceneVao = _gl.GenVertexArray();
+
+        _aPos = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "aPos");
+        _aNormal = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "aNormal");
+        _aGround = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "aGround");
+        _iPos = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "iPos");
+        _iYaw = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "iYaw");
+        _iScale = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "iScale");
+        _iColor = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "iColor");
+        _uViewProj = _sceneProgram.Uniform("uViewProj");
+        _uAnchor = _sceneProgram.Uniform("uAnchor");
+        _uUnitsPerMetre = _sceneProgram.Uniform("uUnitsPerMetre");
+        _uGroundUnits = _sceneProgram.Uniform("uGroundUnitsPerMetre");
+        _uLightDir = _sceneProgram.Uniform("uLightDir");
+        _uFadeStart = _sceneProgram.Uniform("uFadeStart");
+        _uFadeEnd = _sceneProgram.Uniform("uFadeEnd");
+        _uBaseShade = _sceneProgram.Uniform("uBaseShadeMetres");
 
         _locRect = _program.Uniform("uTileRect");
         _locColorUv = _program.Uniform("uColorUv");
@@ -689,22 +712,34 @@ public sealed class SilkGlDevice : IGlDevice
         _gl.BindVertexArray(_sceneVao);
 
         var m = frame.ViewProjection;
-        _gl.UniformMatrix4(_sceneProgram.Uniform("uViewProj"), 1, false, (float*)&m);
-        _gl.Uniform2(_sceneProgram.Uniform("uAnchor"), frame.AnchorX, frame.AnchorY);
-        _gl.Uniform1(_sceneProgram.Uniform("uUnitsPerMetre"), frame.UnitsPerMetre);
-        _gl.Uniform1(_sceneProgram.Uniform("uGroundUnitsPerMetre"), frame.GroundUnitsPerMetre);
-        _gl.Uniform3(_sceneProgram.Uniform("uLightDir"), frame.LightX, frame.LightY, frame.LightZ);
-        _gl.Uniform1(_sceneProgram.Uniform("uFadeStart"), frame.FadeStart);
-        _gl.Uniform1(_sceneProgram.Uniform("uFadeEnd"), frame.FadeEnd);
-        _gl.Uniform1(_sceneProgram.Uniform("uBaseShadeMetres"), frame.BaseShadeMetres);
+        _gl.UniformMatrix4(_uViewProj, 1, false, (float*)&m);
+        _gl.Uniform2(_uAnchor, frame.AnchorX, frame.AnchorY);
+        _gl.Uniform1(_uUnitsPerMetre, frame.UnitsPerMetre);
+        _gl.Uniform1(_uGroundUnits, frame.GroundUnitsPerMetre);
+        _gl.Uniform3(_uLightDir, frame.LightX, frame.LightY, frame.LightZ);
+        _gl.Uniform1(_uFadeStart, frame.FadeStart);
+        _gl.Uniform1(_uFadeEnd, frame.FadeEnd);
+        _gl.Uniform1(_uBaseShade, frame.BaseShadeMetres);
 
-        var aPos = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "aPos");
-        var aNormal = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "aNormal");
-        var aGround = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "aGround");
-        var iPos = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "iPos");
-        var iYaw = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "iYaw");
-        var iScale = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "iScale");
-        var iColor = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "iColor");
+        uint aPos = _aPos, aNormal = _aNormal, aGround = _aGround;
+        uint iPos = _iPos, iYaw = _iYaw, iScale = _iScale, iColor = _iColor;
+
+        // Divisors belong to the attribute, not the buffer, so they are set once here rather
+        // than seven times per mesh in the loop below.
+        _gl.VertexAttribDivisor(aPos, 0);
+        _gl.VertexAttribDivisor(aNormal, 0);
+        _gl.VertexAttribDivisor(aGround, 0);
+        _gl.VertexAttribDivisor(iPos, 1);
+        _gl.VertexAttribDivisor(iYaw, 1);
+        _gl.VertexAttribDivisor(iScale, 1);
+        _gl.VertexAttribDivisor(iColor, 1);
+        _gl.EnableVertexAttribArray(aPos);
+        _gl.EnableVertexAttribArray(aNormal);
+        _gl.EnableVertexAttribArray(aGround);
+        _gl.EnableVertexAttribArray(iPos);
+        _gl.EnableVertexAttribArray(iYaw);
+        _gl.EnableVertexAttribArray(iScale);
+        _gl.EnableVertexAttribArray(iColor);
 
         int drawn = 0;
         foreach (ref readonly var d in draws)
@@ -713,30 +748,16 @@ public sealed class SilkGlDevice : IGlDevice
 
             const uint meshStride = MeshBuilder.Stride * sizeof(float);
             _gl.BindBuffer(BufferTargetARB.ArrayBuffer, mesh.Vbo);
-            _gl.EnableVertexAttribArray(aPos);
             _gl.VertexAttribPointer(aPos, 3, VertexAttribPointerType.Float, false, meshStride, (void*)0);
-            _gl.EnableVertexAttribArray(aNormal);
             _gl.VertexAttribPointer(aNormal, 3, VertexAttribPointerType.Float, false, meshStride, (void*)(3 * sizeof(float)));
-            _gl.EnableVertexAttribArray(aGround);
             _gl.VertexAttribPointer(aGround, 1, VertexAttribPointerType.Float, false, meshStride, (void*)(6 * sizeof(float)));
-            _gl.VertexAttribDivisor(aPos, 0);
-            _gl.VertexAttribDivisor(aNormal, 0);
-            _gl.VertexAttribDivisor(aGround, 0);
 
             _gl.BindBuffer(BufferTargetARB.ArrayBuffer, d.InstanceBuffer);
             int stride = sizeof(SceneInstance);
-            _gl.EnableVertexAttribArray(iPos);
             _gl.VertexAttribPointer(iPos, 3, VertexAttribPointerType.Float, false, (uint)stride, (void*)0);
-            _gl.VertexAttribDivisor(iPos, 1);
-            _gl.EnableVertexAttribArray(iYaw);
             _gl.VertexAttribPointer(iYaw, 1, VertexAttribPointerType.Float, false, (uint)stride, (void*)(3 * sizeof(float)));
-            _gl.VertexAttribDivisor(iYaw, 1);
-            _gl.EnableVertexAttribArray(iScale);
             _gl.VertexAttribPointer(iScale, 1, VertexAttribPointerType.Float, false, (uint)stride, (void*)(4 * sizeof(float)));
-            _gl.VertexAttribDivisor(iScale, 1);
-            _gl.EnableVertexAttribArray(iColor);
             _gl.VertexAttribPointer(iColor, 3, VertexAttribPointerType.Float, false, (uint)stride, (void*)(5 * sizeof(float)));
-            _gl.VertexAttribDivisor(iColor, 1);
 
             _gl.BindBuffer(BufferTargetARB.ElementArrayBuffer, mesh.Ebo);
             _gl.DrawElementsInstanced(PrimitiveType.Triangles, (uint)mesh.IndexCount,

@@ -105,8 +105,27 @@ public sealed class TerrainGrid
         // index runs off the edge. Only one axis ever leaves at a time for the slope difference;
         // at a tile's corner vertex both can, and the diagonal neighbour is not tracked, so that
         // single vertex falls back to clamping.
+        // Hoisted out of the hot path below: these are read about twenty times per grid vertex,
+        // and the nullable clamp was being unwrapped on every one of those.
+        var tileHeights = tile.Heights;
+        var tileW = tile.Width;
+        var tileH = tile.Height;
+        var hasClamp = clamp.HasValue;
+        var clampValue = clamp ?? 0f;
+
         float At(int px, int py)
         {
+            // The overwhelming majority of samples land inside the tile, where none of the
+            // neighbour logic below applies. One unsigned compare per axis settles it.
+            if ((uint)px < (uint)tileW && (uint)py < (uint)tileH)
+            {
+                // Written as the slow path writes it: an empty heights array reads as zero and
+                // is then clamped, which is not the same as returning the clamp, once the clamp
+                // is allowed to be below sea level.
+                var hi = tileHeights.Length == 0 ? 0f : tileHeights[py * tileW + px];
+                return hasClamp && hi < clampValue ? clampValue : hi;
+            }
+
             var from = tile;
             if (px < 0) { if (near.West is { } w) { from = w; px += w.Width; } else px = 0; }
             else if (px >= from.Width) { if (near.East is { } e) { px -= from.Width; from = e; } else px = from.Width - 1; }

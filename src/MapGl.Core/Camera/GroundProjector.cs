@@ -105,18 +105,30 @@ public readonly struct GroundProjector
     /// Ground metres per screen pixel at a point, by finite difference. Infinity above the
     /// horizon, where no amount of detail would help.
     /// </summary>
-    public double ResolutionAt(double worldX, double worldY)
+    public double ResolutionAt(double worldX, double worldY) =>
+        ResolutionAt(worldX, worldY, out _);
+
+    /// <summary>
+    /// Ground resolution at a point, and the point's own screen position, from one projection.
+    ///
+    /// Tile selection needs both for every corner it tests, and projecting the same point twice
+    /// was a quarter of the work: this is the hottest loop in a frame.
+    /// </summary>
+    public double ResolutionAt(double worldX, double worldY, out (double X, double Y, bool Visible) screen)
     {
         var a = ToScreen(worldX, worldY);
+        screen = a;
         if (!a.Visible) return double.PositiveInfinity;
         var b = ToScreen(worldX + _resolution, worldY);
         if (!b.Visible) return double.PositiveInfinity;
         var c = ToScreen(worldX, worldY + _resolution);
         if (!c.Visible) return double.PositiveInfinity;
 
-        var pxX = Math.Sqrt((b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y));
-        var pxY = Math.Sqrt((c.X - a.X) * (c.X - a.X) + (c.Y - a.Y) * (c.Y - a.Y));
-        var px = Math.Max(pxX, pxY);                           // worst axis decides the needed detail
+        // Compared as squares, with one square root at the end: the larger distance is also the
+        // larger squared distance, so this picks the same axis as taking both roots did.
+        var sqX = (b.X - a.X) * (b.X - a.X) + (b.Y - a.Y) * (b.Y - a.Y);
+        var sqY = (c.X - a.X) * (c.X - a.X) + (c.Y - a.Y) * (c.Y - a.Y);
+        var px = Math.Sqrt(Math.Max(sqX, sqY));                // worst axis decides the needed detail
         return px <= 1e-9 ? double.PositiveInfinity : _resolution / px;
     }
 }

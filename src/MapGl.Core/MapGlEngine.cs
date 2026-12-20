@@ -675,6 +675,7 @@ public sealed class MapGlEngine : IDisposable
     /// </summary>
     public GpuOptions Gpu { get; }
 
+
     /// <summary>What the backend did with <see cref="Gpu"/> on the last frame.</summary>
     public GpuFeatureReport GpuFeatures => _device?.GpuFeatures ?? GpuFeatureReport.Empty;
 

@@ -316,3 +316,66 @@ public class ElevationTileBoundaryTests
         Assert.Equal(3, new HeightNeighbours(West: west, East: east).Mask);
     }
 }
+
+/// <summary>
+/// The sampler inside <see cref="TerrainGrid.BuildHeights"/> has a fast path for the common case
+/// — a sample that lands inside the tile — and a slower one that reaches into a neighbour at the
+/// edges. These hold the two to the same answers. Written after the fast path was added and found
+/// to disagree with the slow one about an empty tile with a clamp below sea level.
+/// </summary>
+public class TerrainSamplerPathTests
+{
+    private const int Size = 16;
+
+    private static HeightTile Flat(float metres, bool empty = false) => new()
+    {
+        Key = new TileKey(8, 0, 0),
+        Width = Size,
+        Height = Size,
+        Heights = empty ? Array.Empty<float>() : Enumerable.Repeat(metres, Size * Size).ToArray(),
+    };
+
+    private static float[] Build(HeightTile tile, float? clamp)
+    {
+        var grid = new TerrainGrid(8);
+        return grid.BuildHeights(new HeightSource(tile, 0, 0, 1) { Clamp = clamp });
+    }
+
+    [Fact]
+    public void A_tile_with_no_heights_reads_as_sea_level_not_as_the_clamp()
+    {
+        // The clamp lifts ground that is *below* it. Zero is not below minus a hundred, so a tile
+        // with no data must stay at zero rather than being dragged down to the clamp.
+        var data = Build(Flat(0, empty: true), clamp: -100f);
+        Assert.All(Enumerable.Range(0, data.Length / TerrainGrid.Stride),
+            i => Assert.Equal(0f, data[i * TerrainGrid.Stride]));
+    }
+
+    [Fact]
+    public void A_clamp_above_the_ground_lifts_it()
+    {
+        var data = Build(Flat(-40f), clamp: 0f);
+        Assert.All(Enumerable.Range(0, data.Length / TerrainGrid.Stride),
+            i => Assert.Equal(0f, data[i * TerrainGrid.Stride]));
+    }
+
+    [Fact]
+    public void A_clamp_below_the_ground_leaves_it_alone()
+    {
+        var data = Build(Flat(250f), clamp: 0f);
+        Assert.All(Enumerable.Range(0, data.Length / TerrainGrid.Stride),
+            i => Assert.Equal(250f, data[i * TerrainGrid.Stride], 3));
+    }
+
+    [Fact]
+    public void The_edge_vertices_agree_with_the_interior_on_flat_ground()
+    {
+        // Every vertex of a flat tile goes through one path or the other: the corners and the
+        // skirt ring take the edge path, the rest take the fast one. On flat ground they must
+        // all agree, which is the cheapest check that the two have not drifted apart.
+        var grid = new TerrainGrid(8);
+        var data = grid.BuildHeights(new HeightSource(Flat(123.5f), 0, 0, 1));
+        for (int i = 0; i < data.Length / TerrainGrid.Stride; i++)
+            Assert.Equal(123.5f, data[i * TerrainGrid.Stride], 3);
+    }
+}

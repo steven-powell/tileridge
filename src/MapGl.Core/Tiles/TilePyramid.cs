@@ -149,22 +149,26 @@ public static class TilePyramid
         bool anyVisible = false;
         double scx = camWidth * 0.5, scy = camHeight;     // the bottom-centre is nearest on a tilted view
 
+        // One projection per point serves both answers; this used to project each point twice.
+        double nearestSq = double.PositiveInfinity;
         foreach (var (x, y) in pts)
         {
-            var r = projector.ResolutionAt(x, y);
+            var r = projector.ResolutionAt(x, y, out var s);
             if (!double.IsInfinity(r))
             {
                 anyVisible = true;
                 required = Math.Min(required, r);         // the sharpest corner sets the requirement
             }
-            var s = projector.ToScreen(x, y);
             if (s.Visible)
             {
                 anyVisible = true;
-                var d = Math.Sqrt((s.X - scx) * (s.X - scx) + (s.Y - scy) * (s.Y - scy));
-                nearest = Math.Min(nearest, d);
+                // Kept squared around the loop: the nearest point by squared distance is the
+                // nearest point, and that is one square root instead of five.
+                var dsq = (s.X - scx) * (s.X - scx) + (s.Y - scy) * (s.Y - scy);
+                if (dsq < nearestSq) nearestSq = dsq;
             }
         }
+        if (!double.IsInfinity(nearestSq)) nearest = Math.Sqrt(nearestSq);
 
         if (double.IsInfinity(required)) required = camResolution;
         if (double.IsInfinity(nearest)) nearest = double.MaxValue / 4;
