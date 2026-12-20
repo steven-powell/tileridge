@@ -229,19 +229,8 @@ public class MapGlControl : System.Windows.Controls.ContentControl, IDisposable
         e.Handled = true;
     }
 
-    protected override void OnKeyDown(KeyEventArgs e)
-    {
-        base.OnKeyDown(e);
-        switch (e.Key)
-        {
-            case Key.D2: SetPerspective(MapPerspective.TopDown2D); e.Handled = true; break;
-            case Key.D3: SetPerspective(MapPerspective.Tilted45); e.Handled = true; break;
-            case Key.PageUp: _engine.SetPitch(Camera.Pitch + 5); e.Handled = true; break;
-            case Key.PageDown: _engine.SetPitch(Camera.Pitch - 5); e.Handled = true; break;
-            case Key.Left: _engine.SetBearing(Camera.Bearing - 5); e.Handled = true; break;
-            case Key.Right: _engine.SetBearing(Camera.Bearing + 5); e.Handled = true; break;
-        }
-    }
+    // No keyboard handling: see the note in MapGlPointerInput. The control took the arrow keys
+    // and the digits, which a host application needs for focus traversal and for its own fields.
 
     public void Dispose()
     {

@@ -295,12 +295,6 @@ public class MapGlVulkanControl : Control, ICustomHitTest, IDisposable, IMapGlVi
         if (_input.Wheel(e.GetPosition(this), e.Delta.Y)) e.Handled = true;
     }
 
-    protected override void OnKeyDown(KeyEventArgs e)
-    {
-        base.OnKeyDown(e);
-        if (_input.Key(e.Key)) e.Handled = true;
-    }
-
     public unsafe void Dispose()
     {
         if (_disposed) return;

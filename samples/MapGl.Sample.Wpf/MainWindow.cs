@@ -282,7 +282,7 @@ public class MainWindow : Window
         // ---- terrain ----
         panel.Group(UiText.TerrainTitle, UiText.TerrainTip, expanded: false);
 
-        var terrainCheck = new CheckBox { Content = "3D ground  (T)", IsChecked = true, Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
+        var terrainCheck = new CheckBox { Content = "3D ground", IsChecked = true, Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
         terrainCheck.ToolTip = UiText.TerrainOnTip;
         var exagLabel = new TextBlock { Foreground = Brushes.White, FontSize = 11, Text = "Exaggeration 1.0x" };
         var exagSlider = new Slider { Minimum = 0, Maximum = 3, Value = 1, Width = 180 };
@@ -375,7 +375,7 @@ public class MainWindow : Window
 
         var trafficCheck = new CheckBox
         {
-            Content = "Traffic and people  (C)",
+            Content = "Traffic and people",
             IsChecked = true,
             Foreground = Brushes.White,
             Margin = new Thickness(0, 2, 0, 2),
@@ -413,7 +413,7 @@ public class MainWindow : Window
         };
         var worldBuildings = new CheckBox
         {
-            Content = "World buildings  (B)", IsChecked = false, Foreground = Brushes.White,
+            Content = "World buildings", IsChecked = false, Foreground = Brushes.White,
             Margin = new Thickness(0, 2, 0, 2),
         };
         worldBuildings.ToolTip = UiText.WorldBuildingsTip;
@@ -465,7 +465,7 @@ public class MainWindow : Window
         };
         var markerCheck = new CheckBox
         {
-            Content = "Markers  (M)", IsChecked = false, Foreground = Brushes.White,
+            Content = "Markers", IsChecked = false, Foreground = Brushes.White,
             Margin = new Thickness(0, 2, 0, 2),
         };
         markerCheck.ToolTip = UiText.MarkersTip;
@@ -542,7 +542,7 @@ public class MainWindow : Window
         var anisoSlider = new Slider { Minimum = 1, Maximum = 16, Value = 8, Width = 180 };
         anisoSlider.ToolTip = "Sharpens tiles seen at a glancing angle, which is most of them at a tilt.";
         var anisoLabel = new TextBlock { Foreground = Brushes.White, FontSize = 11, Text = "Anisotropy 8x" };
-        var gpuTimeCheck = new CheckBox { Content = "Measure GPU time  (G)", IsChecked = false, Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
+        var gpuTimeCheck = new CheckBox { Content = "Measure GPU time", IsChecked = false, Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
         gpuTimeCheck.ToolTip = "Asks the card how long the frame took on it, rather than how long the CPU waited.";
         var vramCheck = new CheckBox { Content = "Size caches from VRAM", IsChecked = false, Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
         vramCheck.ToolTip = "Sizes the texture and mesh caches from the video memory this card reports free.";
@@ -575,7 +575,7 @@ public class MainWindow : Window
         panel.Add(vramCheck);
         panel.Add(gpuStatus);
 
-        var shadeCheck = new CheckBox { Content = "Hillshade  (H)", IsChecked = true, Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
+        var shadeCheck = new CheckBox { Content = "Hillshade", IsChecked = true, Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
         shadeCheck.ToolTip = UiText.ShadingTip;
         var shadeSlider = new Slider { Minimum = 0, Maximum = 1, Value = 0, Width = 180 };
         shadeSlider.ToolTip = UiText.ShadingTip;
@@ -583,7 +583,7 @@ public class MainWindow : Window
         var lightSlider = new Slider { Minimum = 0, Maximum = 360, Value = 315, Width = 180 };
         lightSlider.ToolTip = "Which way the light comes from, as a compass bearing. Ignored while the sun follows the clock.";
         var lightLabel = new TextBlock { Foreground = Brushes.White, FontSize = 11, Text = "Light from 315° (NW)" };
-        var roadsCheck = new CheckBox { Content = "Roads and labels  (O)", IsChecked = false, Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
+        var roadsCheck = new CheckBox { Content = "Roads and labels", IsChecked = false, Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
         roadsCheck.ToolTip = UiText.OverlayTip;
 
         // Factories, not instances: see SwapSource.
@@ -687,8 +687,6 @@ public class MainWindow : Window
         basemapBox.DropDownClosed += (_, _) => _map.Focus();
         panel.Add(basemapBox);
 
-        void SwapSource() => SelectBasemap(basemapIndex + 1);
-
         // ---- the sun -------------------------------------------------------
         panel.Group(UiText.LightTitle, UiText.LightTip, expanded: false);
         var sunCheck = new CheckBox { Content = "Follow the real sun", Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
@@ -740,7 +738,7 @@ public class MainWindow : Window
         // Back into View: spin is declared here because the basemap switch above reads it.
         panel.Into(UiText.ViewTitle);
         panel.Add(Header("Spin"));
-        var spinCheck = new CheckBox { Content = "Rotate the view  (Space)", Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
+        var spinCheck = new CheckBox { Content = "Rotate the view", Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
         spinCheck.ToolTip = UiText.SpinTip;
         var spinLabel = new TextBlock { Foreground = Brushes.White, FontSize = 11, Text = "12 deg/s" };
         var spinSlider = new Slider { Minimum = 2, Maximum = 60, Value = 12, Width = 180 };
@@ -849,7 +847,7 @@ public class MainWindow : Window
             ApplyShading();
         }
 
-        var detachButton = new Button { Content = "Detach / re-attach  (R)", Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(8, 3, 8, 3) };
+        var detachButton = new Button { Content = "Detach / re-attach", Margin = new Thickness(0, 4, 0, 0), Padding = new Thickness(8, 3, 8, 3) };
         detachButton.ToolTip = UiText.DetachTip;
         async Task DetachReattach()
         {
@@ -863,31 +861,13 @@ public class MainWindow : Window
         panel.Group("Window", UiText.DetachTip, expanded: false);
         panel.Add(detachButton);
 
-        // Forward handles: the key handler has to exist before the controls it reaches, because
-        // the draw section and the panel's own scroller are built further down.
-        Action? toggleDraw = null;
-        Action? togglePanel = null;
-
-        PreviewKeyDown += async (_, e) =>
-        {
-            if (e.Key == Key.T) { terrainCheck.IsChecked = terrainCheck.IsChecked != true; e.Handled = true; }
-            else if (e.Key == Key.S) { SwapSource(); e.Handled = true; }
-            else if (e.Key == Key.O) { roadsCheck.IsChecked = roadsCheck.IsChecked != true; e.Handled = true; }
-            else if (e.Key == Key.H) { shadeCheck.IsChecked = shadeCheck.IsChecked != true; e.Handled = true; }
-            else if (e.Key == Key.C) { trafficCheck.IsChecked = trafficCheck.IsChecked != true; e.Handled = true; }
-            else if (e.Key == Key.M) { markerCheck.IsChecked = markerCheck.IsChecked != true; e.Handled = true; }
-            else if (e.Key == Key.B) { worldBuildings.IsChecked = worldBuildings.IsChecked != true; e.Handled = true; }
-            else if (e.Key == Key.G) { gpuTimeCheck.IsChecked = gpuTimeCheck.IsChecked != true; e.Handled = true; }
-            else if (e.Key == Key.Space) { spinCheck.IsChecked = spinCheck.IsChecked != true; e.Handled = true; }
-            else if (e.Key == Key.D && toggleDraw is not null) { toggleDraw(); e.Handled = true; }
-            else if (e.Key == Key.F2 && togglePanel is not null) { togglePanel(); e.Handled = true; }
-            else if (e.Key == Key.R) { await DetachReattach(); e.Handled = true; }
-        };
+        // No keyboard shortcuts: see the note in MapSamplePanel. PreviewKeyDown ran ahead of
+        // the focused control, so every letter typed into the search box worked the map instead.
 
         // ---- drawing a path ----
         var drawCheck = new CheckBox
         {
-            Content = "Draw a path  (D)", Foreground = Brushes.White,
+            Content = "Draw a path", Foreground = Brushes.White,
             Margin = new Thickness(0, 2, 0, 2), ToolTip = UiText.DrawModeTip,
         };
         var drawNote = new TextBlock
@@ -961,8 +941,6 @@ public class MainWindow : Window
             RedrawPath();
         }));
 
-        toggleDraw = () => drawCheck.IsChecked = drawCheck.IsChecked != true;
-
         panel.Group(UiText.DrawTitle, UiText.DrawTip, expanded: false);
         panel.Add(drawCheck);
         panel.Add(drawNote);
@@ -980,8 +958,7 @@ public class MainWindow : Window
             FontSize = 11,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 8, 0, 0),
-            Text = "Drag to pan · wheel to zoom · right-drag to tilt and rotate\n"
-                 + "2 / 3 flat or tilted · PgUp / PgDn tilt · arrows turn · F2 hides this panel"
+            Text = "Drag to pan · wheel to zoom · right-drag to tilt and rotate"
         });
         panel.Group(UiText.AboutTitle, UiText.AboutTip, expanded: false);
         panel.Add(_attribution);
@@ -1015,12 +992,11 @@ public class MainWindow : Window
         {
             panelScroll.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
             showButton.Visibility = visible ? Visibility.Collapsed : Visibility.Visible;
-            // Focus goes back to the map, or the next key press lands on a button nobody can see.
+            // Focus goes back to the map, so the hidden panel keeps none of it.
             _map.Focus();
         }
         hideButton.Click += (_, _) => SetPanelVisible(false);
         showButton.Click += (_, _) => SetPanelVisible(true);
-        togglePanel = () => SetPanelVisible(panelScroll.Visibility != Visibility.Visible);
 
         // Where the pointer is on the ground. The engine ray-marches the terrain for this, so it
         // is the elevation actually drawn rather than a plane through the view centre.

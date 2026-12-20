@@ -12,8 +12,8 @@ public static class UiText
 {
     public const string ViewTitle = "View";
     public const string ViewTip =
-        "Where the camera is and which way it is pointing. 2 and 3 switch between flat and tilted; "
-        + "PgUp and PgDn tilt; the arrow keys turn.";
+        "Where the camera is and which way it is pointing. Right-drag on the map tilts and turns "
+        + "it as well.";
 
     public const string GoToTitle = "Go to";
     public const string GoToTip =
@@ -81,6 +81,6 @@ public static class UiText
     public const string SaveTip = "Write the drawn path to a file. The extension chooses the format.";
     public const string LoadTip = "Read a GeoJSON or GPX file and draw everything in it.";
     public const string ClearTip = "Remove everything drawn on the map.";
-    public const string HideTip = "Hide this panel to see the whole map. F2, or the button, brings it back.";
+    public const string HideTip = "Hide this panel to see the whole map. The small tab at the corner brings it back.";
     public const string DetachTip = "Take the map out of the window and put it back, which is what a tab switch does.";
 }

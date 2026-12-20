@@ -47,6 +47,10 @@ internal static partial class Program
         // call it from ordinary JavaScript.
         Page.SetPlaces(string.Join('\n', NotablePlaces.All.Select(p => p.Name)));
 
+        // The ground buttons were wired before this view existed, so they are labelled from a
+        // map that was not there. Label them again now they can be asked.
+        Page.PaintGround();
+
         // A click on a pin goes straight back to the page. This is the half that makes markers
         // useful from an ASP.NET page: the page says where the pins are and is told which one was
         // clicked, and never has to know anything about the renderer.
@@ -122,6 +126,36 @@ internal static partial class Program
     /// </summary>
     [JSExport]
     internal static string GpuFeatures() => _view is null ? "" : _view.Engine.GpuFeatures.ToString();
+
+    /// <summary>
+    /// The 3D ground and its relief shading.
+    ///
+    /// These were keys — T and H — until a search box arrived on this page and a place name
+    /// started working the map. A page cannot own single letters, so they are controls now.
+    /// </summary>
+    [JSExport]
+    internal static bool ToggleTerrain()
+    {
+        if (_view is null) return false;
+        var on = !_view.Engine.TerrainOptions.Enabled;
+        _view.Engine.SetTerrainEnabled(on);
+        return on;
+    }
+
+    [JSExport]
+    internal static bool TerrainEnabled() => _view?.Engine.TerrainOptions.Enabled ?? false;
+
+    /// <summary>Returns the strength it settled on, so the page can label the switch.</summary>
+    [JSExport]
+    internal static double ToggleHillshade()
+    {
+        if (_view is null) return 0;
+        _view.Engine.HillshadeStrength = _view.Engine.HillshadeStrength > 0 ? 0 : 0.7;
+        return _view.Engine.HillshadeStrength;
+    }
+
+    [JSExport]
+    internal static double HillshadeStrength() => _view?.Engine.HillshadeStrength ?? 0;
 
     /// <summary>
     /// The sun, driven from the page.
@@ -247,7 +281,7 @@ internal static partial class Program
         return CurrentBasemap();
     }
 
-    /// <summary>Steps to the next basemap, for the keyboard shortcut.</summary>
+    /// <summary>Steps to the next basemap. Part of the page's scripting surface.</summary>
     [JSExport]
     internal static string SwitchBasemap() => SetBasemap((_basemapIndex + 1) % Basemaps_.Length);
 
@@ -380,6 +414,9 @@ internal static partial class Page
 
     [JSImport("setPlaces", "mapgl-page")]
     internal static partial void SetPlaces(string newlineSeparatedNames);
+
+    [JSImport("paintGround", "mapgl-page")]
+    internal static partial void PaintGround();
 
     [JSImport("markerClicked", "mapgl-page")]
     internal static partial void MarkerClicked(string id, double x, double y, double groundMetres);

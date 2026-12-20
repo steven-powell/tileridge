@@ -3,17 +3,17 @@
 // Kept separate from mapgl-webgl.js, which is only the rendering backend. This half is what a
 // host page touches.
 
-let onFrame = null, onPointer = null, onWheel = null, onKey = null;
+let onFrame = null, onPointer = null, onWheel = null;
 let canvas = null, running = false, dirty = true;
 
 // The callbacks arrive as real functions marshalled from C#, so the host page wires nothing.
-export function attach(canvasId, frameCb, pointerCb, wheelCb, keyCb) {
+export function attach(canvasId, frameCb, pointerCb, wheelCb) {
   canvas = document.getElementById(canvasId);
   if (!canvas) throw new Error(`MapGl: no element with id "${canvasId}"`);
-  onFrame = frameCb; onPointer = pointerCb; onWheel = wheelCb; onKey = keyCb;
+  onFrame = frameCb; onPointer = pointerCb; onWheel = wheelCb;
 
   canvas.style.touchAction = 'none';        // let us handle drag, not the browser's panning
-  canvas.tabIndex = canvas.tabIndex >= 0 ? canvas.tabIndex : 0;   // so it can take key events
+  canvas.tabIndex = canvas.tabIndex >= 0 ? canvas.tabIndex : 0;   // so a click can focus it
 
   const pos = e => {
     const r = canvas.getBoundingClientRect();
@@ -37,10 +37,6 @@ export function attach(canvasId, frameCb, pointerCb, wheelCb, keyCb) {
     const scale = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 100 : 1;
     onWheel(x, y, (e.deltaY * scale) / 100);
   }, { passive: false });
-  canvas.addEventListener('keydown', e => {
-    if (onKey(e.key) ) e.preventDefault();
-  });
-
   new ResizeObserver(() => invalidate()).observe(canvas);
   window.addEventListener('resize', invalidate);
 

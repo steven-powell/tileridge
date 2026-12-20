@@ -90,18 +90,18 @@ public class SamplePanelTests
         }
     }
 
-    [InlineData("Rotate the view  (Space)", "View")]
-    [InlineData("3D ground  (T)", "Terrain")]
-    [InlineData("Roads and labels  (O)", "Basemap")]
-    [InlineData("Traffic and people  (C)", "City")]
-    [InlineData("World buildings  (B)", "City")]
+    [InlineData("Rotate the view", "View")]
+    [InlineData("3D ground", "Terrain")]
+    [InlineData("Roads and labels", "Basemap")]
+    [InlineData("Traffic and people", "City")]
+    [InlineData("World buildings", "City")]
     [InlineData("Traffic on streamed roads", "City")]
-    [InlineData("Markers  (M)", "City")]
+    [InlineData("Markers", "City")]
     [InlineData("Follow the real sun", "Light")]
-    [InlineData("Hillshade  (H)", "Light")]
-    [InlineData("Measure GPU time  (G)", "Graphics card")]
-    [InlineData("Draw a path  (D)", "Draw")]
-    [InlineData("Detach / re-attach  (R)", "Window")]
+    [InlineData("Hillshade", "Light")]
+    [InlineData("Measure GPU time", "Graphics card")]
+    [InlineData("Draw a path", "Draw")]
+    [InlineData("Detach / re-attach", "Window")]
     [AvaloniaTheory]
     public void A_control_is_in_the_group_it_belongs_to(string content, string group)
     {
@@ -134,8 +134,9 @@ public class SamplePanelTests
         RaiseClick(hideButton);
         Assert.False(scroller.IsVisible);
         Assert.True(showButton.IsVisible);
-        // Hiding the panel must give the keyboard back to the map, or the next key press goes to
-        // a button that is no longer on screen.
+        // Hiding the panel must not leave focus on a button that is no longer on screen: a
+        // hidden control holding focus swallows Tab and the space bar with nothing to show for
+        // it, so the map takes it back.
         Assert.True(map.IsFocused || map.IsKeyboardFocusWithin);
 
         RaiseClick(showButton);

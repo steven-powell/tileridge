@@ -430,7 +430,8 @@ standalone web page and Avalonia on WebAssembly.
 
 ![Amsterdam in 3D](docs/city.png)
 
-That shot is on Esri's aerial, which is sharper than the Sentinel-2 default — press `S` to reach
+That shot is on Esri's aerial, which is sharper than the Sentinel-2 default — pick it from the
+**Basemap** list to reach
 it. On the free imagery expect a softer picture at street level: Sentinel-2 is a 10 m mosaic and
 the city view runs at about 0.25 m per pixel.
 
@@ -523,7 +524,7 @@ In the browser, `MapGlView.LoadCityAsync("cities/amsterdam.json")` fetches it in
 - **The traffic re-uploads every instance every frame**, which is one interop crossing per mesh in
   the browser. Hundreds are fine; tens of thousands would need a different approach.
 - **Extrusions over aerial photography double up**: the photo already shows the buildings, leaning
-  away from the camera. Press **S** for the OpenStreetMap basemap, where the footprints and the
+  away from the camera. Pick the OpenStreetMap basemap, where the footprints and the
   extrusions are the same data and agree exactly.
 
 ## Buildings anywhere
@@ -965,16 +966,26 @@ dotnet run --project samples/MapGl.Sample.Avalonia
 dotnet run --project samples/MapGl.Sample.Wpf
 ```
 
-Drag to pan · wheel to zoom at the cursor · right-drag to tilt and rotate ·
-keys `2`/`3` for 2D/45°, `PgUp`/`PgDn` for pitch, arrows for bearing ·
-`T` 3D ground · `H` hillshade · `O` labels overlay · `S` steps through the basemaps ·
-`Space` spin · `C` traffic and people · `B` world buildings · `M` markers ·
-`D` draw a path · `F2` hide the panel · `R` detach/re-attach.
+Drag to pan · wheel to zoom at the cursor · right-drag to tilt and rotate. Everything else is
+in the control panel.
+
+**There are no keyboard shortcuts, by design.** There were — single letters for the terrain,
+the basemap, hillshade, spin, draw mode and the rest — and they were listened for on the window
+root ahead of the focused control, so once the panel grew a search box they fired on every
+letter of a place name. Typing "Toronto" toggled the terrain twice, the labels overlay three
+times, and detached the control on the `R`; the `d` in "Amsterdam" switched on draw mode, which
+takes the left button
+away from panning, so the map went dead to the mouse with nothing on screen to say why. The map
+controls themselves no longer handle keys either: a control that swallows letters, digits and
+the arrow keys fights its host's text fields and focus traversal.
+`tests/MapGl.Avalonia.Tests/TypingInTheSearchBoxTests.cs` types the whole alphabet into the box,
+on both the OpenGL and the Vulkan control, and fails if anything on the map moves.
 
 ### The control panel
 
 The controls are grouped, and every group and every control says what it is for when you hover
-over it. The groups shut, and `F2` puts the whole panel away.
+over it. The groups shut, and the **‹ Hide** button puts the whole panel away; a small
+**› Controls** tab brings it back.
 
 That grouping is not cosmetic. The panel had reached sixteen headings in one flat column with
 nothing explaining any of them. It is now ten groups that shut, and a headless test fails the
@@ -992,7 +1003,7 @@ through the same ray-march the picking uses, so it is the ground actually drawn 
 plane through the view centre.
 
 **Draw** puts the map into a mode where clicking adds a point to a path instead of panning —
-zoom, tilt and turn still work, with the wheel, the right button and the keyboard — and saves
+zoom, tilt and turn still work, with the wheel and the right button — and saves
 what is on the map as GeoJSON or GPX. Loading reads either, including the parts of those formats
 this panel never writes. See [Drawing on the map](#drawing-on-the-map).
 

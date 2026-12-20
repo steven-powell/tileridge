@@ -41,6 +41,27 @@ export function wireSun() {
   setInterval(() => { if (state) state.textContent = exports?.Program.SunState() ?? ''; }, 500);
 }
 
+// Labelled from what the engine reports rather than from a flag kept here, so the buttons
+// cannot drift out of step with the map. Exported because the wiring runs before the runtime
+// has a view: called at wire time it reads a map that does not exist yet and labels the ground
+// "off" while it is on, so Program.Main calls it again once the view is up.
+export function paintGround() {
+  const t = document.getElementById('mapgl-terrain');
+  const h = document.getElementById('mapgl-hillshade');
+  const on = !!exports?.Program.TerrainEnabled();
+  if (t) { t.textContent = on ? '3D ground: on' : '3D ground: off'; t.classList.toggle('on', on); }
+  const shade = Number(exports?.Program.HillshadeStrength() ?? 0);
+  if (h) { h.textContent = shade > 0 ? 'Hillshade: on' : 'Hillshade: off'; h.classList.toggle('on', shade > 0); }
+}
+
+export function wireGround() {
+  const t = document.getElementById('mapgl-terrain');
+  const h = document.getElementById('mapgl-hillshade');
+  if (t) t.onclick = () => { exports?.Program.ToggleTerrain(); paintGround(); };
+  if (h) h.onclick = () => { exports?.Program.ToggleHillshade(); paintGround(); };
+  paintGround();
+}
+
 export function wireSpin() {
   const b = document.getElementById('mapgl-spin');
   if (!b) return;
@@ -113,7 +134,9 @@ export function wireBasemap() {
   };
   sel.onchange = () => {
     show(exports?.Program.SetBasemap(Number(sel.value)));
-    // Hand focus back, or the arrow keys walk the list instead of turning the camera.
+    // Choosing a basemap also sets the hillshade strength -- aerial imagery carries its own
+    // shadows and is shaded twice -- so the ground buttons have to be told.
+    paintGround();
     document.getElementById('mapgl')?.focus();
   };
   // The credit line for the source already showing, not only for one chosen later: the default

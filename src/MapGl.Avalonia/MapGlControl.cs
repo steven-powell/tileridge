@@ -165,12 +165,6 @@ public class MapGlControl : OpenGlControlBase, IDisposable, ICustomHitTest, IMap
         if (_input.Wheel(e.GetPosition(this), e.Delta.Y)) e.Handled = true;
     }
 
-    protected override void OnKeyDown(KeyEventArgs e)
-    {
-        base.OnKeyDown(e);
-        if (_input.Key(e.Key)) e.Handled = true;
-    }
-
     /// <summary>
     /// Detaching is not the end of the control: a tab switch or re-parent detaches and re-attaches.
     /// GL teardown is handled by <see cref="OnOpenGlDeinit"/>, and the engine, its camera and its

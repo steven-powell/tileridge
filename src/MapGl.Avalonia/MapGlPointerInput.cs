@@ -35,7 +35,7 @@ public sealed class MapGlPointerInput
     /// <summary>
     /// While this is on, dragging with the left button no longer pans: a click puts a point on
     /// the ground instead. Zooming, tilting and turning are unaffected, so the view can still be
-    /// moved while a path is being drawn — with the right button, or the wheel, or the keyboard.
+    /// moved while a path is being drawn — with the right button or the wheel.
     /// </summary>
     public bool DrawMode { get; set; }
 
@@ -116,18 +116,7 @@ public sealed class MapGlPointerInput
         return true;
     }
 
-    /// <summary>True when the key was one of ours.</summary>
-    public bool Key(Key key, bool animate = true)
-    {
-        switch (key)
-        {
-            case global::Avalonia.Input.Key.D2: _engine.SetPerspective(MapPerspective.TopDown2D, animate); return true;
-            case global::Avalonia.Input.Key.D3: _engine.SetPerspective(MapPerspective.Tilted45, animate); return true;
-            case global::Avalonia.Input.Key.PageUp: _engine.SetPitch(_engine.Camera.Pitch + 5); return true;
-            case global::Avalonia.Input.Key.PageDown: _engine.SetPitch(_engine.Camera.Pitch - 5); return true;
-            case global::Avalonia.Input.Key.Left: _engine.SetBearing(_engine.Camera.Bearing - 5); return true;
-            case global::Avalonia.Input.Key.Right: _engine.SetBearing(_engine.Camera.Bearing + 5); return true;
-            default: return false;
-        }
-    }
+    // No keyboard handling. A control that swallows letters, digits and the arrow keys fights
+    // every text box and every focus traversal in its host — which is exactly what it did here,
+    // where a place name typed into a search box worked the map instead of filling the box.
 }

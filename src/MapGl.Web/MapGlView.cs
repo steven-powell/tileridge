@@ -101,7 +101,7 @@ public sealed partial class MapGlView : IDisposable
         engine.InvalidateRequested += Invalidate;
 
         // Hand JavaScript real delegates, so a host page wires nothing up itself.
-        Host.Attach(canvasId, OnFrame, OnPointer, OnWheel, OnKey);
+        Host.Attach(canvasId, OnFrame, OnPointer, OnWheel);
         return view;
     }
 
@@ -251,26 +251,8 @@ public sealed partial class MapGlView : IDisposable
         v._engine.ZoomAt(Math.Pow(v.ZoomPerNotch, clamped), x, y);
     }
 
-    /// <summary>Returns true when the key was handled, so the page can stop the browser acting on it.</summary>
-    private static bool OnKey(string key)
-    {
-        var v = _current;
-        if (v is null || v._disposed) return false;
-        switch (key)
-        {
-            case "2": v._engine.SetPerspective(MapPerspective.TopDown2D); return true;
-            case "3": v._engine.SetPerspective(MapPerspective.Tilted45); return true;
-            case "PageUp": v._engine.SetPitch(v.Camera.Pitch + 5); return true;
-            case "PageDown": v._engine.SetPitch(v.Camera.Pitch - 5); return true;
-            case "ArrowLeft": v._engine.SetBearing(v.Camera.Bearing - 5); return true;
-            case "ArrowRight": v._engine.SetBearing(v.Camera.Bearing + 5); return true;
-            case "t": case "T":
-                v._engine.SetTerrainEnabled(!v._engine.TerrainOptions.Enabled); return true;
-            case "h": case "H":
-                v._engine.HillshadeStrength = v._engine.HillshadeStrength > 0 ? 0 : 0.7; return true;
-            default: return false;
-        }
-    }
+    // No keyboard handling: see the note in MapGlPointerInput. The canvas took single letters,
+    // which a page cannot combine with a search box of its own.
 
     public void Dispose()
     {
@@ -293,9 +275,7 @@ internal static partial class Host
         [JSMarshalAs<JSType.Function<JSType.Number, JSType.Number, JSType.Number>>]
         Action<int, double, double> onPointer,
         [JSMarshalAs<JSType.Function<JSType.Number, JSType.Number, JSType.Number>>]
-        Action<double, double, double> onWheel,
-        [JSMarshalAs<JSType.Function<JSType.String, JSType.Boolean>>]
-        Func<string, bool> onKey);
+        Action<double, double, double> onWheel);
 
     [JSImport("devicePixelRatio", "mapgl-host")] internal static partial double DevicePixelRatio();
     [JSImport("baseUri", "mapgl-host")] internal static partial string BaseUri();

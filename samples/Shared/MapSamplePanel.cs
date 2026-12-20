@@ -334,7 +334,7 @@ public sealed class MapSamplePanel
         // ---- terrain ----
         panel.Group("Terrain", UiText.TerrainTip, expanded: false);
 
-        var terrainCheck = new CheckBox { Content = "3D ground  (T)", IsChecked = true, Foreground = Brushes.White };
+        var terrainCheck = new CheckBox { Content = "3D ground", IsChecked = true, Foreground = Brushes.White };
         ToolTip.SetTip(terrainCheck, UiText.TerrainOnTip);
         var exagLabel = new TextBlock { Foreground = Brushes.White, FontSize = 11, Text = "Exaggeration 1.0x" };
         var exagSlider = new Slider { Minimum = 0, Maximum = 3, Value = 1, Width = 180 };
@@ -453,7 +453,7 @@ public sealed class MapSamplePanel
 
         var trafficCheck = new CheckBox
         {
-            Content = "Traffic and people  (C)",
+            Content = "Traffic and people",
             IsChecked = true,
             Foreground = Brushes.White,
             IsEnabled = city is not null,
@@ -487,7 +487,7 @@ public sealed class MapSamplePanel
             TextWrapping = global::Avalonia.Media.TextWrapping.Wrap,
             Text = "Off. Footprints from OpenFreeMap, anywhere in the world.",
         };
-        var worldBuildings = new CheckBox { Content = "World buildings  (B)", IsChecked = false, Foreground = Brushes.White };
+        var worldBuildings = new CheckBox { Content = "World buildings", IsChecked = false, Foreground = Brushes.White };
         ToolTip.SetTip(worldBuildings, UiText.WorldBuildingsTip);
         var buildingSourceLoading = false;
 
@@ -535,7 +535,7 @@ public sealed class MapSamplePanel
             TextWrapping = global::Avalonia.Media.TextWrapping.Wrap,
             Text = "Off. Pins stand on the terrain; click one.",
         };
-        var markerCheck = new CheckBox { Content = "Markers  (M)", IsChecked = false, Foreground = Brushes.White };
+        var markerCheck = new CheckBox { Content = "Markers", IsChecked = false, Foreground = Brushes.White };
         ToolTip.SetTip(markerCheck, UiText.MarkersTip);
 
         void ApplyMarkers()
@@ -609,7 +609,7 @@ public sealed class MapSamplePanel
         var anisoSlider = new Slider { Minimum = 1, Maximum = 16, Value = 8, Width = 180 };
         ToolTip.SetTip(anisoSlider, "Sharpens tiles seen at a glancing angle, which is most of them at a tilt.");
         var anisoLabel = new TextBlock { Foreground = Brushes.White, FontSize = 11, Text = "Anisotropy 8x" };
-        var gpuTimeCheck = new CheckBox { Content = "Measure GPU time  (G)", IsChecked = false, Foreground = Brushes.White };
+        var gpuTimeCheck = new CheckBox { Content = "Measure GPU time", IsChecked = false, Foreground = Brushes.White };
         ToolTip.SetTip(gpuTimeCheck, "Asks the card how long the frame took on it, rather than how long the CPU waited.");
         var vramCheck = new CheckBox { Content = "Size caches from VRAM", IsChecked = false, Foreground = Brushes.White };
         ToolTip.SetTip(vramCheck, "Sizes the texture and mesh caches from the video memory this card reports free.");
@@ -640,7 +640,7 @@ public sealed class MapSamplePanel
         panel.Add(vramCheck);
         panel.Add(gpuStatus);
 
-        var shadeCheck = new CheckBox { Content = "Hillshade  (H)", IsChecked = true, Foreground = Brushes.White };
+        var shadeCheck = new CheckBox { Content = "Hillshade", IsChecked = true, Foreground = Brushes.White };
         ToolTip.SetTip(shadeCheck, UiText.ShadingTip);
         var shadeSlider = new Slider { Minimum = 0, Maximum = 1, Value = 0, Width = 180 };
         ToolTip.SetTip(shadeSlider, UiText.ShadingTip);
@@ -648,7 +648,7 @@ public sealed class MapSamplePanel
         var lightSlider = new Slider { Minimum = 0, Maximum = 360, Value = 315, Width = 180 };
         ToolTip.SetTip(lightSlider, "Which way the light comes from, as a compass bearing. Ignored while the sun follows the clock.");
         var lightLabel = new TextBlock { Foreground = Brushes.White, FontSize = 11, Text = "Light from 315° (NW)" };
-        var roadsCheck = new CheckBox { Content = "Roads and labels  (O)", IsChecked = false, Foreground = Brushes.White };
+        var roadsCheck = new CheckBox { Content = "Roads and labels", IsChecked = false, Foreground = Brushes.White };
         ToolTip.SetTip(roadsCheck, UiText.OverlayTip);
 
         // Factories, not instances: see SwapSource.
@@ -756,14 +756,12 @@ public sealed class MapSamplePanel
         basemapBox.DropDownClosed += (_, _) => _map.FocusMap();
         panel.Add(basemapBox);
 
-        void SwapSource() => SelectBasemap(basemapIndex + 1);
-
         // Back into View. Spin is declared here because the basemap switch above reads it, which
         // is an accident of the order this method builds things in, not a reason to file turning
         // the camera under which imagery is underneath it.
         panel.Into(UiText.ViewTitle);
         panel.Add(Header("Spin"));
-        var spinCheck = new CheckBox { Content = "Rotate the view  (Space)", Foreground = Brushes.White };
+        var spinCheck = new CheckBox { Content = "Rotate the view", Foreground = Brushes.White };
         ToolTip.SetTip(spinCheck, UiText.SpinTip);
         var spinLabel = new TextBlock { Foreground = Brushes.White, FontSize = 11, Text = "12 deg/s" };
         var spinSlider = new Slider { Minimum = 2, Maximum = 60, Value = 12, Width = 180 };
@@ -950,7 +948,7 @@ public sealed class MapSamplePanel
         panel.Add(roadsLabel);
         panel.Add(roadsOpacity);
 
-        var detachButton = new Button { Content = "Detach / re-attach  (R)", Margin = new Thickness(0, 4, 0, 0) };
+        var detachButton = new Button { Content = "Detach / re-attach", Margin = new Thickness(0, 4, 0, 0) };
         ToolTip.SetTip(detachButton, UiText.DetachTip);
         async Task DetachReattach()
         {
@@ -963,28 +961,12 @@ public sealed class MapSamplePanel
         panel.Group("Window", UiText.DetachTip, expanded: false);
         panel.Add(detachButton);
 
-        // Same actions from the keyboard, which also makes them scriptable.
-        // Forward handles, for the same reason refreshAttribution above is one: the key handler
-        // has to exist before the controls it reaches, because the draw section and the panel's
-        // own scroller are built further down.
-        Action? toggleDraw = null;
-        Action? togglePanel = null;
-
-        root.AddHandler(InputElement.KeyDownEvent, async (object? _, KeyEventArgs e) =>
-        {
-            if (e.Key == Key.T) { terrainCheck.IsChecked = terrainCheck.IsChecked != true; e.Handled = true; }
-            else if (e.Key == Key.S) { SwapSource(); e.Handled = true; }
-            else if (e.Key == Key.O) { roadsCheck.IsChecked = roadsCheck.IsChecked != true; e.Handled = true; }
-            else if (e.Key == Key.H) { shadeCheck.IsChecked = shadeCheck.IsChecked != true; e.Handled = true; }
-            else if (e.Key == Key.C) { trafficCheck.IsChecked = trafficCheck.IsChecked != true; e.Handled = true; }
-            else if (e.Key == Key.M) { markerCheck.IsChecked = markerCheck.IsChecked != true; e.Handled = true; }
-            else if (e.Key == Key.B) { worldBuildings.IsChecked = worldBuildings.IsChecked != true; e.Handled = true; }
-            else if (e.Key == Key.G) { gpuTimeCheck.IsChecked = gpuTimeCheck.IsChecked != true; e.Handled = true; }
-            else if (e.Key == Key.Space) { spinCheck.IsChecked = spinCheck.IsChecked != true; e.Handled = true; }
-            else if (e.Key == Key.D && toggleDraw is not null) { toggleDraw(); e.Handled = true; }
-            else if (e.Key == Key.F2 && togglePanel is not null) { togglePanel(); e.Handled = true; }
-            else if (e.Key == Key.R) { await DetachReattach(); e.Handled = true; }
-        }, RoutingStrategies.Tunnel);
+        // No keyboard shortcuts. Single letters listened for on the window root, tunnelling
+        // ahead of the focused control, acted on every key typed into the search box: "Toronto"
+        // toggled the terrain twice, the labels overlay three times, and detached the control on
+        // the R; the 'd' in "Amsterdam" switched on draw mode, which takes the left button away
+        // from panning, so the map went dead to the mouse with nothing on screen to say why.
+        // Every one of them has a visible control, so there is nothing to put back.
 
         void UpdateAttribution()
         {
@@ -1018,7 +1000,7 @@ public sealed class MapSamplePanel
         // The engine's shape layer draped on the terrain, driven by clicking. Saving writes
         // GeoJSON or GPX; loading reads either, including the parts of those formats this panel
         // never writes — a MultiPolygon with holes in it, a GPX file of several track segments.
-        var drawCheck = new CheckBox { Content = "Draw a path  (D)", Foreground = Brushes.White };
+        var drawCheck = new CheckBox { Content = "Draw a path", Foreground = Brushes.White };
         ToolTip.SetTip(drawCheck, UiText.DrawModeTip);
         var drawNote = new TextBlock
         {
@@ -1110,8 +1092,6 @@ public sealed class MapSamplePanel
             RedrawPath();
         }));
 
-        toggleDraw = () => drawCheck.IsChecked = drawCheck.IsChecked != true;
-
         panel.Group(UiText.DrawTitle, UiText.DrawTip, expanded: false);
         panel.Add(drawCheck);
         panel.Add(drawNote);
@@ -1129,8 +1109,7 @@ public sealed class MapSamplePanel
             FontSize = 11,
             TextWrapping = TextWrapping.Wrap,
             Margin = new Thickness(0, 8, 0, 0),
-            Text = "Drag to pan · wheel to zoom · right-drag to tilt and rotate\n"
-                 + "2 / 3 flat or tilted · PgUp / PgDn tilt · arrows turn · F2 hides this panel"
+            Text = "Drag to pan · wheel to zoom · right-drag to tilt and rotate"
         });
         panel.Group("Credits", UiText.AboutTip, expanded: false);
         panel.Add(_attribution);
@@ -1146,8 +1125,8 @@ public sealed class MapSamplePanel
             Width = 330
         };
         // ---- hiding the panel --------------------------------------------------------
-        // The panel covers a third of a small window. F2 or the button puts it away; a small
-        // tab stays behind so it can be brought back without knowing the key.
+        // The panel covers a third of a small window. The button puts it away; a small tab
+        // stays behind to bring it back.
         var showButton = new Button
         {
             Content = "› Controls",
@@ -1182,7 +1161,6 @@ public sealed class MapSamplePanel
         }
         hideButton.Click += (_, _) => SetPanelVisible(false);
         showButton.Click += (_, _) => SetPanelVisible(true);
-        togglePanel = () => SetPanelVisible(!panelScroll.IsVisible);
 
         // Where the pointer is on the ground. The engine ray-marches the terrain for this, so it
         // is the elevation actually drawn rather than a plane through the view centre.
