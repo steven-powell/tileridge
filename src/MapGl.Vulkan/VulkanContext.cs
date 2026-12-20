@@ -23,7 +23,18 @@ public sealed unsafe class VulkanContext : IDisposable
     public KhrExternalMemoryWin32 MemWin32 = null!;
     public KhrExternalSemaphoreWin32 SemWin32 = null!;
     public KhrPushDescriptor PushDescriptor = null!;
+    public KhrAccelerationStructure? AccelerationStructure;
     public bool HasMemoryBudget;
+
+    /// <summary>
+    /// True when this device can trace rays from a shader.
+    ///
+    /// Optional at every level: the extensions are added only when present, the features only
+    /// when the device reports them, and a device that has none is created exactly as before.
+    /// Ray tracing is the one thing on this card that OpenGL cannot reach at all, and also the
+    /// one thing a different card may not have.
+    /// </summary>
+    public bool SupportsRayQuery;
     public bool SupportsAnisotropy;
     public float MaxAnisotropy = 1f;
     public int MaxSampleCount = 1;
@@ -182,17 +193,57 @@ public sealed unsafe class VulkanContext : IDisposable
         // Free video memory on any vendor, unlike the NVIDIA-only query the GL backend uses.
         HasMemoryBudget = have.Contains("VK_EXT_memory_budget");
         if (HasMemoryBudget) devExtList.Add("VK_EXT_memory_budget");
+
+        // Ray query needs all three: the structures to trace against, the shader instruction
+        // itself, and the deferred-operation plumbing the structure extension depends on.
+        var rayExtensions = new[]
+        {
+            "VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_KHR_deferred_host_operations",
+        };
+        SupportsRayQuery = rayExtensions.All(have.Contains);
+        if (SupportsRayQuery) devExtList.AddRange(rayExtensions);
         devExtList.RemoveAll(e => !have.Contains(e) && e != "VK_KHR_push_descriptor");
+
+        // Asked of the device before being asked for: an extension being present does not mean
+        // its feature is.
+        var rayQueryFeatures = new PhysicalDeviceRayQueryFeaturesKHR
+        {
+            SType = StructureType.PhysicalDeviceRayQueryFeaturesKhr,
+        };
+        var asFeatures = new PhysicalDeviceAccelerationStructureFeaturesKHR
+        {
+            SType = StructureType.PhysicalDeviceAccelerationStructureFeaturesKhr,
+            PNext = &rayQueryFeatures,
+        };
+        if (SupportsRayQuery)
+        {
+            var probe = new PhysicalDeviceFeatures2
+            {
+                SType = StructureType.PhysicalDeviceFeatures2,
+                PNext = &asFeatures,
+            };
+            Api.GetPhysicalDeviceFeatures2(Physical, &probe);
+            SupportsRayQuery = asFeatures.AccelerationStructure && rayQueryFeatures.RayQuery;
+            if (!SupportsRayQuery) devExtList.RemoveAll(rayExtensions.Contains);
+        }
 
         var devExt = devExtList.ToArray();
         var devExtPtr = (byte**)SilkMarshal.StringArrayToPtr(devExt);
 
-        // Dynamic rendering is core in 1.3 but still has to be switched on.
+        // Dynamic rendering is core in 1.3 but still has to be switched on. Buffer device
+        // addresses are how an acceleration structure is told where its geometry lives.
+        var v12 = new PhysicalDeviceVulkan12Features
+        {
+            SType = StructureType.PhysicalDeviceVulkan12Features,
+            BufferDeviceAddress = SupportsRayQuery,
+            PNext = SupportsRayQuery ? &asFeatures : null,
+        };
         var v13 = new PhysicalDeviceVulkan13Features
         {
             SType = StructureType.PhysicalDeviceVulkan13Features,
             DynamicRendering = true,
             Synchronization2 = true,
+            PNext = &v12,
         };
         Api.GetPhysicalDeviceFeatures(Physical, out var supported);
         var features = new PhysicalDeviceFeatures
@@ -230,6 +281,14 @@ public sealed unsafe class VulkanContext : IDisposable
             throw new InvalidOperationException("VK_KHR_external_semaphore_win32 not available");
         if (!Api.TryGetDeviceExtension(Instance, Device, out PushDescriptor))
             throw new InvalidOperationException("VK_KHR_push_descriptor not available");
+
+        if (SupportsRayQuery)
+        {
+            if (Api.TryGetDeviceExtension(Instance, Device, out KhrAccelerationStructure accel))
+                AccelerationStructure = accel;
+            else
+                SupportsRayQuery = false;   // advertised, not loadable: treat it as absent
+        }
     }
 
     private uint OnValidationMessage(DebugUtilsMessageSeverityFlagsEXT severity,

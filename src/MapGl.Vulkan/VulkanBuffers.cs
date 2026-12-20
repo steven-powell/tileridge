@@ -65,9 +65,20 @@ public sealed unsafe class VulkanAllocator : IDisposable
         };
         VulkanContext.Check(_c.Api.CreateBuffer(_c.Device, &bci, null, out var buffer), "vkCreateBuffer");
         _c.Api.GetBufferMemoryRequirements(_c.Device, buffer, out var req);
+
+        // A buffer whose address is taken needs its memory allocated to allow that, not just the
+        // buffer created to allow it. Validation names this precisely; without it the address
+        // would be returned and be subtly wrong.
+        var flags = new MemoryAllocateFlagsInfo
+        {
+            SType = StructureType.MemoryAllocateFlagsInfo,
+            Flags = MemoryAllocateFlags.DeviceAddressBitKhr,
+        };
+        var wantsAddress = (usage & BufferUsageFlags.ShaderDeviceAddressBit) != 0;
         var ai = new MemoryAllocateInfo
         {
             SType = StructureType.MemoryAllocateInfo,
+            PNext = wantsAddress ? &flags : null,
             AllocationSize = req.Size,
             MemoryTypeIndex = _c.FindMemoryType(req.MemoryTypeBits, props),
         };

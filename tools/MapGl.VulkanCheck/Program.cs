@@ -178,13 +178,38 @@ var vkPixels = new byte[Width * Height * 4];
     device.Readback(vkPixels);
     vkSettled = engine.LastFrame.FrameMs;
     vkPan = Pan(engine, Width, Height, 240);
+    if (scene && context.SupportsRayQuery)
+    {
+        // The gate for ray-traced shadows: a bottom-level structure is built once per mesh and
+        // only the top-level one is rebuilt per frame, so what matters is the hitch when a tile
+        // arrives and how much memory the lot takes.
+        Console.WriteLine();
+        Console.WriteLine("--- acceleration structures over the resident building tiles ---");
+        foreach (var fast in new[] { true, false })
+        {
+            var cost = device.MeasureAccelerationStructures(fastTrace: fast);
+            Console.WriteLine($"  {(fast ? "fast trace" : "fast build"),-11}"
+                + $" {cost.Meshes,3} meshes, {cost.Triangles,8} triangles"
+                + $" -> {cost.StructureBytes / (1024.0 * 1024.0),7:F1} MB structures,"
+                + $" {cost.ScratchBytes / (1024.0 * 1024.0),6:F1} MB peak scratch");
+            Console.WriteLine($"              total {cost.BuildMs,7:F1} ms, worst single tile"
+                + $" {cost.LargestBuildMs,6:F1} ms over {cost.LargestTriangles} triangles");
+        }
+        var free = device.FreeVideoMemoryMb;
+        Console.WriteLine($"  free video memory: {free?.ToString() ?? "unknown"} MB");
+    }
+    else if (scene)
+    {
+        Console.WriteLine("  ray query unavailable on this device; no acceleration structures measured");
+    }
+
     var pool = device.BufferPoolCounts;
     Console.WriteLine($"  buffer pool: {pool.Allocations} allocations, {pool.Reuses} reuses");
     SavePng(vkPixels, Width, Height, Path.Combine(outDir, scene ? "vk-scene.png" : "vk.png"), flip: false);
     engine.ShutdownGl();
 }
 Console.WriteLine($"validation: {context.ValidationErrors} errors, {context.ValidationWarnings} warnings");
-foreach (var m in context.ValidationMessages.Take(10)) Console.WriteLine("  " + m);
+foreach (var m in context.ValidationMessages.Take(4)) Console.WriteLine("  " + m[..Math.Min(m.Length, 420)]);
 
 // ---- OpenGL, the oracle ----
 Console.WriteLine();

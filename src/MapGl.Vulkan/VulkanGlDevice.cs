@@ -254,12 +254,17 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
         Retire(() => _alloc.Destroy(b));
     }
 
+    /// <summary>Extra usage a buffer needs to be readable by an acceleration structure build.</summary>
+    private BufferUsageFlags RayInputUsage => _c.SupportsRayQuery
+        ? BufferUsageFlags.ShaderDeviceAddressBit | BufferUsageFlags.AccelerationStructureBuildInputReadOnlyBitKhr
+        : 0;
+
     public uint CreateMesh(ReadOnlySpan<float> positionsAndNormals, ReadOnlySpan<uint> indices)
     {
         var handle = _nextHandle++;
         _meshes[handle] = (
-            Upload(MemoryMarshal.AsBytes(positionsAndNormals), BufferUsageFlags.VertexBufferBit),
-            Upload(MemoryMarshal.AsBytes(indices), BufferUsageFlags.IndexBufferBit),
+            Upload(MemoryMarshal.AsBytes(positionsAndNormals), BufferUsageFlags.VertexBufferBit | RayInputUsage),
+            Upload(MemoryMarshal.AsBytes(indices), BufferUsageFlags.IndexBufferBit | RayInputUsage),
             indices.Length);
         return handle;
     }
