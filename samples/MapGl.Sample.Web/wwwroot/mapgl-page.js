@@ -31,6 +31,38 @@ export function wireSpin() {
   };
 }
 
+// The graphics-card switches. Shown with what the browser actually did, because WebGL2 cannot
+// offer everything the desktop driver can and a switch that quietly does nothing is worse than
+// no switch: free video memory is deliberately not reported by any browser, for instance.
+export function wireGpu() {
+  const show = () => {
+    const el = document.getElementById('mapgl-gpu-status');
+    if (el) el.textContent = exports?.Program.GpuFeatures() ?? '';
+  };
+
+  const msaa = document.getElementById('mapgl-msaa');
+  if (msaa) msaa.onchange = () => { exports?.Program.SetMultisampling(Number(msaa.value)); setTimeout(show, 120); };
+
+  const aniso = document.getElementById('mapgl-aniso');
+  const anisoLabel = document.getElementById('mapgl-aniso-label');
+  if (aniso) aniso.oninput = () => {
+    exports?.Program.SetAnisotropy(Number(aniso.value));
+    if (anisoLabel) anisoLabel.textContent = 'Anisotropy ' + aniso.value + 'x';
+    setTimeout(show, 120);
+  };
+
+  const timing = document.getElementById('mapgl-gpu-timing');
+  if (timing) timing.onclick = () => {
+    const on = !timing.classList.contains('on');
+    exports?.Program.SetGpuTiming(on);
+    timing.classList.toggle('on', on);
+    timing.textContent = on ? 'Stop measuring GPU time' : 'Measure GPU time';
+    setTimeout(show, 200);
+  };
+
+  setTimeout(show, 400);
+}
+
 // Free sources first; Esri is last in the cycle. The label comes back from C# so the page never
 // has to keep its own copy of the list.
 export function wireBasemap() {

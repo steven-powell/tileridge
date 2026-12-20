@@ -50,8 +50,54 @@ public interface IGlDevice : IDisposable
     /// <summary>Depth bits of the framebuffer being drawn into, or 0 when it has no depth buffer.</summary>
     int QueryDepthBits(int framebuffer);
 
-    /// <summary>Binds the host's framebuffer, sets the viewport and clears.</summary>
+    /// <summary>
+    /// Takes the optional graphics-card features for this frame, on the thread owning the context.
+    ///
+    /// Called before <see cref="BeginFrame"/> every frame rather than on change, because the
+    /// backend is the only place that knows whether the context can honour a request, and a
+    /// window resize can invalidate what it built last frame.
+    /// </summary>
+    void ApplyGpuOptions(GpuOptions options);
+
+    /// <summary>What the backend actually did with the last <see cref="ApplyGpuOptions"/>.</summary>
+    GpuFeatureReport GpuFeatures { get; }
+
+    /// <summary>
+    /// Milliseconds the GPU spent on a recent frame, or null when not measured.
+    ///
+    /// A frame or two behind the one just drawn: reading a timer query for the current frame
+    /// would mean waiting for the GPU to catch up, which would make the measurement the cost.
+    /// </summary>
+    double? LastGpuMilliseconds { get; }
+
+    /// <summary>
+    /// Free video memory in MB as the driver reports it, or null where nothing reports it.
+    ///
+    /// Only NVIDIA's desktop driver answers; ANGLE and WebGL2 do not, and no portable query
+    /// exists. The figure is the whole card's free memory, not this process's share.
+    /// </summary>
+    int? FreeVideoMemoryMb { get; }
+
+    /// <summary>
+    /// Whether the frame just finished needs drawing again, clearing the flag as it is read.
+    ///
+    /// Two causes, both of which would otherwise leave a still view wrong: a multisample resolve
+    /// that failed handed the host nothing, and a GPU timing result not yet collected would never
+    /// arrive if no further frame were drawn.
+    /// </summary>
+    bool TakeNeedsRedraw();
+
+    /// <summary>Binds the framebuffer to draw into, sets the viewport and clears.</summary>
     void BeginFrame(int framebuffer, int pixelWidth, int pixelHeight, float r, float g, float b, float a);
+
+    /// <summary>
+    /// Finishes the frame: resolves multisampling into the host's framebuffer if it is on.
+    ///
+    /// Must be called on every path that called <see cref="BeginFrame"/>, including the ones that
+    /// draw nothing — otherwise the host is handed back a framebuffer it did not bind, and with
+    /// multisampling on the window shows whatever it held before.
+    /// </summary>
+    void EndFrame();
 
     /// <summary>Compiles the tile shader and uploads the shared grid mesh. Called once per context.</summary>
     void CreateResources(TerrainGrid grid);

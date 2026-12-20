@@ -1,0 +1,6 @@
+# Every blob in this repository is CRLF. Said explicitly because tools reached for from a
+# POSIX shell on Windows (sed, and the python3 that ships with Git Bash) write LF, which turns
+# a twenty-line change into a whole-file rewrite in the diff.
+* text=auto eol=crlf
+*.png binary
+*.jpg binary

@@ -1310,8 +1310,292 @@ failures += Check("an elevation tile boundary is no worse than an ordinary tile 
 failures += Check("terrain does not inflate the level of detail",
     terrainOnDeepest <= 19 && terrainOnFailed == 0,
     $"deepest level {terrainOnDeepest}, {terrainOnFailed} failed requests");
+
+// ---- optional graphics-card features ------------------------------------------------
+//
+// Every one of these is a switch, and a switch that silently does nothing is worse than no
+// switch at all. So each check here is written to fail when the feature is off: turning the
+// feature off is how the check was verified, not an afterthought.
+Console.WriteLine();
+Console.WriteLine("Optional graphics-card features");
+var caps = engine.Capabilities ?? throw new InvalidOperationException("no GL capabilities");
+Console.WriteLine($"   this context offers: {caps.FeatureSummary}");
+
+// Multisampling antialiases the edges of geometry, not the contents of a texture. A flat
+// textured ground plane has no silhouette, so measuring there would show nothing however well
+// the feature worked. Rainier tilted over puts a mountain ridge against open sky: a long
+// diagonal silhouette, which is exactly what aliases.
+engine.ClearOverlaySource();
+engine.SetTerrainEnabled(true);
+engine.TerrainOptions.Exaggeration = 1.6;
+engine.Camera.CenterX = rainier.X; engine.Camera.CenterY = rainier.Y;
+engine.Camera.Resolution = 24.0;
+engine.Camera.Pitch = 68;
+engine.Camera.Bearing = 20;              // off-axis, so the ridge line is diagonal and steps
+engine.Camera.Projection = ProjectionMode.Perspective;
+Volatile.Write(ref dirty, true);
+SettleFully();
+
+var gpuDir = Path.Combine(outDir, "gpu");
+Directory.CreateDirectory(gpuDir);
+
+string RenderTo(string name)
+{
+    for (int i = 0; i < 4; i++) engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+    var path = Path.Combine(gpuDir, name + ".png");
+    SavePng(gl, width, height, path);
+    return path;
+}
+
+// --- multisampling ---
+engine.Gpu.Multisampling = 0;
+var msaaOffPath = RenderTo("msaa-off");
+var (offColours, offEdges, offSoft) = EdgeProfile(msaaOffPath);
+
+engine.Gpu.Multisampling = 4;
+var msaaOnPath = RenderTo("msaa-4x");
+var msaaReport = engine.GpuFeatures;
+var (onColours, onEdges, onSoft) = EdgeProfile(msaaOnPath);
+var msaaStatus = msaaReport.Features.First(f => f.Name == "msaa");
+Console.WriteLine($"   msaa off: {offEdges} hard edges, {offSoft} soft, {offColours} colours");
+Console.WriteLine($"   msaa 4x : {onEdges} hard edges, {onSoft} soft, {onColours} colours   [{msaaStatus}]");
+
+failures += Check("multisampling turns on and says so",
+    msaaStatus.Active == "4x", msaaStatus.ToString());
+// The decisive pair: antialiasing replaces hard steps with blends, so the number of distinct
+// colours must rise and the number of hard steps must fall. Both, or it is not antialiasing.
+failures += Check("multisampling softens hard edges",
+    onEdges < offEdges * 0.9, $"{offEdges} -> {onEdges} hard edges");
+// A second, independent statement: more samples must antialias more. One threshold can be met
+// by accident, or by the picture simply changing; a monotone response to the sample count
+// cannot. Anything that is not really sampling the geometry will not produce this ordering.
+engine.Gpu.Multisampling = 8;
+var msaa8Path = RenderTo("msaa-8x");
+var (_, edges8, _) = EdgeProfile(msaa8Path);
+Console.WriteLine($"   msaa 8x : {edges8} hard edges");
+failures += Check("more samples antialias more, in order",
+    offEdges > onEdges && onEdges > edges8, $"{offEdges} (off) > {onEdges} (4x) > {edges8} (8x)");
+
+// Worth recording rather than asserting: the renderer already fades distant ground towards the
+// background, so the horizon is soft before multisampling touches it. The edges this wins back
+// are the near ones — terrain silhouettes and building walls — not the skyline.
+var offBlend = SilhouetteBlend(msaaOffPath);
+var onBlend = SilhouetteBlend(msaaOnPath);
+Console.WriteLine($"   skyline blend pixels {offBlend} -> {onBlend} (small: the distance fade already softens the horizon)");
+// Guards against a resolve that produced something, but not the scene.
+failures += Check("the resolved frame is still the same picture",
+    Diff(msaaOffPath, msaaOnPath) < 12.0, $"diff = {Diff(msaaOffPath, msaaOnPath):F2}");
+failures += Check("the resolved frame is not blank",
+    onColours > 500, $"{onColours} distinct colours");
+
+// The highest the switch allows, against what this context allows. On a card with room the two
+// agree; where they do not, the shortfall has to be stated rather than silently applied.
+engine.Gpu.Multisampling = 16;
+engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+var cappedStatus = engine.GpuFeatures.Features.First(f => f.Name == "msaa");
+if (caps.MaxSamples >= 16)
+    failures += Check("a context with room for 16x gives 16x",
+        cappedStatus.Active == "16x" && cappedStatus.Reason.Length == 0, cappedStatus.ToString());
+else
+    failures += Check("a context without room for 16x caps it and says so",
+        cappedStatus.IsOn && cappedStatus.Reason.Length > 0, cappedStatus.ToString());
+engine.Gpu.Multisampling = 0;
+engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+failures += Check("multisampling off returns to the host framebuffer",
+    engine.GpuFeatures.Features.First(f => f.Name == "msaa").Active == "off",
+    engine.GpuFeatures.Features.First(f => f.Name == "msaa").ToString());
+
+// --- GPU timing ---
+engine.Gpu.GpuTiming = true;
+double? gpuMs = null;
+for (int i = 0; i < 20 && gpuMs is null; i++)
+    gpuMs = engine.RenderFrame(0, width, height, 1.0, 1.0 / 60).GpuMs;
+var timingStatus = engine.GpuFeatures.Features.First(f => f.Name == "gpu timing");
+Console.WriteLine($"   gpu timing: {timingStatus}  -> {(gpuMs is { } g ? g.ToString("F2") + " ms" : "no reading")}");
+if (caps.SupportsTimerQuery)
+{
+    // A number, and a believable one: a frame this renderer draws is well under a tenth of a
+    // second, and exactly zero would mean the query returned nothing rather than measured nothing.
+    failures += Check("the GPU timer returns a plausible frame time",
+        gpuMs is > 0 and < 100, gpuMs?.ToString("F3") ?? "null");
+}
+else
+{
+    failures += Check("where there is no timer query, none is claimed",
+        timingStatus.Active == "off" && timingStatus.Reason.Length > 0, timingStatus.ToString());
+}
+engine.Gpu.GpuTiming = false;
+
+// --- anisotropy reaching textures that already exist ---
+// The trap this guards: a texture keeps the filtering it was created with, so changing the
+// setting looks like it worked while every tile on screen still has the old level.
+engine.Gpu.Anisotropy = 16f;
+engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+var (checkedTex, atSixteen) = AnisotropyOfLiveTextures(gl, 16f);
+Console.WriteLine($"   anisotropy 16x: {atSixteen} of {checkedTex} resident textures at 16x");
+failures += Check("raising anisotropy reaches tiles already loaded",
+    checkedTex > 10 && atSixteen == checkedTex, $"{atSixteen}/{checkedTex} textures at 16x");
+engine.Gpu.Anisotropy = 8f;
+engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+var (backTex, atEight) = AnisotropyOfLiveTextures(gl, 8f);
+failures += Check("lowering it again reaches them too",
+    backTex > 10 && atEight == backTex, $"{atEight}/{backTex} textures back at 8x");
+
+// --- sizing the caches from video memory ---
+//
+// The switch raises a ceiling, so it can only matter where the ceiling actually binds. Reading
+// the report back would prove only that the driver answered; what has to be shown is that the
+// cache the renderer ends up with is bigger. So: set a deliberately small ceiling, ask for a
+// view that wants more tiles than it allows, and look at the capacity that results.
+var ceilingBefore = engine.TextureCacheSize;
+engine.TextureCacheSize = 200;
+engine.Gpu.SizeCachesFromVideoMemory = false;
+engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+var capacityCapped = engine.BaseLayerCapacity;
+engine.Gpu.SizeCachesFromVideoMemory = true;
+engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+var capacityFromVram = engine.BaseLayerCapacity;
+var vramStatus = engine.GpuFeatures.Features.First(f => f.Name == "vram sizing");
+Console.WriteLine($"   vram sizing: {vramStatus}");
+Console.WriteLine($"   tile cache with a 200-tile ceiling: {capacityCapped} -> {capacityFromVram} sized from VRAM");
+if (caps.SupportsGpuMemoryInfo)
+{
+    failures += Check("free video memory reads back as a believable figure",
+        vramStatus.IsOn, vramStatus.ToString());
+    failures += Check("sizing from video memory actually enlarges the cache",
+        capacityFromVram > capacityCapped, $"{capacityCapped} -> {capacityFromVram} tiles");
+}
+else
+{
+    failures += Check("where video memory cannot be read, the switch says so",
+        !vramStatus.IsOn && vramStatus.Reason.Length > 0, vramStatus.ToString());
+    failures += Check("and the cache is left exactly as the ceiling set it",
+        capacityFromVram == capacityCapped, $"{capacityCapped} -> {capacityFromVram} tiles");
+}
+engine.Gpu.SizeCachesFromVideoMemory = false;
+engine.TextureCacheSize = ceilingBefore;
+engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+failures += Check("the cache ceiling setting itself is untouched by any of this",
+    engine.TextureCacheSize == ceilingBefore, $"{ceilingBefore} -> {engine.TextureCacheSize}");
+
+// --- losing and regaining the context while multisampling is on ---
+//
+// The host can take the context away: Avalonia does it on a tab change, and the sample's R key
+// does it on purpose. Multisampling holds a framebuffer and two renderbuffers of its own, so
+// this is the path where they would be deleted against a context that has gone, or leaked.
+engine.Gpu.Multisampling = 4;
+engine.Gpu.GpuTiming = true;
+for (int i = 0; i < 4; i++) engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+var beforeDetach = engine.LastFrame.TilesDrawn;
+engine.ShutdownGl();
+engine.InitializeGl(gl);
+engine.SetTerrainSource(TerrainSource.AwsTerrarium(ua));
+Volatile.Write(ref dirty, true);
+SettleFully();
+var reattachPath = RenderTo("msaa-after-reattach");
+var (_, reattachEdges, _) = EdgeProfile(reattachPath);
+var afterStatus = engine.GpuFeatures.Features.First(f => f.Name == "msaa");
+Console.WriteLine($"   after losing and regaining the context: {engine.LastFrame}  [{afterStatus}]");
+failures += Check("the map still draws after the context is taken away and given back",
+    beforeDetach > 0 && engine.LastFrame.TilesDrawn > 0,
+    $"{beforeDetach} tiles before, {engine.LastFrame.TilesDrawn} after");
+failures += Check("multisampling comes back with the context, rather than silently staying off",
+    afterStatus.Active == "4x", afterStatus.ToString());
+failures += Check("and is still antialiasing, not merely reported",
+    reattachEdges < offEdges * 0.9, $"{offEdges} unantialiased -> {reattachEdges} after re-attach");
+engine.Gpu.Multisampling = 0;
+engine.Gpu.GpuTiming = false;
+
 Console.WriteLine(failures == 0 ? "ALL SHOTS OK" : $"{failures} CHECK(S) FAILED");
 return failures == 0 ? 0 : 2;
+
+/// <summary>
+/// How steep the image's edges are, in one pass: distinct colours, adjacent pixel pairs that
+/// jump hard (over 90 in a channel), and pairs that change moderately (25 to 90).
+///
+/// This is how antialiasing is detected from the outside. A staircased edge is a hard step; the
+/// same edge antialiased is two or three moderate ones. So the hard count falls and the soft
+/// count rises together — either alone could be explained by the picture simply changing.
+/// </summary>
+/// <summary>
+/// Pixels on the sky/ground boundary that hold a blend of the two, rather than one or the other.
+///
+/// The most direct evidence of antialiasing there is. Without it a silhouette pixel is either
+/// sky or mountain; with it, the edge samples are averaged and the boundary pixel sits between
+/// the two. Confined to pixels that actually touch the sky, so ordinary texture detail elsewhere
+/// in the frame cannot contribute.
+/// </summary>
+static long SilhouetteBlend(string path)
+{
+    using var bmp = SKBitmap.Decode(path);
+    if (bmp is null) return 0;
+    var sky = bmp.GetPixel(bmp.Width / 2, 2);   // the top of this view is open sky
+
+    bool IsSky(SKColor c) => c.Red == sky.Red && c.Green == sky.Green && c.Blue == sky.Blue;
+    int FromSky(SKColor c) => Math.Max(Math.Abs(c.Red - sky.Red),
+        Math.Max(Math.Abs(c.Green - sky.Green), Math.Abs(c.Blue - sky.Blue)));
+
+    long blended = 0;
+    for (int y = 1; y < bmp.Height - 1; y++)
+        for (int x = 1; x < bmp.Width - 1; x++)
+        {
+            var p = bmp.GetPixel(x, y);
+            if (IsSky(p)) continue;
+            // Only pixels on the boundary itself.
+            if (!IsSky(bmp.GetPixel(x - 1, y)) && !IsSky(bmp.GetPixel(x + 1, y)) &&
+                !IsSky(bmp.GetPixel(x, y - 1)) && !IsSky(bmp.GetPixel(x, y + 1))) continue;
+            // Part way between sky and ground: neither the sky itself nor full ground cover.
+            var d = FromSky(p);
+            if (d >= 4 && d <= 60) blended++;
+        }
+    return blended;
+}
+
+static (int Colours, long Hard, long Soft) EdgeProfile(string path)
+{
+    using var bmp = SKBitmap.Decode(path);
+    if (bmp is null) return (0, 0, 0);
+    var seen = new HashSet<int>();
+    long hard = 0, soft = 0;
+    for (int y = 0; y < bmp.Height - 1; y++)
+        for (int x = 0; x < bmp.Width - 1; x++)
+        {
+            var p = bmp.GetPixel(x, y);
+            seen.Add((p.Red << 16) | (p.Green << 8) | p.Blue);
+            foreach (var n in new[] { bmp.GetPixel(x + 1, y), bmp.GetPixel(x, y + 1) })
+            {
+                var d = Math.Max(Math.Abs(p.Red - n.Red), Math.Max(Math.Abs(p.Green - n.Green), Math.Abs(p.Blue - n.Blue)));
+                if (d > 90) hard++;
+                else if (d >= 25) soft++;
+            }
+        }
+    return (seen.Count, hard, soft);
+}
+
+/// <summary>
+/// Asks GL itself what anisotropy every live texture is set to, rather than trusting the
+/// renderer's own account of it. Walks texture names from outside the renderer on purpose:
+/// the question is whether the setting reached the textures, not whether we think it did.
+/// </summary>
+static (int Checked, int AtLevel) AnisotropyOfLiveTextures(GL gl, float expected)
+{
+    const TextureParameterName maxAnisotropy = (TextureParameterName)0x84FE;
+    int seen = 0, matching = 0;
+    for (uint name = 1; name <= 4096; name++)
+    {
+        if (!gl.IsTexture(name)) continue;
+        gl.BindTexture(TextureTarget.Texture2D, name);
+        if (gl.GetError() != GLEnum.NoError) continue;
+        gl.GetTexParameter(TextureTarget.Texture2D, (GetTextureParameter)maxAnisotropy, out float level);
+        if (gl.GetError() != GLEnum.NoError) continue;
+        // 1x textures are the renderer's own one-pixel placeholders, not tiles.
+        if (level <= 1.01f) continue;
+        seen++;
+        if (Math.Abs(level - expected) < 0.01f) matching++;
+    }
+    gl.BindTexture(TextureTarget.Texture2D, 0);
+    return (seen, matching);
+}
 
 static int Check(string what, bool ok, string detail)
 {

@@ -35,6 +35,133 @@ export function init(canvasId) {
   return 1;
 }
 
+// Extension names as WebGL spells them, with no GL_ prefix. Reported so the C# side can decide
+// what to offer from the same capability record the desktop uses.
+export function extensions() {
+  const list = gl.getSupportedExtensions();
+  return list ? list.join(' ') : '';
+}
+
+// ---- optional graphics-card features ---------------------------------------
+//
+// Multisampling in WebGL2 is the same work as on the desktop: draw into a multisampled
+// renderbuffer and blit-resolve into the canvas. It could instead be asked for as an
+// `antialias: true` context attribute, but that is fixed when the context is made, and a switch
+// that needs the page reloaded to take effect is not a switch.
+let msaaFbo = null, msaaColor = null, msaaDepth = null;
+let msaaW = 0, msaaH = 0, msaaSamples = 0, msaaActive = false, msaaReason = '';
+let anisoLevel = 8;
+let timerExt = null, timerQuery = null, timerLast = -1, timerWanted = false, timerReason = '';
+let msaaFailedAt = 0;   // a sample count already proven not to work in this browser
+let needsRedraw = false;
+let stateChanged = false;
+
+
+const liveTextures = new Set();
+
+export function applyGpu(samples, anisotropy, timing) {
+  // Anisotropy has to reach textures that already exist, or the switch looks dead until the
+  // tile cache turns over.
+  const maxA = gl.aniso ? gl.getParameter(gl.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) : 1;
+  const wantA = Math.max(1, Math.min(anisotropy, maxA));
+  if (gl.aniso && Math.abs(wantA - anisoLevel) > 0.01) {
+    anisoLevel = wantA;
+    for (const t of liveTextures) {
+      gl.bindTexture(gl.TEXTURE_2D, objs[t]);
+      gl.texParameterf(gl.TEXTURE_2D, gl.aniso.TEXTURE_MAX_ANISOTROPY_EXT, wantA);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, null);
+  } else if (!gl.aniso) {
+    anisoLevel = 1;
+  }
+
+  const maxS = gl.getParameter(gl.MAX_SAMPLES) | 0;
+  let wantS = samples > 1 ? samples : 0;
+  if (wantS !== msaaFailedAt) msaaReason = '';
+  if (wantS > maxS && maxS > 0) { wantS = maxS; msaaReason = 'capped to the context maximum of ' + maxS; }
+  // A count already proven not to work here is not re-armed every frame: that would allocate,
+  // draw into it, fail the resolve and release it on every single frame, with the canvas never
+  // drawn into at all.
+  if (wantS > 1 && wantS === msaaFailedAt) wantS = 0;
+  else if (wantS !== msaaFailedAt) msaaFailedAt = 0;
+  if (wantS !== msaaSamples) { releaseMsaa(); msaaSamples = wantS; }
+
+  timerWanted = !!timing;
+  if (!timerWanted) {
+    // Forget the last reading, or it keeps being reported next to "timing: off".
+    timerLast = -1;
+    if (timerQuery) { try { if (timerQuery.started) gl.endQuery(timerExt.TIME_ELAPSED_EXT); } catch {} gl.deleteQuery(timerQuery); timerQuery = null; }
+  }
+  if (timerWanted && !timerExt) {
+    timerExt = gl.getExtension('EXT_disjoint_timer_query_webgl2');
+    if (!timerExt) {
+      timerWanted = false;
+      timerReason = 'browser does not expose EXT_disjoint_timer_query_webgl2';
+    } else {
+      timerReason = '';
+    }
+  }
+  return 1;
+}
+
+/// Reported back so the C# side never has to guess what actually happened in here.
+export function gpuState() {
+  return JSON.stringify({
+    anisotropy: gl.aniso ? anisoLevel : 0,
+    maxAnisotropy: gl.aniso ? gl.getParameter(gl.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) : 0,
+    samples: msaaSamples,
+    maxSamples: gl.getParameter(gl.MAX_SAMPLES) | 0,
+    msaaReason: msaaReason,
+    timing: timerWanted && !!timerExt,
+    timerReason: timerReason,
+    gpuMs: timerLast,
+  });
+}
+
+function releaseMsaa() {
+  if (msaaColor) gl.deleteRenderbuffer(msaaColor);
+  if (msaaDepth) gl.deleteRenderbuffer(msaaDepth);
+  if (msaaFbo) gl.deleteFramebuffer(msaaFbo);
+  msaaColor = msaaDepth = msaaFbo = null;
+  msaaW = msaaH = 0;
+  msaaActive = false;
+}
+let msaaJustBuilt = false;
+
+function ensureMsaa(w, h) {
+  if (msaaFbo && msaaW === w && msaaH === h) return true;
+  releaseMsaa();
+  msaaFbo = gl.createFramebuffer();
+  gl.bindFramebuffer(gl.FRAMEBUFFER, msaaFbo);
+  msaaColor = gl.createRenderbuffer();
+  gl.bindRenderbuffer(gl.RENDERBUFFER, msaaColor);
+  // The format has to match the canvas, not merely be renderable. Resolving a multisampled
+  // framebuffer requires identical internal formats, and the canvas was asked for with
+  // `alpha: false`, which makes it RGB8 — against RGBA8 the blit fails with INVALID_OPERATION,
+  // measured in Chrome. There is no portable query for the default framebuffer's format, so it
+  // comes from the attributes the context was created with.
+  const colourFormat = gl.getContextAttributes().alpha ? gl.RGBA8 : gl.RGB8;
+  gl.renderbufferStorageMultisample(gl.RENDERBUFFER, msaaSamples, colourFormat, w, h);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, msaaColor);
+  msaaDepth = gl.createRenderbuffer();
+  gl.bindRenderbuffer(gl.RENDERBUFFER, msaaDepth);
+  gl.renderbufferStorageMultisample(gl.RENDERBUFFER, msaaSamples, gl.DEPTH_COMPONENT24, w, h);
+  gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, msaaDepth);
+  const status = gl.checkFramebufferStatus(gl.FRAMEBUFFER);
+  if (status !== gl.FRAMEBUFFER_COMPLETE) {
+    msaaReason = 'framebuffer incomplete (0x' + status.toString(16) + ') at ' + w + 'x' + h + ' ' + msaaSamples + 'x';
+    releaseMsaa();
+    msaaFailedAt = msaaSamples;
+    msaaSamples = 0;
+    stateChanged = true;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    return false;
+  }
+  msaaW = w; msaaH = h;
+  msaaJustBuilt = true;    // so the next resolve is checked for an error, and later ones are not
+  return true;
+}
+
 export function getParam(p) { const v = gl.getParameter(p); return v === null ? '' : String(v); }
 export function getParamInt(p) { const v = gl.getParameter(p); return v == null ? 0 : (v | 0); }
 export function maxAnisotropy() {
@@ -126,13 +253,15 @@ export function createTexture(w, h, pixels) {
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.generateMipmap(gl.TEXTURE_2D);
   if (gl.aniso) {
-    const max = Math.min(8, gl.getParameter(gl.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT));
+    const max = Math.max(1, Math.min(anisoLevel, gl.getParameter(gl.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT)));
     gl.texParameterf(gl.TEXTURE_2D, gl.aniso.TEXTURE_MAX_ANISOTROPY_EXT, max);
   }
   gl.bindTexture(gl.TEXTURE_2D, null);
-  return put(tex);
+  const handle = put(tex);
+  liveTextures.add(handle);   // so a later anisotropy change reaches tiles already resident
+  return handle;
 }
-export function deleteTexture(h) { if (h > 0) { gl.deleteTexture(objs[h]); drop(h); } }
+export function deleteTexture(h) { if (h > 0) { liveTextures.delete(h); gl.deleteTexture(objs[h]); drop(h); } }
 
 export function createBuffer(data) {
   const b = gl.createBuffer();
@@ -150,11 +279,78 @@ export function updateBuffer(h, data) {
 export function deleteBuffer(h) { if (h > 0) { gl.deleteBuffer(objs[h]); drop(h); } }
 
 export function beginFrame(pxW, pxH, r, g, b, a) {
+  // Cleared here, not in endFrame: a framebuffer that will not build reports from this function,
+  // and clearing at the end of the frame would throw that away before anyone read it.
+  needsRedraw = false;
+  stateChanged = false;
   if (canvas.width !== pxW || canvas.height !== pxH) { canvas.width = pxW; canvas.height = pxH; }
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null);   // framebuffer 0 is the canvas, which is null here
+
+  if (timerWanted && timerExt && !timerQuery) {
+    // Read the previous frame's result before starting another: asking for this frame's would
+    // mean waiting for the GPU, which would make the measurement the cost.
+    timerQuery = gl.createQuery();
+    gl.beginQuery(timerExt.TIME_ELAPSED_EXT, timerQuery);
+    timerQuery.started = true;
+  }
+
+  msaaActive = msaaSamples > 1 && ensureMsaa(pxW, pxH);
+  // Framebuffer 0 is the canvas, which is null here.
+  gl.bindFramebuffer(gl.FRAMEBUFFER, msaaActive ? msaaFbo : null);
   gl.viewport(0, 0, pxW, pxH);
   gl.clearColor(r, g, b, a);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+}
+
+// Returns a bitmask — 1: another frame is needed, 2: the reported state changed and must be
+// read again. Through the return value rather than further calls, because every crossing costs
+// about 4.6 microseconds and this one happens every frame.
+export function endFrame() {
+  if (msaaActive && msaaFbo) {
+    // Identical rectangles and NEAREST: the one form of multisample resolve WebGL2 allows.
+    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, msaaFbo);
+    gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, null);
+    gl.blitFramebuffer(0, 0, msaaW, msaaH, 0, 0, msaaW, msaaH, gl.COLOR_BUFFER_BIT, gl.NEAREST);
+    // Only checked on the frames that could newly fail. getError is a synchronous round trip
+    // to the GPU process, which is not something to spend on every frame once it has worked.
+    if (msaaJustBuilt) {
+      msaaJustBuilt = false;
+      const err = gl.getError();
+      if (err !== gl.NO_ERROR) {
+        msaaReason = 'resolve blit failed (0x' + err.toString(16) + '); multisampling turned off';
+        msaaFailedAt = msaaSamples;
+        msaaSamples = 0;
+        releaseMsaa();
+        // The drawing went somewhere we could not copy out of, so the canvas has nothing.
+        needsRedraw = true;
+        stateChanged = true;
+      }
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    msaaActive = false;
+  }
+
+  if (timerQuery && timerQuery.started) {
+    gl.endQuery(timerExt.TIME_ELAPSED_EXT);
+    timerQuery.started = false;
+    timerQuery.ended = true;
+    needsRedraw = true;     // one more frame, to collect what was just measured
+  } else if (timerQuery && timerQuery.ended) {
+    const disjoint = gl.getParameter(timerExt.GPU_DISJOINT_EXT);
+    if (gl.getQueryParameter(timerQuery, gl.QUERY_RESULT_AVAILABLE)) {
+      if (!disjoint) timerLast = gl.getQueryParameter(timerQuery, gl.QUERY_RESULT) / 1e6;
+      gl.deleteQuery(timerQuery);
+      timerQuery = null;
+      // Say the state moved, so the reading crosses to C# in this call rather than waiting for
+      // the next frame's apply — on a still view there is no next frame, and the measurement
+      // would sit here unread. And ask for one more frame, because the stats for the frame just
+      // finished were built before this ran: without it the figure arrives but is never shown.
+      stateChanged = true;
+      needsRedraw = true;
+    } else {
+      needsRedraw = true;   // not ready yet; keep the frames coming until it is
+    }
+  }
+  return (needsRedraw ? 1 : 0) | (stateChanged ? 2 : 0);
 }
 
 // One call per frame. `tiles` is an array of TileDrawRecord: 3 uint32 handles then 13 floats,

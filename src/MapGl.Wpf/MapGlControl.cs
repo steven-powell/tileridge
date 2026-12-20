@@ -1,3 +1,4 @@
+using System.Windows.Threading;
 using System.Windows;
 using System.Windows.Input;
 using OpenTK.Wpf;
@@ -85,9 +86,26 @@ public class MapGlControl : System.Windows.Controls.ContentControl, IDisposable
         // render of a control that has no GL backing yet. The first frame is requested once
         // Start() returns instead.
         if (_disposed || !_initialized) return;
+
+        // An invalidation raised from inside the render callback is dropped: WPF has already
+        // begun this visual's render pass, so marking it dirty now changes nothing and no
+        // further frame is scheduled. The engine raises exactly that when it hits its per-frame
+        // upload budget with tiles still waiting, so the backlog would sit there until something
+        // else happened to cause a frame — the window idling with tiles selected but not drawn.
+        if (_rendering)
+        {
+            Dispatcher.BeginInvoke(
+                new Action(() => { if (!_disposed) _glControl.InvalidateVisual(); }),
+                DispatcherPriority.Background);
+            return;
+        }
+
         if (Dispatcher.CheckAccess()) _glControl.InvalidateVisual();
         else Dispatcher.BeginInvoke(new Action(() => { if (!_disposed) _glControl.InvalidateVisual(); }));
     }
+
+    /// <summary>True while <see cref="OnRender"/> is inside the engine, so invalidations post.</summary>
+    private bool _rendering;
 
     private void OnRender(TimeSpan delta)
     {
@@ -99,7 +117,9 @@ public class MapGlControl : System.Windows.Controls.ContentControl, IDisposable
 
         // GLWpfControl renders into its own FBO, never the window's default framebuffer.
         var density = ActualWidth > 0 ? pxW / ActualWidth : 1.0;
-        _engine.RenderFrame(_glControl.Framebuffer, pxW, pxH, density, delta.TotalSeconds);
+        _rendering = true;
+        try { _engine.RenderFrame(_glControl.Framebuffer, pxW, pxH, density, delta.TotalSeconds); }
+        finally { _rendering = false; }
 
         if (_engine.Animator.IsAnimating) _glControl.InvalidateVisual();
     }

@@ -14,14 +14,17 @@ namespace MapGl;
 public readonly record struct FrameStats(
     int TilesSelected, int TilesDrawn, int TilesUploaded, int TilesInFlight, int TexturesCached, double FrameMs,
     int OverlayTexturesCached = 0, int TilesWithOverlay = 0, FramePhases Phases = default,
-    int SceneInstancesDrawn = 0, int MarkersDrawn = 0)
+    int SceneInstancesDrawn = 0, int MarkersDrawn = 0, double? GpuMs = null)
 {
     public override string ToString()
     {
         var overlay = OverlayTexturesCached > 0 ? $" ov {OverlayTexturesCached}" : "";
         var scene = SceneInstancesDrawn > 0 ? $" obj {SceneInstancesDrawn}" : "";
         var pins = MarkersDrawn > 0 ? $" pin {MarkersDrawn}" : "";
-        return $"sel {TilesSelected} drawn {TilesDrawn} up {TilesUploaded} fly {TilesInFlight} tex {TexturesCached}{overlay}{scene}{pins} {FrameMs:F1}ms";
+        // Every other number here is CPU time. The GPU figure is shown separately, and only when
+        // it was actually measured, so the two are never mistaken for each other.
+        var gpu = GpuMs is { } g ? $" gpu {g:F1}ms" : "";
+        return $"sel {TilesSelected} drawn {TilesDrawn} up {TilesUploaded} fly {TilesInFlight} tex {TexturesCached}{overlay}{scene}{pins} {FrameMs:F1}ms{gpu}";
     }
 }
 
@@ -93,6 +96,15 @@ public sealed class MapGlEngine : IDisposable
     /// textures it will never want while a large one still gets enough.
     /// </summary>
     public int TextureCacheSize { get; set; } = 1024;
+
+    /// <summary>
+    /// How many basemap tiles the cache is actually holding room for, as of the last frame.
+    ///
+    /// The outcome rather than the setting: it is the smaller of what a full turn of this
+    /// viewport needs and the ceiling in force, and the ceiling itself moves when
+    /// <see cref="GpuOptions.SizeCachesFromVideoMemory"/> is on.
+    /// </summary>
+    public int BaseLayerCapacity => _base.Capacity;
 
     /// <summary>
     /// How many screenfuls of tiles to keep, as a multiple of the per-frame budget.
@@ -213,6 +225,19 @@ public sealed class MapGlEngine : IDisposable
 
     public MapGlEngine()
     {
+        // Changing any graphics-card switch asks for a frame, or on an on-demand host the change
+        // would not appear until something else happened to redraw.
+        Gpu = new GpuOptions
+        {
+            Changed = () =>
+            {
+                // Multisampling draws into our own framebuffer, which has its own depth
+                // precision. _depthBits is cached from the first frame, so it has to be asked
+                // again or the near plane stays set for the host's buffer rather than ours.
+                _depthBits = -1;
+                InvalidateRequested?.Invoke();
+            },
+        };
         _base = new RasterLayer(ImageTileDecoder.Decode, OnTileReady);
         // Overlay tiles are premultiplied on decode: linear filtering and mipmapping of straight
         // alpha drags antialiased road edges towards the RGB stored under the clear pixels.
@@ -642,13 +667,45 @@ public sealed class MapGlEngine : IDisposable
     /// Sizes are physical pixels; <paramref name="pixelDensity"/> converts to the device-independent
     /// units the camera and Mapsui both use.
     /// </summary>
+    /// <summary>
+    /// Optional graphics-card features: multisampling, anisotropy, GPU timing, VRAM-sized caches.
+    ///
+    /// All off or conservative by default. Read <see cref="GpuFeatures"/> afterwards to find out
+    /// what the context actually honoured — these are the request, not the outcome.
+    /// </summary>
+    public GpuOptions Gpu { get; }
+
+    /// <summary>What the backend did with <see cref="Gpu"/> on the last frame.</summary>
+    public GpuFeatureReport GpuFeatures => _device?.GpuFeatures ?? GpuFeatureReport.Empty;
+
     public FrameStats RenderFrame(int framebuffer, int pixelWidth, int pixelHeight, double pixelDensity, double deltaSeconds)
     {
-        var sw = System.Diagnostics.Stopwatch.StartNew();
         if (_device is null || _base.Textures is null)
             return LastFrame = default;
 
         var device = _device;
+        device.ApplyGpuOptions(Gpu);
+        try
+        {
+            return RenderFrameCore(device, framebuffer, pixelWidth, pixelHeight, pixelDensity, deltaSeconds);
+        }
+        finally
+        {
+            // Runs even when the frame returned early or threw. With multisampling on the drawing
+            // went into our own framebuffer, and skipping the resolve would hand the host back a
+            // surface we never wrote to — it would show whatever it held before.
+            device.EndFrame();
+            // A failed resolve left the host with nothing, and an outstanding GPU timing result
+            // needs one more frame to be collected. Either way, ask for that frame.
+            if (device.TakeNeedsRedraw()) InvalidateRequested?.Invoke();
+        }
+    }
+
+    private FrameStats RenderFrameCore(IGlDevice device, int framebuffer, int pixelWidth, int pixelHeight, double pixelDensity, double deltaSeconds)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        if (_base.Textures is null)
+            return LastFrame = default;
         var density = pixelDensity <= 0 ? 1.0 : pixelDensity;
 
         Camera.Width = pixelWidth / density;
@@ -687,8 +744,23 @@ public sealed class MapGlEngine : IDisposable
 
         // Size the caches to what a full turn of this viewport actually needs.
         var sweep = (int)Math.Round(TileOptions.EffectiveMaxTiles(Camera) * TextureCacheSweepFactor);
-        _base.Capacity = Math.Clamp(sweep, 128, TextureCacheSize);
-        _overlay.Capacity = Math.Clamp(sweep, 128, OverlayCacheSize);
+        var baseCeiling = TextureCacheSize;
+        var overlayCeiling = OverlayCacheSize;
+        if (Gpu.SizeCachesFromVideoMemory && device.FreeVideoMemoryMb is { } freeMb && freeMb > 0)
+        {
+            // The default ceilings are a guess made without knowing the card. Where the driver
+            // will say how much memory is free, spend a share of it instead: a full turn of the
+            // view wants more tiles than the default holds, and refetching them is the stutter.
+            var budgetMb = freeMb * Math.Clamp(Gpu.VideoMemoryBudgetFraction, 0.05, 0.9);
+            // Split when an overlay is loaded, because both caches hold tiles of the same size
+            // and spending the whole budget twice is how a budget stops being one.
+            var shares = _overlay.HasSource ? 2 : 1;
+            var affordable = (int)(budgetMb * TilesPerMegabyte / shares);
+            baseCeiling = Math.Max(baseCeiling, affordable);
+            overlayCeiling = Math.Max(overlayCeiling, affordable);
+        }
+        _base.Capacity = Math.Clamp(sweep, 128, baseCeiling);
+        _overlay.Capacity = Math.Clamp(sweep, 128, overlayCeiling);
 
         // Each layer clears and ages its own cache here, on the GL thread with a current context.
         _base.BeginFrame();
@@ -868,7 +940,8 @@ public sealed class MapGlEngine : IDisposable
             _base.TextureCount, sw.Elapsed.TotalMilliseconds, _overlay.TextureCount, withOverlay,
             new FramePhases(selectMs, uploadMs, terrainMs, requestMs, buildMs, drawMs, sceneMs),
             sceneInstances,
-            markersDrawn);
+            markersDrawn,
+            device.LastGpuMilliseconds);
     }
 
     /// <summary>
@@ -877,6 +950,15 @@ public sealed class MapGlEngine : IDisposable
     /// the frame delta they already pass in.
     /// </summary>
     public double SpinDegreesPerSecond { get; set; }
+
+    /// <summary>
+    /// Roughly how many tile textures fit in a megabyte of video memory.
+    ///
+    /// A 256-square RGBA8 tile is 256 KB, and its mipmap chain adds a third again, so about three
+    /// to the megabyte. Deliberately an estimate: the point is to turn a free-memory figure into
+    /// a cache size of the right order, not to account for memory exactly.
+    /// </summary>
+    public const double TilesPerMegabyte = 3.0;
 
     /// <summary>Cap on terrain meshes rebuilt per frame, so a burst of elevation cannot stall one.</summary>
     public int MaxTerrainBuildsPerFrame { get; set; } = 12;

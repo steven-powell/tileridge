@@ -48,10 +48,139 @@ public sealed class WebGlDevice : IGlDevice
             MajorVersion: 3,
             MinorVersion: 0,
             MaxTextureSize: WebGlInterop.GetParamInt(MaxTextureSize),
-            MaxAnisotropy: (float)WebGlInterop.MaxAnisotropy()));
+            MaxAnisotropy: (float)WebGlInterop.MaxAnisotropy())
+        {
+            // WebGL spells its extensions without the GL_ prefix, so the shared capability tests
+            // look for both spellings rather than assuming the desktop's.
+            Extensions = new HashSet<string>(
+                WebGlInterop.Extensions().Split(' ', StringSplitOptions.RemoveEmptyEntries),
+                StringComparer.Ordinal),
+            MaxSamples = WebGlInterop.GetParamInt(0x8D57 /* MAX_SAMPLES */),
+        });
     }
 
     public int QueryDepthBits(int framebuffer) => WebGlInterop.DepthBits();
+
+    private GpuFeatureReport _report = GpuFeatureReport.Empty;
+    private double? _lastGpuMs;
+
+    public GpuFeatureReport GpuFeatures => _report;
+    public double? LastGpuMilliseconds => _lastGpuMs;
+
+    /// <summary>No browser reports video memory, and none should — it fingerprints the machine.</summary>
+    public int? FreeVideoMemoryMb => null;
+
+    private int _appliedVersion = -1;
+    private bool _needsRedraw;
+
+    public void ApplyGpuOptions(GpuOptions options)
+    {
+        // Every frame calls this. In the browser each crossing into JavaScript costs about 4.6
+        // microseconds and this one would make two, plus a JSON round trip and the string work
+        // to parse it — per frame, for switches that are off. So: only when something changed,
+        // or while GPU timing is on and the figure it reports is still moving.
+        var changed = options.Version != _appliedVersion;
+        if (!changed && !options.GpuTiming) return;
+        _appliedVersion = options.Version;
+        _lastOptions = options;
+
+        if (changed) WebGlInterop.ApplyGpu(options.Multisampling, options.Anisotropy, options.GpuTiming);
+
+        RefreshReport(options);
+    }
+
+    private GpuOptions _lastOptions = new();
+
+    /// <summary>Reads back what the page actually did, rather than assuming the request took.</summary>
+    private void RefreshReport(GpuOptions options)
+    {
+        var state = ParseGpuState(WebGlInterop.GpuState());
+        // Only while timing is actually on: the page keeps its last reading, and taking it back
+        // unconditionally would resurrect a figure next to "gpu timing: off".
+        _lastGpuMs = state.Timing && state.GpuMs >= 0 ? state.GpuMs : null;
+
+        _report = new GpuFeatureReport(new[]
+        {
+            new GpuFeatureStatus("anisotropy",
+                $"{options.Anisotropy:0.#}x",
+                state.Anisotropy > 1 ? $"{state.Anisotropy:0.#}x" : "off",
+                state.MaxAnisotropy <= 1 ? "browser has no EXT_texture_filter_anisotropic"
+                    : options.Anisotropy > state.MaxAnisotropy ? $"browser allows at most {state.MaxAnisotropy:0.#}x" : ""),
+            new GpuFeatureStatus("msaa",
+                options.Multisampling > 1 ? $"{options.Multisampling}x" : "off",
+                state.Samples > 1 ? $"{state.Samples}x" : "off",
+                state.MsaaReason),
+            new GpuFeatureStatus("gpu timing",
+                options.GpuTiming ? "on" : "off",
+                state.Timing ? "on" : "off",
+                state.TimerReason),
+            new GpuFeatureStatus("vram sizing",
+                options.SizeCachesFromVideoMemory ? "on" : "off",
+                "off",
+                options.SizeCachesFromVideoMemory ? "no browser reports video memory" : ""),
+        });
+    }
+
+    /// <summary>
+    /// Ends the frame and takes back the page's flags in the same crossing, rather than paying
+    /// for a second one every frame to ask a question usually answered "no".
+    ///
+    /// Bit 2 means the page's own state changed during the frame — a multisampled framebuffer
+    /// that would not build, or a resolve that failed. That has to be read back here: the report
+    /// is otherwise only refreshed when a setting changes, so a mid-frame failure would leave it
+    /// claiming multisampling is on over a canvas that was never resolved into.
+    /// </summary>
+    public void EndFrame()
+    {
+        var flags = WebGlInterop.EndFrame();
+        _needsRedraw = (flags & 1) != 0;
+        if ((flags & 2) != 0) RefreshReport(_lastOptions);
+    }
+
+    public bool TakeNeedsRedraw()
+    {
+        var v = _needsRedraw;
+        _needsRedraw = false;
+        return v;
+    }
+
+    private readonly record struct GpuState(
+        double Anisotropy, double MaxAnisotropy, int Samples, int MaxSamples,
+        string MsaaReason, bool Timing, string TimerReason, double GpuMs);
+
+    /// <summary>
+    /// Reads the small JSON the page reports back.
+    ///
+    /// Hand-parsed rather than pulled through a serializer: it is four numbers and two strings,
+    /// and the browser bundle pays for every assembly it has to carry.
+    /// </summary>
+    private static GpuState ParseGpuState(string json)
+    {
+        double Num(string key, double fallback)
+        {
+            var i = json.IndexOf($"\"{key}\":", StringComparison.Ordinal);
+            if (i < 0) return fallback;
+            i += key.Length + 3;
+            var end = i;
+            while (end < json.Length && (char.IsDigit(json[end]) || json[end] is '.' or '-' or '+' or 'e' or 'E')) end++;
+            return double.TryParse(json.AsSpan(i, end - i), System.Globalization.NumberStyles.Float,
+                System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : fallback;
+        }
+        string Str(string key)
+        {
+            var i = json.IndexOf($"\"{key}\":\"", StringComparison.Ordinal);
+            if (i < 0) return "";
+            i += key.Length + 4;
+            var end = json.IndexOf('"', i);
+            return end < 0 ? "" : json[i..end];
+        }
+        bool Bool(string key) => json.Contains($"\"{key}\":true", StringComparison.Ordinal);
+
+        return new GpuState(
+            Num("anisotropy", 0), Num("maxAnisotropy", 0),
+            (int)Num("samples", 0), (int)Num("maxSamples", 0),
+            Str("msaaReason"), Bool("timing"), Str("timerReason"), Num("gpuMs", -1));
+    }
 
     public void CreateResources(TerrainGrid grid)
     {

@@ -49,6 +49,18 @@
     <h4>Markers</h4>
     <div id="mapgl-marker-status" style="font-size:11px;color:#9aa;margin-bottom:4px">Markers off</div>
     <button id="mapgl-markers">Show markers</button>
+    <h4>Graphics card</h4>
+    <select id="mapgl-msaa" style="width:100%">
+      <option value="0">No antialiasing</option>
+      <option value="2">2x</option>
+      <option value="4">4x</option>
+      <option value="8">8x</option>
+      <option value="16">16x</option>
+    </select>
+    <div id="mapgl-aniso-label" style="font-size:11px;color:#9aa;margin:4px 0 0">Anisotropy 8x</div>
+    <input id="mapgl-aniso" type="range" min="1" max="16" value="8" title="anisotropic filtering" />
+    <button id="mapgl-gpu-timing">Measure GPU time</button>
+    <pre id="mapgl-gpu-status" style="font-size:10px;color:#9aa;margin:4px 0 0;white-space:pre-wrap"></pre>
     <h4>City</h4>
     <div id="mapgl-city" style="font-size:11px;color:#9aa;margin-bottom:4px">loading…</div>
     <button id="mapgl-traffic" disabled>Hide traffic</button>

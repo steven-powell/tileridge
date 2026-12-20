@@ -75,6 +75,41 @@ internal static partial class Program
     [JSExport]
     internal static void ClearMarkers() => _view?.Engine.Markers.Clear();
 
+    // ---- optional graphics-card features ---------------------------------------
+    //
+    // Exported rather than wired to fixed buttons, because this is also the pattern an ASP.NET
+    // or Razor page would use to drive the map from its own UI.
+
+    /// <summary>Samples per pixel for antialiasing: 0 off, or 2, 4, 8, 16.</summary>
+    [JSExport]
+    internal static void SetMultisampling(int samples)
+    {
+        if (_view is not null) _view.Engine.Gpu.Multisampling = samples;
+    }
+
+    /// <summary>Anisotropic filtering level, 1 to whatever the browser allows.</summary>
+    [JSExport]
+    internal static void SetAnisotropy(double level)
+    {
+        if (_view is not null) _view.Engine.Gpu.Anisotropy = (float)level;
+    }
+
+    /// <summary>Measure GPU time per frame, where the browser exposes a timer query.</summary>
+    [JSExport]
+    internal static void SetGpuTiming(bool on)
+    {
+        if (_view is not null) _view.Engine.Gpu.GpuTiming = on;
+    }
+
+    /// <summary>
+    /// What the browser actually did with the above, one line per feature.
+    ///
+    /// The page shows this verbatim. WebGL2 cannot provide everything the desktop can, and the
+    /// honest thing is to say which, rather than leave a switch looking as though it worked.
+    /// </summary>
+    [JSExport]
+    internal static string GpuFeatures() => _view is null ? "" : _view.Engine.GpuFeatures.ToString();
+
     [JSExport]
     internal static int MarkerCount() => _view?.Engine.Markers.Count ?? 0;
 

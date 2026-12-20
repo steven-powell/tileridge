@@ -193,6 +193,42 @@ public class ControlPanel : UserControl
         panel.Children.Add(exagLabel);
         panel.Children.Add(exag);
 
+        // ---- optional graphics-card features ----------------------------------
+        //
+        // The same switches as the desktop samples, so the difference between a WebGL2 context
+        // and the desktop driver shows up as a reported reason rather than as a dead control.
+        panel.Children.Add(Header("Graphics card"));
+        var gpuNote = Note("");
+        var msaaBox = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (var label in new[] { "No antialiasing", "2x", "4x", "8x", "16x" }) msaaBox.Items.Add(label);
+        msaaBox.SelectedIndex = 0;   // after the items: set before them, it does not take
+
+        var anisoLabel = Note("Anisotropy 8x");
+        var anisoSlider = new Slider { Minimum = 1, Maximum = 16, Value = 8 };
+        var gpuTiming = new CheckBox { Content = "Measure GPU time", Foreground = Brushes.White };
+
+        void ApplyGpu()
+        {
+            engine.Gpu.Multisampling = msaaBox.SelectedIndex switch { 1 => 2, 2 => 4, 3 => 8, 4 => 16, _ => 0 };
+            engine.Gpu.Anisotropy = (float)anisoSlider.Value;
+            engine.Gpu.GpuTiming = gpuTiming.IsChecked == true;
+            anisoLabel.Text = $"Anisotropy {anisoSlider.Value:F0}x";
+            // Read back on the next frame: the backend is what decides whether this browser can
+            // honour the request, and it has not seen the change yet.
+            Avalonia.Threading.Dispatcher.UIThread.Post(
+                () => gpuNote.Text = engine.GpuFeatures.ToString(),
+                Avalonia.Threading.DispatcherPriority.Background);
+        }
+        msaaBox.SelectionChanged += (_, _) => ApplyGpu();
+        anisoSlider.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) ApplyGpu(); };
+        gpuTiming.IsCheckedChanged += (_, _) => ApplyGpu();
+
+        panel.Children.Add(msaaBox);
+        panel.Children.Add(anisoLabel);
+        panel.Children.Add(anisoSlider);
+        panel.Children.Add(gpuTiming);
+        panel.Children.Add(gpuNote);
+
         panel.Children.Add(Header("Relief shading"));
         var shadeLabel = Note("Strength 0%");
         var shade = new Slider { Minimum = 0, Maximum = 1, Value = 0 };

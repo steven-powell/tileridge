@@ -29,6 +29,35 @@ public sealed class SilkGlDevice : IGlDevice
     private readonly Dictionary<uint, (uint Vbo, uint Ebo, int IndexCount)> _meshes = new();
     private uint _nextMesh = 1;
 
+    // ---- optional graphics-card features ------------------------------------
+    //
+    // All of this is off until asked for. The state lives here rather than in the engine because
+    // only the backend can see whether this particular context will honour a request.
+    private GpuOptions _gpu = new();
+    private GpuFeatureReport _report = GpuFeatureReport.Empty;
+    private readonly HashSet<uint> _liveTextures = new();   // so a new anisotropy reaches old tiles
+    private float _appliedAnisotropy = 8f;
+
+    private uint _msaaFbo, _msaaColor, _msaaDepth;
+    private int _msaaWidth, _msaaHeight, _msaaSamples;
+    private int _msaaFailedAt;      // a sample count already proven not to work here
+    private int _hostFramebuffer;
+    private bool _msaaActive;
+    private bool _frameOpen;
+    private string _msaaReason = "";
+
+    // One query at a time, not a ring. A ring of query objects jams the moment a slot is
+    // re-begun while its result is still outstanding: the old result is discarded, the slot stays
+    // marked pending, and readings stop for good — measured, it produced two readings and then
+    // none. Sampling one frame in two or three is plenty for a figure a human reads.
+    private uint _timerQuery;
+    private bool _timerRunning;     // begun this frame, not yet ended
+    private bool _timerOutstanding; // ended, result not yet collected
+    private bool _timerActive;
+    private double? _lastGpuMs;
+    private string _timerReason = "";
+    private bool _needsRedraw;
+
     public GlCapabilities Capabilities { get; }
 
     public SilkGlDevice(GL gl)
@@ -37,7 +66,170 @@ public sealed class SilkGlDevice : IGlDevice
         Capabilities = GlCapabilities.Query(gl);
     }
 
-    public int QueryDepthBits(int framebuffer) => GlCapabilities.QueryDepthBits(_gl, framebuffer);
+    public GpuFeatureReport GpuFeatures => _report;
+    public double? LastGpuMilliseconds => _lastGpuMs;
+
+    /// <summary>
+    /// True when the frame just finished needs drawing again: a multisample resolve failed and
+    /// the host was handed nothing, or a GPU timing result is still outstanding.
+    ///
+    /// Reading it clears it. Without this a failed resolve leaves the window blank on a still
+    /// view, and a GPU time measured on a view that then stops changing is never collected.
+    /// </summary>
+    public bool TakeNeedsRedraw()
+    {
+        var v = _needsRedraw;
+        _needsRedraw = false;
+        return v;
+    }
+
+    /// <summary>
+    /// Depth bits of what is actually drawn into: our own framebuffer when multisampling is on,
+    /// the host's otherwise. The engine uses this to pick a near plane, so answering for the
+    /// wrong framebuffer would set it from a depth buffer nothing draws into.
+    /// </summary>
+    public int QueryDepthBits(int framebuffer) =>
+        _msaaActive && _msaaFbo != 0
+            ? GlCapabilities.QueryDepthBits(_gl, (int)_msaaFbo)
+            : GlCapabilities.QueryDepthBits(_gl, framebuffer);
+
+    private int _appliedVersion = -1;
+
+    public void ApplyGpuOptions(GpuOptions options)
+    {
+        // Called every frame, so do nothing on the frames where nothing changed. Building the
+        // report alone queries the driver for free video memory, which is not a per-frame cost
+        // worth paying to report a figure nobody asked to see again.
+        if (ReferenceEquals(_gpu, options) && options.Version == _appliedVersion) return;
+        _appliedVersion = options.Version;
+        _gpu = options;
+
+        // Anisotropy: cheap to change, but a texture keeps the level it was created with, so a
+        // change has to be pushed to every tile already resident or the switch looks dead until
+        // the cache turns over.
+        var wantAniso = Capabilities.SupportsAnisotropy
+            ? Math.Clamp(options.Anisotropy, 1f, Capabilities.MaxAnisotropy)
+            : 1f;
+        if (Math.Abs(wantAniso - _appliedAnisotropy) > 0.01f)
+        {
+            _appliedAnisotropy = wantAniso;
+            foreach (var tex in _liveTextures)
+            {
+                _gl.BindTexture(TextureTarget.Texture2D, tex);
+                _gl.TexParameter(TextureTarget.Texture2D, (TextureParameterName)0x84FE, wantAniso);
+            }
+            _gl.BindTexture(TextureTarget.Texture2D, 0);
+            _gl.GetError();
+        }
+
+        // Multisampling: the framebuffer itself is built in BeginFrame, where the size is known.
+        var wantSamples = options.Multisampling;
+        if (wantSamples > 1 && !Capabilities.SupportsMultisampling)
+        {
+            wantSamples = 0;
+            _msaaReason = "context reports no multisampled renderbuffers";
+        }
+        else if (wantSamples > Capabilities.MaxSamples && Capabilities.MaxSamples > 0)
+        {
+            wantSamples = Capabilities.MaxSamples;
+            _msaaReason = $"capped to the context maximum of {Capabilities.MaxSamples}";
+        }
+        else if (wantSamples > 1 && wantSamples != _msaaFailedAt)
+        {
+            _msaaReason = "";
+        }
+
+        // A count that has already failed on this context is not tried again. Without this the
+        // request would re-arm it every frame: allocate, draw into it, fail the resolve, release,
+        // repeat — with the host framebuffer never drawn into at all.
+        if (wantSamples > 1 && wantSamples == _msaaFailedAt)
+            wantSamples = 0;
+        else if (wantSamples != _msaaFailedAt)
+            _msaaFailedAt = 0;      // the request changed, so give the new one a chance
+
+        if (wantSamples != _msaaSamples)
+        {
+            ReleaseMsaa();
+            _msaaSamples = wantSamples;
+        }
+
+        // Timer query: one query per frame, read back two frames later so asking never waits.
+        var wantTiming = options.GpuTiming;
+        if (wantTiming && !Capabilities.SupportsTimerQuery)
+        {
+            wantTiming = false;
+            _timerReason = "this context reports no timer query";
+        }
+        else if (wantTiming)
+        {
+            _timerReason = "";
+        }
+        if (wantTiming && !_timerActive)
+        {
+            _timerQuery = _gl.GenQuery();
+            if (_gl.GetError() != GLEnum.NoError || _timerQuery == 0)
+            {
+                wantTiming = false;
+                _timerReason = "glGenQueries failed";
+            }
+            else
+            {
+                _timerRunning = false;
+                _timerOutstanding = false;
+                _timerActive = true;
+            }
+        }
+        else if (!wantTiming && _timerActive)
+        {
+            ReleaseTimers();
+        }
+
+        BuildReport();
+    }
+
+    private void BuildReport()
+    {
+        var features = new List<GpuFeatureStatus>(4);
+
+        var anisoAsked = Capabilities.SupportsAnisotropy ? $"{_gpu.Anisotropy:0.#}x" : $"{_gpu.Anisotropy:0.#}x";
+        features.Add(new GpuFeatureStatus(
+            "anisotropy",
+            anisoAsked,
+            _appliedAnisotropy > 1f ? $"{_appliedAnisotropy:0.#}x" : "off",
+            Capabilities.SupportsAnisotropy
+                ? (_gpu.Anisotropy > Capabilities.MaxAnisotropy ? $"context allows at most {Capabilities.MaxAnisotropy:0.#}x" : "")
+                : "context has no anisotropic filtering"));
+
+        // What the backend has committed to, not whether a frame is open: _msaaActive is only
+        // true between BeginFrame and EndFrame, so reading it here always said "off". A failure
+        // to build the framebuffer zeroes _msaaSamples and leaves a reason, so this stays honest.
+        features.Add(new GpuFeatureStatus(
+            "msaa",
+            _gpu.Multisampling > 1 ? $"{_gpu.Multisampling}x" : "off",
+            _msaaSamples > 1 ? $"{_msaaSamples}x" : "off",
+            _msaaReason));
+
+        features.Add(new GpuFeatureStatus(
+            "gpu timing",
+            _gpu.GpuTiming ? "on" : "off",
+            _timerActive ? "on" : "off",
+            _timerReason));
+
+        var vram = Capabilities.SupportsGpuMemoryInfo ? GlCapabilities.QueryVideoMemoryMb(_gl) : null;
+        features.Add(new GpuFeatureStatus(
+            "vram sizing",
+            _gpu.SizeCachesFromVideoMemory ? "on" : "off",
+            _gpu.SizeCachesFromVideoMemory && vram is not null ? $"{vram.Value.FreeMb} MB free" : "off",
+            _gpu.SizeCachesFromVideoMemory && vram is null
+                ? "only NVIDIA's driver reports free video memory"
+                : ""));
+
+        _report = new GpuFeatureReport(features);
+    }
+
+    /// <summary>Free video memory in MB as the driver sees it, or null where nothing reports it.</summary>
+    public int? FreeVideoMemoryMb =>
+        Capabilities.SupportsGpuMemoryInfo ? GlCapabilities.QueryVideoMemoryMb(_gl)?.FreeMb : null;
 
     public unsafe void CreateResources(TerrainGrid grid)
     {
@@ -100,10 +292,217 @@ public sealed class SilkGlDevice : IGlDevice
 
     public void BeginFrame(int framebuffer, int pixelWidth, int pixelHeight, float r, float g, float b, float a)
     {
-        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, (uint)framebuffer);
-        _gl.Viewport(0, 0, (uint)Math.Max(pixelWidth, 1), (uint)Math.Max(pixelHeight, 1));
+        var w = Math.Max(pixelWidth, 1);
+        var h = Math.Max(pixelHeight, 1);
+        _hostFramebuffer = framebuffer;
+        _frameOpen = true;
+
+        StartTimer();
+
+        // Draw into our own multisampled framebuffer when asked, and resolve in EndFrame. The
+        // host picks its own surface — none of WPF, Avalonia or the browser offers a multisampled
+        // one — so this is the only place antialiasing can come from.
+        var target = (uint)framebuffer;
+        if (_msaaSamples > 1 && EnsureMsaa(w, h))
+        {
+            target = _msaaFbo;
+            _msaaActive = true;
+        }
+        else if (_msaaActive)
+        {
+            _msaaActive = false;
+        }
+
+        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, target);
+        _gl.Viewport(0, 0, (uint)w, (uint)h);
         _gl.ClearColor(r, g, b, a);
         _gl.Clear((uint)(ClearBufferMask.ColorBufferBit | ClearBufferMask.DepthBufferBit));
+    }
+
+    public void EndFrame()
+    {
+        // The engine calls this from a finally, so it also runs on frames that returned before
+        // BeginFrame. Ending a timer query that was never begun is a GL error, so: guard.
+        if (!_frameOpen) return;
+        _frameOpen = false;
+
+        if (_msaaActive && _msaaFbo != 0)
+        {
+            // An identical-rectangle NEAREST blit is the one form of multisample resolve that
+            // GLES 3.0 and WebGL2 also allow, so the same code serves every backend that gets here.
+            _gl.BindFramebuffer(FramebufferTarget.ReadFramebuffer, _msaaFbo);
+            _gl.BindFramebuffer(FramebufferTarget.DrawFramebuffer, (uint)_hostFramebuffer);
+            _gl.BlitFramebuffer(0, 0, _msaaWidth, _msaaHeight, 0, 0, _msaaWidth, _msaaHeight,
+                (uint)ClearBufferMask.ColorBufferBit, BlitFramebufferFilter.Nearest);
+            var err = _gl.GetError();
+            if (err != GLEnum.NoError)
+            {
+                // Rather than show the host a framebuffer we failed to fill, give multisampling up
+                // and say why. Silent fallback is how a dead switch survives.
+                _msaaReason = $"resolve blit failed (0x{(int)err:X4}); multisampling turned off";
+                _msaaFailedAt = _msaaSamples;
+                _msaaSamples = 0;
+                ReleaseMsaa();
+                // The drawing went into a framebuffer we could not copy out of, so the host has
+                // been handed nothing. Ask for the frame again, which will now go straight to it.
+                _needsRedraw = true;
+                _appliedVersion = -1;   // re-apply next frame, so the failure is acted on
+                BuildReport();
+            }
+            _gl.BindFramebuffer(FramebufferTarget.Framebuffer, (uint)_hostFramebuffer);
+            _msaaActive = false;
+        }
+
+        StopTimer();
+        // Only rebuild the report when something in it can have moved: the GPU time it carries
+        // changes, but only while timing is on.
+        if (_timerActive) BuildReport();
+    }
+
+    private bool EnsureMsaa(int width, int height)
+    {
+        if (_msaaFbo != 0 && _msaaWidth == width && _msaaHeight == height) return true;
+        ReleaseMsaa();
+
+        _msaaFbo = _gl.GenFramebuffer();
+        _gl.BindFramebuffer(FramebufferTarget.Framebuffer, _msaaFbo);
+
+        _msaaColor = _gl.GenRenderbuffer();
+        _gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer, _msaaColor);
+        _gl.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, (uint)_msaaSamples,
+            InternalFormat.Rgba8, (uint)width, (uint)height);
+        _gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.ColorAttachment0,
+            RenderbufferTarget.Renderbuffer, _msaaColor);
+
+        // 24-bit depth whatever the host offered. Terrain needs the range, and on a host that
+        // hands over a 16-bit buffer this is also how the renderer stops having to work around it.
+        _msaaDepth = _gl.GenRenderbuffer();
+        _gl.BindRenderbuffer(RenderbufferTarget.Renderbuffer, _msaaDepth);
+        _gl.RenderbufferStorageMultisample(RenderbufferTarget.Renderbuffer, (uint)_msaaSamples,
+            InternalFormat.DepthComponent24, (uint)width, (uint)height);
+        _gl.FramebufferRenderbuffer(FramebufferTarget.Framebuffer, FramebufferAttachment.DepthAttachment,
+            RenderbufferTarget.Renderbuffer, _msaaDepth);
+
+        var status = _gl.CheckFramebufferStatus(FramebufferTarget.Framebuffer);
+        var err = _gl.GetError();
+        if (status != GLEnum.FramebufferComplete || err != GLEnum.NoError)
+        {
+            _msaaReason = $"framebuffer incomplete (0x{(int)status:X4}) at {width}x{height} {_msaaSamples}x";
+            ReleaseMsaa();
+            _msaaFailedAt = _msaaSamples;
+            _msaaSamples = 0;
+            _gl.BindFramebuffer(FramebufferTarget.Framebuffer, (uint)_hostFramebuffer);
+            BuildReport();
+            return false;
+        }
+
+        _msaaWidth = width;
+        _msaaHeight = height;
+        return true;
+    }
+
+    private void ReleaseMsaa()
+    {
+        if (_msaaColor != 0) { _gl.DeleteRenderbuffer(_msaaColor); _msaaColor = 0; }
+        if (_msaaDepth != 0) { _gl.DeleteRenderbuffer(_msaaDepth); _msaaDepth = 0; }
+        if (_msaaFbo != 0) { _gl.DeleteFramebuffer(_msaaFbo); _msaaFbo = 0; }
+        _msaaWidth = _msaaHeight = 0;
+        _msaaActive = false;
+        _gl.GetError();
+    }
+
+    private void StartTimer()
+    {
+        if (!_timerActive) return;
+
+        // Collect the previous measurement if the GPU has finished with it. Never wait: asking
+        // for a result the GPU has not reached yet would make the measurement into the cost.
+        if (_timerOutstanding)
+        {
+            // The 32-bit unsigned form, because it is the one GLES has in core: the 64-bit
+            // reads bind entry points a GLES driver need not export at all. Four seconds of
+            // nanoseconds is ample for one frame.
+            try
+            {
+                _gl.GetQueryObject(_timerQuery, QueryObjectParameterName.ResultAvailable, out uint ready);
+                if (_gl.GetError() == GLEnum.NoError && ready != 0)
+                {
+                    _gl.GetQueryObject(_timerQuery, QueryObjectParameterName.Result, out uint ns);
+                    if (_gl.GetError() == GLEnum.NoError) _lastGpuMs = ns / 1_000_000.0;
+                    _timerOutstanding = false;
+                }
+            }
+            catch (Exception ex)
+            {
+                // A context that advertises the extension but has no entry point throws here.
+                // Letting that escape would break every frame, not just the measurement.
+                _timerReason = $"reading the timer query failed ({ex.GetType().Name})";
+                ReleaseTimers();
+                BuildReport();
+                return;
+            }
+            // Keep the frames coming until the result is in, or a measurement taken on a view
+            // that then stops changing would never be collected.
+            if (_timerOutstanding) _needsRedraw = true;
+            return;   // one query at a time: the next begins once this one has been read
+        }
+
+        const GLEnum timeElapsed = (GLEnum)0x88BF;  // GL_TIME_ELAPSED
+        try
+        {
+            _gl.BeginQuery(timeElapsed, _timerQuery);
+        }
+        catch (Exception ex)
+        {
+            _timerReason = $"glBeginQuery(GL_TIME_ELAPSED) failed ({ex.GetType().Name})";
+            ReleaseTimers();
+            BuildReport();
+            return;
+        }
+        if (_gl.GetError() != GLEnum.NoError)
+        {
+            _timerReason = "glBeginQuery(GL_TIME_ELAPSED) was rejected";
+            ReleaseTimers();
+            BuildReport();
+            return;
+        }
+        _timerRunning = true;
+    }
+
+    private void StopTimer()
+    {
+        if (!_timerActive || !_timerRunning) return;
+        const GLEnum timeElapsed = (GLEnum)0x88BF;
+        try { _gl.EndQuery(timeElapsed); }
+        catch (Exception ex)
+        {
+            _timerReason = $"glEndQuery failed ({ex.GetType().Name})";
+            _timerRunning = false;
+            ReleaseTimers();
+            BuildReport();
+            return;
+        }
+        _timerRunning = false;
+        if (_gl.GetError() == GLEnum.NoError)
+        {
+            _timerOutstanding = true;
+            _needsRedraw = true;    // one more frame, to collect what was just measured
+        }
+    }
+
+    private void ReleaseTimers()
+    {
+        if (_timerActive && _timerQuery != 0)
+        {
+            if (_timerRunning) { _gl.EndQuery((GLEnum)0x88BF); _gl.GetError(); }
+            _gl.DeleteQuery(_timerQuery);
+            _gl.GetError();
+        }
+        _timerQuery = 0;
+        _timerRunning = false;
+        _timerOutstanding = false;
+        _timerActive = false;
+        _lastGpuMs = null;
     }
 
     public unsafe uint CreateTexture(int width, int height, ReadOnlySpan<byte> rgba)
@@ -126,15 +525,20 @@ public sealed class SilkGlDevice : IGlDevice
         if (Capabilities.SupportsAnisotropy)
         {
             // Anisotropic filtering is what keeps ground texture legible at a shallow angle.
-            var level = Math.Min(8f, Capabilities.MaxAnisotropy);
+            var level = Math.Clamp(_appliedAnisotropy, 1f, Capabilities.MaxAnisotropy);
             _gl.TexParameter(TextureTarget.Texture2D, (TextureParameterName)0x84FE /* TEXTURE_MAX_ANISOTROPY */, level);
         }
 
         _gl.BindTexture(TextureTarget.Texture2D, 0);
+        _liveTextures.Add(tex);
         return tex;
     }
 
-    public void DeleteTexture(uint handle) => _gl.DeleteTexture(handle);
+    public void DeleteTexture(uint handle)
+    {
+        _liveTextures.Remove(handle);
+        _gl.DeleteTexture(handle);
+    }
 
     public unsafe uint CreateVertexBuffer(ReadOnlySpan<float> data)
     {
@@ -354,10 +758,26 @@ public sealed class SilkGlDevice : IGlDevice
         _meshes.Clear();
         _sceneVao = 0;
         _vao = _gridVbo = _ebo = _flatHeights = _blankOverlay = 0;
+
+        // The context has gone, so these handles must be dropped rather than deleted. Clearing
+        // _liveTextures matters too: a detach and re-attach would otherwise try to re-apply
+        // anisotropy to texture names belonging to a context that no longer exists.
+        _liveTextures.Clear();
+        _msaaFbo = _msaaColor = _msaaDepth = 0;
+        _msaaWidth = _msaaHeight = 0;
+        _msaaActive = false;
+        _msaaFailedAt = 0;
+        _timerQuery = 0;
+        _timerRunning = false;
+        _timerOutstanding = false;
+        _timerActive = false;
+        _lastGpuMs = null;
     }
 
     public void Dispose()
     {
+        ReleaseMsaa();
+        ReleaseTimers();
         if (_vao != 0) _gl.DeleteVertexArray(_vao);
         if (_gridVbo != 0) _gl.DeleteBuffer(_gridVbo);
         if (_ebo != 0) _gl.DeleteBuffer(_ebo);

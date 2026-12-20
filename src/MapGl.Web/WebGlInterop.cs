@@ -20,6 +20,11 @@ internal static partial class WebGlInterop
     [JSImport("getParamInt", Module)] internal static partial int GetParamInt(int parameter);
     [JSImport("maxAnisotropy", Module)] internal static partial double MaxAnisotropy();
     [JSImport("depthBits", Module)] internal static partial int DepthBits();
+    [JSImport("extensions", Module)] internal static partial string Extensions();
+    [JSImport("applyGpu", Module)] internal static partial int ApplyGpu(int samples, double anisotropy, bool timing);
+    [JSImport("gpuState", Module)] internal static partial string GpuState();
+    /// <summary>Ends the frame and returns non-zero when another frame is needed.</summary>
+    [JSImport("endFrame", Module)] internal static partial int EndFrame();
 
     [JSImport("createResources", Module)]
     internal static partial int CreateResources(string vertexSource, string fragmentSource,

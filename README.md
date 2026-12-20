@@ -1147,6 +1147,224 @@ catch. Each check was verified by reintroducing its bug — an overlay whose loa
 into the redraw path reports `0 with roads of 67 drawn`, and a loader that records failures
 silently reports `0 tiles drawn` over the ocean.
 
+## Optional graphics-card features
+
+Four switches, all off or conservative by default, on `engine.Gpu`:
+
+```csharp
+engine.Gpu.Multisampling = 4;                   // 0 off, or 2, 4, 8, 16
+engine.Gpu.Anisotropy = 16f;                    // 1 to whatever the context allows
+engine.Gpu.GpuTiming = true;                    // adds "gpu N.Nms" to the frame stats
+engine.Gpu.SizeCachesFromVideoMemory = true;    // NVIDIA desktop driver only
+```
+
+They are per-context, not per-machine, so asking is not the same as getting. Read the outcome
+rather than the request:
+
+```csharp
+foreach (var f in engine.GpuFeatures.Unavailable)
+    Console.WriteLine($"{f.Name}: asked {f.Requested}, got {f.Active} — {f.Reason}");
+```
+
+A feature the context cannot provide is reported with a reason and never silently ignored. A
+sample count that fails is remembered, so a failure turns the feature off once instead of being
+retried on every frame.
+
+### What each of the four contexts actually offers
+
+Measured by running the samples, not inferred from the hardware:
+
+| | extensions | anisotropy | multisampling | GPU timer | free VRAM |
+|---|---|---|---|---|---|
+| WPF — desktop GL 3.3, NVIDIA | 402 | 16x | 32x | yes | yes |
+| Avalonia — GLES 3.0, ANGLE/D3D11 | 128 | 16x | 8x | yes | no |
+| Both web heads — WebGL2, Chrome | — | 16x | 16x | yes | no |
+
+Asking a 3.3 context for extensions still returns all 402: the extensions are there, the GLSL
+level is what 3.3 pins. Avalonia goes through ANGLE onto Direct3D 11 by default, which is why it
+offers a different set; `Win32RenderingMode.Wgl` exists and would reach the desktop driver
+instead, but that is untested here.
+
+### Multisampling
+
+The renderer draws into its own multisampled framebuffer and resolves into the host's.
+
+Two of the hosts could instead be asked for a multisampled surface directly — `GLWpfControl`
+has a `Samples` setting, and a WebGL2 context takes `antialias: true` — but both are fixed when
+the surface is created, and Avalonia's `OpenGlControlBase` offers nothing of the kind. Owning
+the framebuffer is what makes this a switch you can move at runtime, and what lets one
+implementation serve all four heads.
+
+Measured on desktop GL, Rainier tilted to 68°, by counting adjacent pixel pairs that jump more
+than 90 in a channel — the staircase an aliased edge leaves:
+
+| | hard edges |
+|---|---|
+| off | 1253 |
+| 4x | 590 |
+| 8x | 552 |
+
+The same measurement in Chrome, on a settled view at a 2560 x 1239 canvas (1.25x device pixel
+ratio over 2048 x 991 CSS pixels):
+
+| | hard edges |
+|---|---|
+| off | 4535 |
+| 4x | 4103 |
+| 8x | 4027 |
+
+Each figure reproduced to the digit on a second pass, which is the proof as much as the ordering
+is: a switch that did nothing would give one number three times.
+
+Getting that took three attempts, and the two failures are worth recording because both produced
+confident numbers that meant nothing. Reading the drawing buffer while the view was still
+spinning gave a within-setting spread as large as the difference between settings. Reading it
+while tiles were still arriving gave figures that climbed steadily whatever the setting was —
+including the two highest readings of the run, both with multisampling off. The canvas is created
+with `preserveDrawingBuffer: false`, so the read has to happen in a frame the renderer actually
+drew, on a scene that has stopped changing.
+
+The horizon is also the wrong place to look for it even on the desktop: the renderer fades
+distant ground towards the background, so the skyline is soft before multisampling touches it.
+The edges it wins back are the near ones.
+
+One side effect worth knowing: Avalonia hands over a 16-bit depth buffer, and the multisampled
+framebuffer the renderer builds for itself asks for 24. Turning multisampling on in the Avalonia
+sample moves the reported depth from `16b` to `24b`.
+
+### Anisotropy
+
+The one setting that earns its keep on a tilted map specifically: it keeps the ground legible
+where it recedes, which plain mipmapping blurs. Previously hard-coded at 8; both desktop contexts
+and Chrome allow 16.
+
+A texture keeps the filtering it was created with, so changing this re-applies it to every
+tile already resident. Without that the switch looks dead until the cache turns over — the
+render checks assert it, and fail with `0/1024 textures at 16x` when the re-application is removed.
+
+### GPU timing
+
+Every other figure the renderer reports is CPU time — the time spent issuing draws, not the time
+the card spends doing them. With this on, the stats line carries both.
+
+The query is read back a frame or two later, never waited on. One query at a time rather than a
+ring: a ring jams the moment a slot is re-begun while its result is outstanding, which in testing
+produced two readings and then none for good.
+
+**Turning this on keeps the renderer drawing.** Collecting a result needs a further frame, and
+showing it needs one after that, so every host asks for frames continuously while it is on and
+goes idle again when it is turned off. That is the honest reading of "measure each frame", but it
+is not free on a laptop. In the browser it also costs about 9.5 ms a frame at a 2560 x 1239
+canvas with 4x multisampling, against 0.1–0.6 ms on the desktop.
+
+The query opens in `BeginFrame` and closes in `EndFrame`, which spans all of the renderer's own
+CPU work. That looks as though it should contaminate the figure, so it was checked directly:
+twenty milliseconds of `Thread.Sleep` inserted inside the query changed the reading not at all
+(0.00 ms to 0.00 ms, and 0.15 ms to 0.15 ms), while multiplying the GPU work by forty moved it
+(0.00 ms to 0.15 ms). **Idle CPU time does not land in it; GPU work does.**
+
+Typical readings in the WPF sample, spinning so that frames keep coming:
+
+| | GPU ms |
+|---|---|
+| no antialiasing | 0.1 |
+| 4x | 0.3 |
+| 8x | 0.4 |
+| 16x | 0.4 |
+
+It rises with the sample count, as it should. Read it as indicative rather than exact: returning
+to "no antialiasing" afterwards read 0.6 ms, higher than 16x, because a spinning view draws a
+different scene every frame. A controlled comparison needs a still view, and a still view only
+measures the frames something forces.
+
+**One reading is unexplained.** The offscreen performance harness, panning across Manhattan with
+terrain, buildings and traffic on, reports 24–26 ms a frame and does not move when multisampling
+is turned up to 8x — confirmed as actually on, not merely requested. The same change is clearly
+visible on WPF. The scene there is far heavier, so it may simply be bound by something
+multisampling does not touch, but that is a guess and is not offered as the answer.
+
+### Sizing the caches from video memory
+
+Only NVIDIA's desktop driver reports free video memory, so this does nothing under ANGLE or in a
+browser — no portable query exists, and browsers withhold it deliberately because it fingerprints
+the machine. Where it is available the default cache ceiling is a guess made without knowing the
+card; this spends a share of what is actually free instead. With a deliberately low ceiling of
+200 tiles and a view wanting more, the cache went from **200 to 1100 tiles**.
+
+### What this card has that is deliberately not used
+
+The RTX 2070 reports 402 extensions. Most of what is unused would optimise drawing, and on a
+settled view drawing is not what the frame is spent on: the card reports **0.1 ms** against a CPU
+frame of 0.2–1.7 ms, and the CPU-side phase breakdown during a pan is select, mesh build and
+scene — `draw` rounds to 0.0 ms. So mesh shaders (`GL_NV_mesh_shader`), variable rate shading
+(`GL_NV_shading_rate_image`), bindless textures, multi-draw-indirect and compute shaders all
+target a cost that does not show up.
+
+Stated carefully: the one harness that pans gives a GPU figure this work could not explain, so
+**the claim rests on the settled and spinning views in a real host**, where the card reads a
+fraction of a millisecond. During a pan what can be said is only that the CPU phases account for
+the frame time.
+
+Two are worth revisiting if the balance changes:
+
+- **Texture compression** (BC7/DXT are both present). Four to six times more tiles in the same
+  memory, which is the web's ceiling rather than this card's — but encoding costs time on the
+  thread that is already the bottleneck.
+- **`GL_NV_path_rendering`** could draw crisp vector labels in 3D, which is the one thing the
+  raster overlay cannot do. NVIDIA-only, and a large piece of work.
+
+**Ray tracing is not reachable from OpenGL at all.** `GL_NV_ray_tracing` is absent from this
+context — ray tracing is exposed through Vulkan and Direct3D 12, not GL, so the RT cores cannot
+be used without a second backend.
+
+## WPF stopped drawing with tiles still waiting
+
+Found while testing the graphics-card switches, and worth more than them: the WPF sample settled
+showing a fraction of its tiles. 127 selected, and after 35 seconds it sat at `up 8 fly 0 tex 16`
+— the per-frame upload cap reached, nothing in flight, and the cache far short of the view. Five
+readings in a row byte-identical, so the window was idle rather than looping: it had stopped
+drawing with tiles still queued, and drained another eight only when something else happened to
+cause a frame.
+
+The cause is one line, and it is specific to WPF. The engine does ask for another frame when it
+hits the upload cap:
+
+```csharp
+if (uploadedBase >= MaxUploadsPerFrame || uploadedOverlay >= MaxUploadsPerFrame)
+    InvalidateRequested?.Invoke();
+```
+
+but that runs *inside* `RenderFrame`, which WPF calls from `GLWpfControl.Render` — during the
+visual's own render pass. `InvalidateVisual()` at that point is dropped: the pass for this frame
+has already begun, so marking the visual dirty schedules nothing. The request was raised and
+thrown away, every frame. Avalonia posts its redraw request to the dispatcher and so never had
+the problem.
+
+The control now notices it is inside the render callback and posts the invalidation instead:
+
+```csharp
+if (_rendering)
+{
+    Dispatcher.BeginInvoke(
+        new Action(() => { if (!_disposed) _glControl.InvalidateVisual(); }),
+        DispatcherPriority.Background);
+    return;
+}
+```
+
+Measured on the same settled view of Rainier:
+
+| | before | after |
+|---|---|---|
+| tiles uploaded per frame | 8 (cap, backlog left) | 0 (drained) |
+| textures resident | 16 | 128 |
+| tiles selected | 127 | 127 |
+
+This may be behind some of the empty tiles previously seen on the desktop, though that was only
+ever shown on WPF. It also
+mattered for the switches here: with it, a GPU timing result on a still WPF view was never
+collected, because collecting one needs a further frame.
+
 ## Limitations
 
 These are real and worth knowing before you adopt it:

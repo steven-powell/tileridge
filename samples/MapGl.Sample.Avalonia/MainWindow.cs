@@ -122,6 +122,7 @@ public class MainWindow : Window
                 // Also to stdout: terrain needs a depth buffer, and a host that provides none
                 // would draw mountains inside out with no error anywhere.
                 Console.WriteLine($"[MapGl] {caps}");
+                Console.WriteLine($"[MapGl] optional features: {caps.FeatureSummary}");
             });
 
         var pitchSlider = new Slider { Minimum = 0, Maximum = 65, Value = 0, Width = 180 };
@@ -330,6 +331,46 @@ public class MainWindow : Window
         panel.Children.Add(Header("Markers"));
         panel.Children.Add(markerCheck);
         panel.Children.Add(markerLabel);
+
+        // ---- optional graphics-card features ----------------------------------
+        //
+        // Grouped and labelled with what actually happened, because this context may not be able
+        // to honour a request: Avalonia reaches the card through ANGLE and Direct3D 11, which
+        // offers a different set from the desktop driver WPF gets.
+        var msaaBox = new ComboBox { Width = 180 };
+        foreach (var label in new[] { "No antialiasing", "2x", "4x", "8x", "16x" }) msaaBox.Items.Add(label);
+        msaaBox.SelectedIndex = 0;   // after the items: set before them, it does not take
+
+        var anisoSlider = new Slider { Minimum = 1, Maximum = 16, Value = 8, Width = 180 };
+        var anisoLabel = new TextBlock { Foreground = Brushes.White, FontSize = 11, Text = "Anisotropy 8x" };
+        var gpuTimeCheck = new CheckBox { Content = "Measure GPU time  (G)", IsChecked = false, Foreground = Brushes.White };
+        var vramCheck = new CheckBox { Content = "Size caches from VRAM", IsChecked = false, Foreground = Brushes.White };
+        var gpuStatus = new TextBlock
+        {
+            Foreground = Brushes.LightGreen, FontSize = 10, TextWrapping = TextWrapping.Wrap,
+            Text = "", Margin = new Thickness(0, 2, 0, 0),
+        };
+
+        void ApplyGpu()
+        {
+            _map.Engine.Gpu.Multisampling = msaaBox.SelectedIndex switch { 1 => 2, 2 => 4, 3 => 8, 4 => 16, _ => 0 };
+            _map.Engine.Gpu.Anisotropy = (float)anisoSlider.Value;
+            _map.Engine.Gpu.GpuTiming = gpuTimeCheck.IsChecked == true;
+            _map.Engine.Gpu.SizeCachesFromVideoMemory = vramCheck.IsChecked == true;
+            anisoLabel.Text = $"Anisotropy {anisoSlider.Value:F0}x";
+        }
+        msaaBox.SelectionChanged += (_, _) => ApplyGpu();
+        anisoSlider.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) ApplyGpu(); };
+        gpuTimeCheck.IsCheckedChanged += (_, _) => ApplyGpu();
+        vramCheck.IsCheckedChanged += (_, _) => ApplyGpu();
+
+        panel.Children.Add(Header("Graphics card"));
+        panel.Children.Add(msaaBox);
+        panel.Children.Add(anisoLabel);
+        panel.Children.Add(anisoSlider);
+        panel.Children.Add(gpuTimeCheck);
+        panel.Children.Add(vramCheck);
+        panel.Children.Add(gpuStatus);
 
         var shadeCheck = new CheckBox { Content = "Hillshade  (H)", IsChecked = true, Foreground = Brushes.White };
         var shadeSlider = new Slider { Minimum = 0, Maximum = 1, Value = 0, Width = 180 };
@@ -540,6 +581,7 @@ public class MainWindow : Window
             else if (e.Key == Key.C) { trafficCheck.IsChecked = trafficCheck.IsChecked != true; e.Handled = true; }
             else if (e.Key == Key.M) { markerCheck.IsChecked = markerCheck.IsChecked != true; e.Handled = true; }
             else if (e.Key == Key.B) { worldBuildings.IsChecked = worldBuildings.IsChecked != true; e.Handled = true; }
+            else if (e.Key == Key.G) { gpuTimeCheck.IsChecked = gpuTimeCheck.IsChecked != true; e.Handled = true; }
             else if (e.Key == Key.Space) { spinCheck.IsChecked = spinCheck.IsChecked != true; e.Handled = true; }
             else if (e.Key == Key.R) { await DetachReattach(); e.Handled = true; }
         }, RoutingStrategies.Tunnel);
@@ -607,6 +649,7 @@ public class MainWindow : Window
             var s = _map.Engine.LastFrame;
             var groundM = _map.Camera.GroundHeight <= 0 ? 0
                 : _map.Camera.GroundHeight / Math.Max(MercatorElevation.UnitsPerMetre(_map.Camera.CenterY) * Math.Max(_map.Engine.TerrainOptions.Exaggeration, 1e-6), 1e-6);
+            gpuStatus.Text = GpuStatusText();
             _stats.Text = $"{s}\npitch {_map.Camera.Pitch:F1}°  bearing {_map.Camera.Bearing:F0}°\nres {_map.Camera.Resolution:F2} m/px  {_map.Camera.Projection}\nground {groundM:F0} m  dem {_map.Engine.Terrain.CachedTiles} tiles  depth {_map.Engine.DepthBits}b\n{BuildingStatus()}{CacheStatus()}";
             // Keys and right-drag also change the camera, so follow it rather than only driving it.
             if (Math.Abs(pitchSlider.Value - _map.Camera.Pitch) > 0.5) pitchSlider.Value = _map.Camera.Pitch;
@@ -616,6 +659,23 @@ public class MainWindow : Window
         timer.Start();
 
         Opened += (_, _) => _map.Focus();
+    }
+
+    /// <summary>
+    /// What the card is actually doing, which is not always what was asked for.
+    ///
+    /// Shows the features that are on, then anything that was requested and could not be given,
+    /// with the reason. Worth the space: these switches are per-context, and a request that this
+    /// context cannot honour would otherwise look like a switch that does nothing.
+    /// </summary>
+    private string GpuStatusText()
+    {
+        var report = _map.Engine.GpuFeatures;
+        if (report.Features.Count == 0) return "";
+        var lines = new List<string> { report.Summary };
+        foreach (var f in report.Unavailable)
+            lines.Add($"! {f.Name}: asked {f.Requested}, got {f.Active}" + (f.Reason.Length > 0 ? $" — {f.Reason}" : ""));
+        return string.Join("\n", lines);
     }
 
     /// <summary>What the streamed building layer is doing, when it is doing anything.</summary>
