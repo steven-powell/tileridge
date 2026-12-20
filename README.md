@@ -969,7 +969,32 @@ Drag to pan · wheel to zoom at the cursor · right-drag to tilt and rotate ·
 keys `2`/`3` for 2D/45°, `PgUp`/`PgDn` for pitch, arrows for bearing ·
 `T` 3D ground · `H` hillshade · `O` labels overlay · `S` steps through the basemaps ·
 `Space` spin · `C` traffic and people · `B` world buildings · `M` markers ·
-`R` detach/re-attach.
+`D` draw a path · `F2` hide the panel · `R` detach/re-attach.
+
+### The control panel
+
+The controls are grouped, and every group and every control says what it is for when you hover
+over it. The groups shut, and `F2` puts the whole panel away.
+
+That grouping is not cosmetic. The panel had reached sixteen headings in one flat column with
+nothing explaining any of them. It is now ten groups that shut, and a headless test fails the
+build if any control a person can touch has lost its tooltip — on its first run it found
+thirty-three without one. The titles and the tooltip text live in one table,
+`samples/Shared/UiText.cs`, shared by the Avalonia and WPF panels: this project has had two
+copies of a panel drift apart before, and labels drift more easily than behaviour because
+nothing fails when they do.
+
+**Go to** has a search box over the 34,288 baked places as well as the landmark buttons; see
+[Searching for a place](#searching-for-a-place).
+
+**Readout** shows the latitude, longitude and elevation under the pointer. The elevation is read
+through the same ray-march the picking uses, so it is the ground actually drawn rather than a
+plane through the view centre.
+
+**Draw** puts the map into a mode where clicking adds a point to a path instead of panning —
+zoom, tilt and turn still work, with the wheel, the right button and the keyboard — and saves
+what is on the map as GeoJSON or GPX. Loading reads either, including the parts of those formats
+this panel never writes. See [Drawing on the map](#drawing-on-the-map).
 
 Both desktop samples take `--at x,y,resolution[,pitch]` in EPSG:3857, `--basemap <n>` and
 `--shade 0..1`, so a launcher can open either one on a chosen view without anybody clicking:
@@ -1662,13 +1687,167 @@ surface — two hops and a second API. The alternative, a child window owning a 
 swapchain, works but is airspace-bound: WPF can draw nothing on top of it, which would cost the
 overlay panel the sample has today.
 
+## Drawing on the map
+
+There is a general drawing surface, not just pins: lines, rings, circles, rectangles and points,
+draped over the terrain.
+
+```csharp
+engine.Shapes.Add(MapShapes.Line([(51.50, -0.12), (48.85, 2.35), (52.37, 4.89)]));
+engine.Shapes.Add(MapShapes.Circle(46.8523, -121.7603, radiusMetres: 2000,
+                                   fill: ShapeColour.FromBytes(0, 120, 255, 70)));
+engine.Shapes.Add(MapShapes.Rectangle(40.70, -74.02, 40.80, -73.93));
+```
+
+**Nothing is rasterised, and Skia is not involved.** Skia is only the tile decoder here. A 2-D
+canvas cannot follow a tilted surface: every shape becomes real triangles that the depth buffer
+treats like anything else, so a line disappears behind a hill and a filled zone wraps over one.
+
+The ground height travels in the mesh's per-vertex ground term rather than in the vertex's own z.
+That split is the whole of draping: the renderer multiplies the ground by the terrain
+exaggeration and leaves an object's own height alone. Folding the ground into z instead — which
+is what this did at first — leaves a line at its true elevation while the terrain around it
+grows, and at 2.5× the mountain swallows it whole. The drape check caught that: 0% of the line
+visible at 2.5× against 86% after the fix.
+
+### What the drape check measures
+
+A line up Mount Rainier's flank, and then the question of whether it is visible at each point the
+terrain says it should be. The first attempt compared the pixel count against the same line
+lifted clear of the ground; that was no measurement at all, because lifting a line at a tilt
+brings its far end up out of the horizon's compression and the "ratio" moved with the zoom.
+
+Measured on that view: **100% at pitch 0 and 30, 90% at pitch 60**, and holding across 4, 16 and
+32 m/px and an exaggeration change. Sinking the line 400 m takes it to 0%, which is what makes
+the check able to fail.
+
+**A draped ribbon thins on steep ground at a high tilt.** It lies on the surface, so on a slope
+facing away it is seen nearly edge-on and projects thinner than the pixels it asked for, until
+pieces drop below one pixel. Widening the same line at pitch 60 from 6 px to 12 px takes it from
+90% to 99%, and to 24 px takes it to 100%; lifting it instead changes nothing, which is what
+rules out the other explanation. If a path matters at a steep tilt, give it a wider stroke.
+
+### Files
+
+GeoJSON and GPX, read and written:
+
+```csharp
+engine.Shapes.AddRange(ShapeFile.Load("route.gpx"));      // the format is sniffed, not assumed
+ShapeFile.Save("drawn.geojson", engine.Shapes.Shapes);
+```
+
+**The whole of GeoJSON is read, not the part this renderer draws.** RFC 7946 is a short spec with
+a finite list of things in it, so "supports all of GeoJSON" is a table of tests rather than a
+claim: every geometry type, a GeometryCollection nested inside another, a Feature with a null
+geometry, null properties that stay null, polygon holes, a third number in a position kept as an
+altitude, a bbox at every level the spec allows one, foreign members, and an id that keeps
+whether it was a string or a number.
+
+GPX is there because a recorded path is what GPX is for, and because it carries two things
+GeoJSON has no place for: an elevation and a timestamp on every point. All three of its
+containers are read, and a track's segments are kept apart — the gap between two segments is
+where the recorder stopped, and joining them would draw a straight line across whatever lies
+between.
+
+### Where it is thin
+
+- **One mesh per shape and per part**, because colour travels in the instance rather than the
+  vertex. That suits tens or hundreds of shapes. Tens of thousands want a different arrangement.
+- **A circle and a rectangle have no GeoJSON of their own**, so both are written as the ring they
+  are drawn as. Loading that file back gives a polygon.
+- **A polygon's interior follows the terrain only as well as its outline does.** The ring is
+  split to the terrain's own spacing before triangulating, but a very large filled area over
+  broken ground will cut through it.
+- **Clicking does not pick a shape.** `MarkerAt` finds pins; there is no equivalent for shapes.
+
+## Searching for a place
+
+34,288 towns and cities, baked from [GeoNames](https://www.geonames.org/) `cities15000`
+(CC BY 4.0). The credit line is written into the file rather than left to whoever remembers it.
+
+```csharp
+using var file = File.OpenRead("places/places.bin.gz");
+var places = PlaceIndex.Load(file);
+foreach (var hit in places.Search("zurich", limit: 5))
+    Console.WriteLine($"{hit.Describe()}  {hit.Latitude}, {hit.Longitude}");
+```
+
+A flat array scanned in order, not a tree: thirty-odd thousand entries is small enough that a
+scan with an early exit beats anything cleverer, and it has to run on the browser's single
+thread. The list is sorted biggest first when baked, so a prefix search can stop as soon as it
+has enough and "Paris" is the French one before it is the Texan one.
+
+**Accents are folded by hand, not through `String.Normalize`.** Normalising needs ICU, and the
+browser runtime is routinely built without it — where it throws rather than returning something
+unhelpful. So "sao paulo" finds São Paulo and "zurich" finds Zürich, in a browser too.
+
+Rebuild the file with `dotnet run --project tools/MapGl.BakePlaces -- samples/Shared/places/places.bin.gz`.
+
+## Recording a video
+
+`tools/MapGl.Render` flies the camera along a path file and writes frames for ffmpeg, or numbered
+PNGs.
+
+```
+MapGl.Render --path flight.gpx --out - --width 1280 --height 720 --fps 30 --seconds 15 --sun ^
+  | ffmpeg -f rawvideo -pixel_format rgba -video_size 1280x720 -framerate 30 -i - ^
+           -c:v libx264 -pix_fmt yuv420p flight.mp4
+```
+
+**Run that from `cmd`, not PowerShell**, which rewrites bytes going through a pipe and turns the
+video into noise. `D:\Dev\Demo\mapsgui3d_render.cmd` does the whole thing for you.
+
+Two rules hold it together. Frames go to standard output and every word of commentary to
+standard error: one stray `Console.WriteLine` in a raw video stream is a band of magenta across
+one scanline and an encoder that never says why. And nothing reads the wall clock — the sun, the
+traffic, the spin and the camera all move by exactly one frame of simulated time, so a slow tile
+fetch changes how long the render takes rather than what is in it.
+
+The camera is placed along the path by arc length rather than by the file's own points: a GPS
+track has its points wherever the recorder happened to sample, bunched at a traffic light and
+sparse on a motorway, and flying point to point would lurch exactly there. Its bearing comes
+from a chord either side rather than from the segment it is on, or a recorded track's short
+noisy segments make the view jitter frame to frame.
+
+### A warm-up pass, and what `--selftest` actually claims
+
+Before recording, the renderer flies the path once writing nothing. A line draped on terrain is
+built from the elevation that has arrived, and elevation only arrives for what the camera has
+looked at; without the warm-up the first seconds show a path draped on half-loaded ground.
+
+`--selftest` renders the flight three times and compares **the two warm passes**, which is the
+claim that can be stood behind: if anything in the renderer read the wall clock, two passes over
+the same cache would differ, because they take different amounts of time. They are identical.
+
+The cold pass genuinely differs — **6 frames of 8** on the test flight. That is streaming, not a
+clock: a terrain mesh is replaced the moment a finer elevation tile lands, and a draped line is
+rebuilt from whatever has landed under it. Pinning the elevation sample to the level the camera
+implies was tried, to make the cold pass reproducible too; it put the line where the ground was
+not, and the drape check fell from 1,850 drawn pixels to 72. It was reverted. **A flight worth
+keeping is worth rendering twice.**
+
+Verified end to end: 30 frames in, `ffprobe` reports 30 frames out at 640×360, and the first and
+last differ by a mean luma of 124 of 255.
+
 ## Limitations
 
 These are real and worth knowing before you adopt it:
 
-- **Traffic and pedestrians exist only in a baked district.** Buildings now stream worldwide, but
-  the cars and the people need streets and routes, which only the baked file has. The traffic is
-  decorative rather than simulated. See [The 3D city](#the-3d-city) for the full list.
+- **Traffic is decorative rather than simulated.** It now runs anywhere the vector tiles have
+  roads — `engine.Traffic.Enabled` reads the `transportation` layer out of the same tiles the
+  buildings arrive in — but vehicles pass through each other, ignore junctions, and at the end of
+  a street one disappears and reappears on another. Only the baked district has pedestrians
+  walking on authored pavements. See [The 3D city](#the-3d-city) for the full list.
+- **Streamed traffic is one or the other, not both.** While `Traffic.Enabled` is on it stands in
+  for `Scene`, so the baked district and the streamed roads do not run together.
+- **Turning streamed traffic on refetches every building tile.** The roads have to be read out of
+  the tile bytes, and a tile decoded without them cannot grow them later. The tiles come from the
+  disk cache, so this costs decoding rather than downloads.
+- **Shapes and the drape.** A draped ribbon thins on steep ground at a high tilt, a polygon's
+  interior follows the terrain only as well as its outline does, and clicking does not pick a
+  shape. See [Drawing on the map](#drawing-on-the-map).
+- **A recorded render is reproducible only from a warm cache.** See
+  [Recording a video](#recording-a-video).
 - **One overlay, sharing the basemap's quadtree.** There is a single overlay slot, not a layer
   stack, and selection runs only against the basemap's schema. Two overlays (roads *and* separate
   place labels) would need a third sampler or a second pass.
