@@ -222,6 +222,14 @@ public sealed class SilkGlDevice : IGlDevice
             _timerActive ? "on" : "off",
             _timerReason));
 
+        features.Add(new GpuFeatureStatus(
+            "ray shadows",
+            _gpu.RayTracedShadows > 0f ? $"{_gpu.RayTracedShadows:0.##}" : "off",
+            "off",
+            _gpu.RayTracedShadows > 0f
+                ? "OpenGL cannot trace rays at all; this needs the Vulkan backend"
+                : ""));
+
         var vram = Capabilities.SupportsGpuMemoryInfo ? GlCapabilities.QueryVideoMemoryMb(_gl) : null;
         features.Add(new GpuFeatureStatus(
             "vram sizing",

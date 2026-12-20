@@ -24,6 +24,7 @@ int vkDrawn = 0, glDrawn = 0;
 double vkSettled = 0, glSettled = 0;
 double meanDifference = 0, overEightPercent = 0, shadowedPercent = -1;
 bool shadowsMovedWithLight = false;
+int shadowPanErrors = -1;
 var manhattan = ToMercator(-73.9855, 40.7580);
 var scene = args.Contains("--scene");   // buildings, traffic and markers rather than bare terrain
 
@@ -176,27 +177,38 @@ var vkPixels = new byte[Width * Height * 4];
     for (int i = 0; i < 4; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
     Console.WriteLine();
 
+    // Taken before anything below moves the camera or the light: everything after this point
+    // is a measurement, and the comparison with OpenGL must be of the view both backends settled
+    // on, not of wherever the last test left things.
+    device.Readback(vkPixels);
+    vkSettled = engine.LastFrame.FrameMs;
+    SavePng(vkPixels, Width, Height, Path.Combine(outDir, scene ? "vk-scene.png" : "vk.png"), flip: false);
+
     // ---- ray-traced shadows ----
     if (context.SupportsRayQuery && !scene)
     {
         Console.WriteLine();
         Console.WriteLine("--- ray-traced shadows ---");
+
+        // Hillshade off and the light held still, so the only thing that changes between the two
+        // captures is the ray tracing. With hillshade on, relief alone darkens the frame and
+        // swaps sides with the azimuth, and both checks below would pass with the rays switched
+        // off entirely — which is exactly what they are supposed to catch.
+        var hillshadeWas = engine.TerrainOptions.HillshadeStrength;
+        engine.TerrainOptions.HillshadeStrength = 0.0;
+        engine.TerrainOptions.LightAzimuthDegrees = 315;
+        engine.TerrainOptions.LightAltitudeDegrees = 12;
+        for (int i = 0; i < 20; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
         var lit = new byte[Width * Height * 4];
         device.Readback(lit);
 
         engine.Gpu.RayTracedShadows = 0.7f;
-        // Low sun from the north-west, which is what throws a long shadow off a mountain.
-        engine.TerrainOptions.LightAzimuthDegrees = 315;
-        engine.TerrainOptions.LightAltitudeDegrees = 12;
-        for (int i = 0; i < 40; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+        for (int i = 0; i < 60; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
         var shaded = new byte[Width * Height * 4];
         device.Readback(shaded);
-        // Read after the frames, not before: the structure does not exist until one has run.
         Console.WriteLine($"  {engine.GpuFeatures.Features.First(f => f.Name == "ray shadows")}");
         Console.WriteLine($"  shadows active: {device.ShadowsActive}");
-        Console.WriteLine($"  gpu time with shadows: {engine.LastFrame.GpuMs?.ToString("F2") ?? "not measured"} ms");
 
-        // How much of the frame the shadows actually darkened, and by how much.
         long darkened = 0; long sum = 0;
         for (int i = 0; i < lit.Length; i += 4)
         {
@@ -210,40 +222,45 @@ var vkPixels = new byte[Width * Height * 4];
         SavePng(shaded, Width, Height, Path.Combine(outDir, "vk-shadows.png"), flip: false);
         SavePng(lit, Width, Height, Path.Combine(outDir, "vk-no-shadows.png"), flip: false);
 
-        // The decisive one. A shadow is cast *by* the light, so moving the sun to the opposite
-        // side must move the shadows to the opposite side. Anything that merely darkened the
-        // picture — a broken ray that always hits, a self-shadowing bug — would not.
-        engine.TerrainOptions.LightAzimuthDegrees = 135;   // from the south-east instead
-        for (int i = 0; i < 40; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+        // Moving the sun with the rays still on, and hillshade still off: nothing but the
+        // shadows can change.
+        engine.TerrainOptions.LightAzimuthDegrees = 135;
+        for (int i = 0; i < 60; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
         var other = new byte[Width * Height * 4];
         device.Readback(other);
         SavePng(other, Width, Height, Path.Combine(outDir, "vk-shadows-se.png"), flip: false);
 
-        long inNorthWestOnly = 0, inSouthEastOnly = 0, inBoth = 0;
+        long firstOnly = 0, secondOnly = 0, both = 0;
         for (int i = 0; i < lit.Length; i += 4)
         {
             var before = lit[i] + lit[i + 1] + lit[i + 2];
-            var nw = before - (shaded[i] + shaded[i + 1] + shaded[i + 2]) > 24;
-            var se = before - (other[i] + other[i + 1] + other[i + 2]) > 24;
-            if (nw && se) inBoth++;
-            else if (nw) inNorthWestOnly++;
-            else if (se) inSouthEastOnly++;
+            var a = before - (shaded[i] + shaded[i + 1] + shaded[i + 2]) > 24;
+            var b = before - (other[i] + other[i + 1] + other[i + 2]) > 24;
+            if (a && b) both++;
+            else if (a) firstOnly++;
+            else if (b) secondOnly++;
         }
-        var moved = inNorthWestOnly + inSouthEastOnly;
-        shadowsMovedWithLight = moved > inBoth;
-        Console.WriteLine($"  moving the sun north-west to south-east: {inNorthWestOnly} pixels shaded only "
-            + $"by the first, {inSouthEastOnly} only by the second, {inBoth} by both");
+        shadowsMovedWithLight = firstOnly + secondOnly > both;
+        Console.WriteLine($"  moving the sun north-west to south-east: {firstOnly} pixels shaded only "
+            + $"by the first, {secondOnly} only by the second, {both} by both");
 
-        // Put the light back where Configure left it, or the comparison below is between two
-        // differently lit pictures rather than between two backends.
+        // A pan with the rays on: the structures are rebuilt as tiles come and go, which a
+        // settled view never exercises at all.
+        engine.Gpu.RayTracedShadows = 0.7f;
+        for (int i = 0; i < 20; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+        var shadowPan = Pan(engine, Width, Height, 180);
+        Console.WriteLine($"  panning with shadows: median {shadowPan.Median:F2} ms"
+            + $"  p99 {shadowPan.P99:F2}  max {shadowPan.Max:F2}");
+        Console.WriteLine($"  validation during the pan: {context.ValidationErrors} errors, {context.ValidationWarnings} warnings");
+        shadowPanErrors = context.ValidationErrors;
+
         engine.Gpu.RayTracedShadows = 0f;
+        engine.TerrainOptions.HillshadeStrength = hillshadeWas;
         engine.TerrainOptions.LightAzimuthDegrees = 315;
         engine.TerrainOptions.LightAltitudeDegrees = 45;
-        for (int i = 0; i < 8; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+        for (int i = 0; i < 12; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
     }
 
-    device.Readback(vkPixels);
-    vkSettled = engine.LastFrame.FrameMs;
     vkPan = Pan(engine, Width, Height, 240);
     if (scene && context.SupportsRayQuery)
     {
@@ -272,11 +289,13 @@ var vkPixels = new byte[Width * Height * 4];
 
     var pool = device.BufferPoolCounts;
     Console.WriteLine($"  buffer pool: {pool.Allocations} allocations, {pool.Reuses} reuses");
-    SavePng(vkPixels, Width, Height, Path.Combine(outDir, scene ? "vk-scene.png" : "vk.png"), flip: false);
     engine.ShutdownGl();
 }
 Console.WriteLine($"validation: {context.ValidationErrors} errors, {context.ValidationWarnings} warnings");
 foreach (var m in context.ValidationMessages.Take(4)) Console.WriteLine("  " + m[..Math.Min(m.Length, 420)]);
+
+if (!context.SupportsRayQuery)
+    Console.WriteLine("  ray query is off on this device, so the shadow path was not exercised");
 
 // ---- OpenGL, the oracle ----
 Console.WriteLine();
@@ -391,6 +410,8 @@ if (shadowedPercent >= 0)
         shadowedPercent > 5.0, $"{shadowedPercent:F1}% of the frame");
     failures += Check("the shadows move when the sun does, rather than merely darkening",
         shadowsMovedWithLight, shadowsMovedWithLight ? "more pixels changed sides than stayed" : "they did not move");
+    failures += Check("panning with shadows on raises no validation error",
+        shadowPanErrors == 0, $"{shadowPanErrors} errors while structures were rebuilt");
 }
 
 Console.WriteLine(failures == 0 ? "VULKAN MATCHES OPENGL" : $"{failures} CHECK(S) FAILED");

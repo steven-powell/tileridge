@@ -1461,12 +1461,18 @@ Hillshading asks which way the ground faces. This asks what stands between the g
 sun, so Rainier throws a shadow across the valley beyond it instead of merely turning dark on the
 side facing away.
 
-| sun at 10 degrees, settled Rainier view | GPU |
+| settled Rainier view, sun at 10 degrees | GPU |
 |---|---|
 | shadows off | 0.2 ms |
 | shadows at 0.75 | 1.8–2.1 ms |
 
 Which is the whole argument for doing it here: the card was idle, so there was 1.7 ms going spare.
+That GPU figure excludes the structure builds, which are recorded into the frame's setup buffer
+outside the timestamps.
+
+**Panning is a different matter.** Structures are built as tiles arrive, and that lands on the
+frame: 32.9 ms a frame against 21.3 with shadows off, in the same offscreen harness. A settled
+view costs almost nothing; moving costs a third as much again.
 
 How it is put together, and why:
 
@@ -1483,9 +1489,19 @@ How it is put together, and why:
   its neighbour.
 - **The ray starts two metres up**, or every point shadows itself.
 
-Verified by moving the sun, which is the check that matters: a ray that always hit, or a surface
-shadowing itself, would darken the picture without the shadows ever moving. North-west to
-south-east moves 293,602 pixels into or out of shadow against 82,821 that stay shaded.
+Verified with **hillshading switched off and the light held still**, so the only thing changing
+between the two captures is the ray tracing. That matters: hillshade alone darkens a frame and
+swaps sides with the azimuth, and the first version of both checks below passed with the rays
+turned off entirely.
+
+- At a 10 degree sun, **50.4% of the frame falls into shadow**.
+- Moving the sun north-west to south-east moves **250,985 pixels** into or out of shadow against
+  70,333 that stay shaded. This is the check that matters: a ray that always hit, or a surface
+  shadowing itself, would darken the picture without the shadows ever moving.
+- Forcing the pipeline that does not trace takes both to **0.0% and 0 pixels**.
+- Panning with shadows on, under the validation layer, raises no message.
+- `MAPGL_VK_NO_RAYQUERY=1` makes the device behave as though it had no ray tracing, so that
+  path is exercised rather than assumed: full parity, no validation messages.
 
 Switching it on has to build a structure for everything already resident. All at once that
 stalled a frame for 107 ms, so it is spread over frames at `MaxOccluderBuildsPerFrame`.

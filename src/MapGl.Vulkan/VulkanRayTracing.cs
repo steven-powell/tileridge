@@ -276,6 +276,9 @@ public sealed unsafe partial class VulkanGlDevice
     {
         if (!_c.SupportsRayQuery || _shadowStrength <= 0f) return;
         if (t.HeightBuffer == 0 || !_terrainBlas.TryGetValue(t.HeightBuffer, out var blas) || !blas.Valid) return;
+        // Exaggeration at zero flattens the ground; the transform would be singular and the tile
+        // casts nothing anyway.
+        if (t.UnitsPerMetre <= 0f || t.RectW <= 0f || t.RectH <= 0f) return;
 
         var transform = new TransformMatrixKHR();
         // Row-major 3x4: x = RectX + u*RectW, y = RectY + v*RectH, z = (Base + metres) * scale.
@@ -305,15 +308,20 @@ public sealed unsafe partial class VulkanGlDevice
     {
         if (!_c.SupportsRayQuery || _c.AccelerationStructure is null) return;
         var accel = _c.AccelerationStructure;
-        var count = _frameInstances.Count;
-        if (count == 0) { _tlasInstanceCount = 0; return; }
+        // Built even with nothing in it. Returning early left whatever was built last frame in
+        // place, and the shader went on tracing against ground that is no longer being drawn —
+        // visible as shadows persisting after terrain is switched off.
+        var count = Math.Min(_frameInstances.Count, _tlasCapacity);
+        if (_tlas.Handle == 0) return;
 
-        EnsureTlasCapacity(count);
-        if (_tlas.Handle == 0) { _tlasInstanceCount = 0; return; }
-
-        var dst = new Span<AccelerationStructureInstanceKHR>((void*)_tlasInstances.Mapped, count);
-        System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_frameInstances)[..count].CopyTo(dst);
-        _tlasInstanceCount = count;
+        if (count > 0)
+        {
+            var dst = new Span<AccelerationStructureInstanceKHR>((void*)_tlasInstances.Mapped, count);
+            System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_frameInstances)[..count].CopyTo(dst);
+        }
+        // More occluders than the structure can hold: the rest wait for the next frame, which
+        // grows it. Growing here would destroy a structure the frame's draws have already bound.
+        if (_frameInstances.Count > _tlasCapacity) _needsRedraw = true;
 
         var geometry = new AccelerationStructureGeometryKHR
         {
@@ -349,8 +357,6 @@ public sealed unsafe partial class VulkanGlDevice
         accel.CmdBuildAccelerationStructures(cmd, 1, &info, &ranges);
         BuildBarrier(cmd);
     }
-
-    private int _tlasInstanceCount;
 
     /// <summary>Bytes in the tile pass's per-frame block: a matrix and three rows of four floats.</summary>
     internal const ulong TileFrameBytes = 64 + 16 * 3;

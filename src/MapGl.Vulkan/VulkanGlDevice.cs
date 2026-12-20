@@ -255,9 +255,11 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
             _buffers[handle] = Upload(bytes, BufferUsageFlags.VertexBufferBit);
         }
         else WriteInto(b, bytes);
-        // The heights changed, so the occluder built from them is stale.
+        // The heights changed, so the occluder built from them is stale. Dropped even when
+        // shadows are off, or switching them on later would resurrect the old shape.
         if (_c.SupportsRayQuery) _terrainHeights[handle] = data.ToArray();
         if (_shadowStrength > 0f) BuildTerrainBlas(handle, data);
+        else ReleaseBlas(handle);
     }
 
     public void DeleteVertexBuffer(uint handle)

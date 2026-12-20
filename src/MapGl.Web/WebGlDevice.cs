@@ -114,6 +114,12 @@ public sealed class WebGlDevice : IGlDevice
                 options.GpuTiming ? "on" : "off",
                 state.Timing ? "on" : "off",
                 state.TimerReason),
+            new GpuFeatureStatus("ray shadows",
+                options.RayTracedShadows > 0f ? $"{options.RayTracedShadows:0.##}" : "off",
+                "off",
+                options.RayTracedShadows > 0f
+                    ? "WebGL2 cannot trace rays; no browser graphics API can"
+                    : ""),
             new GpuFeatureStatus("vram sizing",
                 options.SizeCachesFromVideoMemory ? "on" : "off",
                 "off",

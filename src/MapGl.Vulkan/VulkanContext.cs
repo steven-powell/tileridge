@@ -200,7 +200,10 @@ public sealed unsafe class VulkanContext : IDisposable
         {
             "VK_KHR_acceleration_structure", "VK_KHR_ray_query", "VK_KHR_deferred_host_operations",
         };
-        SupportsRayQuery = rayExtensions.All(have.Contains);
+        // Set MAPGL_VK_NO_RAYQUERY=1 to make this device behave like one without ray tracing.
+        // Otherwise that path is only ever exercised on hardware nobody here has.
+        var forcedOff = Environment.GetEnvironmentVariable("MAPGL_VK_NO_RAYQUERY") == "1";
+        SupportsRayQuery = !forcedOff && rayExtensions.All(have.Contains);
         if (SupportsRayQuery) devExtList.AddRange(rayExtensions);
         devExtList.RemoveAll(e => !have.Contains(e) && e != "VK_KHR_push_descriptor");
 
