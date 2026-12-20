@@ -1451,15 +1451,59 @@ this renderer is waiting for:
 The frame is spent on tile selection, mesh building and the scene pass, all CPU. A faster
 submission API optimises the part that already costs nothing.
 
-### What it opens up that OpenGL could not
+### Ray-traced cast shadows
 
-- **`VK_KHR_ray_query` and `VK_KHR_acceleration_structure` are both present on this card**, and
-  neither is reachable from OpenGL at all. Ray-traced shadows over terrain and buildings are the
-  obvious use, and are not built.
+The one thing on this hardware that OpenGL cannot reach at all, and the only reason to pick the
+Vulkan backend for how the map looks rather than for curiosity. `engine.Gpu.RayTracedShadows`,
+0 to 1, off by default.
+
+Hillshading asks which way the ground faces. This asks what stands between the ground and the
+sun, so Rainier throws a shadow across the valley beyond it instead of merely turning dark on the
+side facing away.
+
+| sun at 10 degrees, settled Rainier view | GPU |
+|---|---|
+| shadows off | 0.2 ms |
+| shadows at 0.75 | 1.8–2.1 ms |
+
+Which is the whole argument for doing it here: the card was idle, so there was 1.7 ms going spare.
+
+How it is put together, and why:
+
+- **One structure per terrain tile, one for the whole frame.** Bottom-level structures are built
+  as tiles arrive and kept; the top-level one is rebuilt every frame from the draws that frame
+  actually made, so its transforms sit in the same render-origin space as the picture.
+- **The geometry has to be interleaved.** The drawn mesh takes its horizontal position from the
+  shared grid and its height from a per-tile buffer, which no acceleration structure can read as
+  one stream. They are combined into `(u, v, metres)` once per tile, and everything that turns
+  that into world space — extent, vertical scale, exaggeration — goes into the top-level instance
+  transform. So the exaggeration slider moves a matrix rather than rebuilding any geometry.
+- **The skirt ring is left out.** It is a wall hanging below each tile edge to hide the crack
+  between tiles drawn at different levels; left in, every edge would cast a wall's shadow across
+  its neighbour.
+- **The ray starts two metres up**, or every point shadows itself.
+
+Verified by moving the sun, which is the check that matters: a ray that always hit, or a surface
+shadowing itself, would darken the picture without the shadows ever moving. North-west to
+south-east moves 293,602 pixels into or out of shadow against 82,821 that stay shaded.
+
+Switching it on has to build a structure for everything already resident. All at once that
+stalled a frame for 107 ms, so it is spread over frames at `MaxOccluderBuildsPerFrame`.
+
+**Terrain only.** Buildings are not occluders yet: their mesh keeps the ground height in a
+separate vertex attribute scaled by a per-frame uniform, so the geometry an acceleration
+structure needs has to be baked rather than pointed at. Manhattan therefore looks the same with
+shadows on as off.
+
+Memory, measured over Manhattan's 2.83 million triangles: 190 MB of structures built for fast
+tracing, 148 MB built for fast building, against 6 GB free.
+
+### Still not built
+
 - **Uploads on a dedicated transfer queue**, off the thread that draws. That targets the real
   hitches: the eight-texture-per-frame cap, and the 2.3 ms a frame still spent uploading building
-  meshes. Not built either — the backend submits transfers and drawing on one queue.
-- `VK_EXT_memory_budget`, which *is* built, and is the one of the three that already pays.
+  meshes. The backend submits transfers and drawing on one queue.
+- Building occluders, as above.
 
 ### WPF
 

@@ -154,6 +154,40 @@ class App : Application
         panel.Children.Add(timing);
         panel.Children.Add(gpuNote);
 
+        panel.Children.Add(Header("Sun"));
+        var azLabel = Note("From 315° (NW)");
+        var azimuth = new Slider { Minimum = 0, Maximum = 360, Value = 315 };
+        var altLabel = Note("Altitude 45°");
+        var altitude = new Slider { Minimum = 2, Maximum = 80, Value = 45 };
+        void ApplySun()
+        {
+            engine.TerrainOptions.LightAzimuthDegrees = azimuth.Value;
+            engine.TerrainOptions.LightAltitudeDegrees = altitude.Value;
+            azLabel.Text = $"From {azimuth.Value:F0}°";
+            altLabel.Text = $"Altitude {altitude.Value:F0}°";
+            engine.InvalidateNow();
+        }
+        azimuth.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) ApplySun(); };
+        altitude.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) ApplySun(); };
+        panel.Children.Add(azLabel);
+        panel.Children.Add(azimuth);
+        panel.Children.Add(altLabel);
+        panel.Children.Add(altitude);
+
+        panel.Children.Add(Header("Ray-traced shadows"));
+        panel.Children.Add(Note("Vulkan only. Hillshading asks which way the ground faces; this "
+                              + "asks what stands between it and the sun. Lower the sun to see it."));
+        var shadowLabel = Note("Off");
+        var shadows = new Slider { Minimum = 0, Maximum = 1, Value = 0 };
+        shadows.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != RangeBase.ValueProperty) return;
+            engine.Gpu.RayTracedShadows = (float)shadows.Value;
+            shadowLabel.Text = shadows.Value <= 0.001 ? "Off" : $"Strength {shadows.Value:F2}";
+        };
+        panel.Children.Add(shadowLabel);
+        panel.Children.Add(shadows);
+
         panel.Children.Add(Header("Markers"));
         var markers = new CheckBox { Content = "Show pins", Foreground = Brushes.White };
         markers.IsCheckedChanged += (_, _) =>

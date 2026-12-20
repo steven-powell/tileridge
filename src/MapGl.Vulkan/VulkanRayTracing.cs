@@ -114,14 +114,33 @@ public sealed unsafe partial class VulkanGlDevice
     /// top-level instance transform rather than into the geometry, and the structure survives
     /// the exaggeration slider untouched.
     /// </summary>
+    /// <summary>
+    /// How many occluders may be built in one frame when shadows are switched on.
+    ///
+    /// Everything resident at that moment needs one, and building a hundred at once stalled the
+    /// frame for 107 ms — visible as a lurch the first time the slider moves. Spread over a few
+    /// frames the shadows fill in over a fraction of a second instead.
+    /// </summary>
+    public int MaxOccluderBuildsPerFrame { get; set; } = 8;
+
     /// <summary>Builds occluders for tiles that were already resident when shadows were turned on.</summary>
     private void BuildPendingOccluders()
     {
+        if (!_c.SupportsRayQuery || _shadowStrength <= 0f) { _shadowsJustEnabled = false; return; }
         if (!_shadowsJustEnabled) return;
-        _shadowsJustEnabled = false;
-        if (!_c.SupportsRayQuery || _shadowStrength <= 0f) return;
+
+        var built = 0;
+        var remaining = false;
         foreach (var (handle, heights) in _terrainHeights)
-            if (!_terrainBlas.ContainsKey(handle)) BuildTerrainBlas(handle, heights);
+        {
+            if (_terrainBlas.ContainsKey(handle)) continue;
+            if (built >= MaxOccluderBuildsPerFrame) { remaining = true; break; }
+            BuildTerrainBlas(handle, heights);
+            built++;
+        }
+        _shadowsJustEnabled = remaining;
+        // On-demand hosts draw nothing unless asked, so the rest would never be built.
+        if (remaining) _needsRedraw = true;
     }
 
     private void BuildTerrainBlas(uint heightHandle, ReadOnlySpan<float> heights)
