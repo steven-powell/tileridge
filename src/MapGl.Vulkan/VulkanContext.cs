@@ -34,6 +34,28 @@ public sealed unsafe class VulkanContext : IDisposable
     /// Ray tracing is the one thing on this card that OpenGL cannot reach at all, and also the
     /// one thing a different card may not have.
     /// </summary>
+    /// <summary>
+    /// True when validation was asked for but the layer is not installed on this machine.
+    ///
+    /// The tools go on without it and say so. Running unvalidated is worth saying out loud:
+    /// invalid Vulkan can work perfectly on one driver and fail on another.
+    /// </summary>
+    public bool ValidationLayerMissing { get; private set; }
+
+    /// <summary>Whether the loader can see a layer, asked before enabling it.</summary>
+    private bool LayerIsInstalled(string name)
+    {
+        uint count = 0;
+        if (Api.EnumerateInstanceLayerProperties(ref count, null) != Result.Success || count == 0) return false;
+        var props = new LayerProperties[count];
+        fixed (LayerProperties* p = props)
+            if (Api.EnumerateInstanceLayerProperties(ref count, p) != Result.Success) return false;
+        for (var i = 0; i < count; i++)
+            fixed (LayerProperties* p = &props[i])
+                if (SilkMarshal.PtrToString((nint)p->LayerName) == name) return true;
+        return false;
+    }
+
     public bool SupportsRayQuery;
     public bool SupportsAnisotropy;
     public float MaxAnisotropy = 1f;
@@ -82,13 +104,22 @@ public sealed unsafe class VulkanContext : IDisposable
             "VK_KHR_get_physical_device_properties2", "VK_KHR_external_memory_capabilities",
             "VK_KHR_external_semaphore_capabilities",
         };
-        if (validate) wanted.Add(ExtDebugUtils.ExtensionName);
+        if (validate && LayerIsInstalled("VK_LAYER_KHRONOS_validation")) wanted.Add(ExtDebugUtils.ExtensionName);
         var instExt = wanted.ToArray();
         var instExtPtr = (byte**)SilkMarshal.StringArrayToPtr(instExt);
 
         // Enabled here rather than through VK_INSTANCE_LAYERS, which would also load the layer
         // into the host's own Vulkan instance and report its messages as ours.
-        var layers = validate ? new[] { "VK_LAYER_KHRONOS_validation" } : Array.Empty<string>();
+        //
+        // Asked for only if it is actually installed. vkCreateInstance fails outright on a layer
+        // the loader cannot find, so asking blind meant the check tools threw on any machine
+        // without the Vulkan SDK — including a fresh clone of this repository, where they are
+        // the first thing anyone would run.
+        const string ValidationLayer = "VK_LAYER_KHRONOS_validation";
+        ValidationLayerMissing = validate && !LayerIsInstalled(ValidationLayer);
+        var layers = validate && !ValidationLayerMissing
+            ? new[] { ValidationLayer }
+            : Array.Empty<string>();
         var layerPtr = layers.Length > 0 ? (byte**)SilkMarshal.StringArrayToPtr(layers) : null;
 
         var ici = new InstanceCreateInfo
@@ -105,7 +136,7 @@ public sealed unsafe class VulkanContext : IDisposable
         SilkMarshal.Free((nint)instExtPtr);
         if (layerPtr is not null) SilkMarshal.Free((nint)layerPtr);
 
-        if (validate && Api.TryGetInstanceExtension(Instance, out ExtDebugUtils debug))
+        if (validate && !ValidationLayerMissing && Api.TryGetInstanceExtension(Instance, out ExtDebugUtils debug))
         {
             _debug = debug;
             _callbackKeepAlive = OnValidationMessage;

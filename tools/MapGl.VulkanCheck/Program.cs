@@ -27,6 +27,9 @@ bool shadowsMovedWithLight = false;
 bool duskStaysInRange = true;
 bool nightIsFlat = true;
 bool shadowsLiveInDuskSweep = false;
+bool facadesChangeTheWall = false;
+bool facadesFadeWithDistance = false;
+bool facadesLightUpAtNight = false;
 int shadowPanErrors = -1;
 var manhattan = ToMercator(-73.9855, 40.7580);
 var scene = args.Contains("--scene");   // buildings, traffic and markers rather than bare terrain
@@ -51,8 +54,11 @@ void Configure(MapGlEngine engine)
         if (source is not null) engine.SetBuildingSource(source.WithDiskCache());
         engine.Camera.CenterX = manhattan.X;
         engine.Camera.CenterY = manhattan.Y;
-        engine.Camera.Resolution = 2.0;
-        engine.Camera.Pitch = 60;
+        // Close enough that a window is several pixels across. At 2 m/px the towers were small
+        // enough that turning facades on moved only 2.6% of the frame, which is too weak a
+        // signal to tell "drawn" from "barely drawn".
+        engine.Camera.Resolution = 0.5;
+        engine.Camera.Pitch = 62;
         engine.Camera.Bearing = 25;
         for (int i = 0; i < 12; i++)
         {
@@ -410,11 +416,110 @@ var vkPixels = new byte[Width * Height * 4];
         Console.WriteLine("  ray query unavailable on this device; no acceleration structures measured");
     }
 
+// ---- procedural facades ----
+//
+// Vulkan only, so there is nothing to diff against OpenGL: these check the thing itself.
+if (scene)
+{
+    Console.WriteLine();
+    Console.WriteLine("--- building facades ---");
+
+    byte[] Shot()
+    {
+        var px = new byte[Width * Height * 4];
+        var previous = new byte[Width * Height * 4];
+        for (int attempt = 0; attempt < 30; attempt++)
+        {
+            for (int i = 0; i < 4; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+            device.Readback(px);
+            if (attempt > 0 && px.AsSpan().SequenceEqual(previous)) break;
+            px.CopyTo(previous, 0);
+            Thread.Sleep(30);
+        }
+        return px;
+    }
+
+    long Differing(byte[] a, byte[] b)
+    {
+        long n = 0;
+        for (var i = 0; i < a.Length; i += 4) if (Math.Abs(a[i] - b[i]) > 8) n++;
+        return n;
+    }
+
+    engine.SetDaylightForTest(1f);
+    engine.Gpu.BuildingFacades = 0f;
+    var plain = Shot();
+    engine.Gpu.BuildingFacades = 1f;
+    var textured = Shot();
+    var changedClose = (double)Differing(plain, textured) / (Width * Height);
+    Console.WriteLine($"    close up, facades change {changedClose:P1} of the frame");
+
+    // Aliasing is not "the picture changed", it is "the picture crawls". Measured as how much
+    // a third-of-a-pixel camera nudge moves the frame, at a distance where a window is smaller
+    // than a pixel. A pattern that is properly faded out contributes nothing extra to that;
+    // one that is still being drawn at sub-pixel size shimmers, and the number jumps.
+    //
+    // The first version of this check asked whether facades changed a distant frame at all. It
+    // passed with the fade deliberately removed, because at that distance the buildings cover
+    // so few pixels that even full aliasing moved only 0.18% of the frame.
+    var resolutionWas = engine.Camera.Resolution;
+    engine.Camera.Resolution = resolutionWas * 9;
+    var centreWas = engine.Camera.CenterX;
+
+    // Settled hard before measuring anything. Pulling back nine times asks for a different set
+    // of tiles, and a frame still streaming them moves far more than any shimmer would: the
+    // first version of this read a 61% "flat-shaded" baseline, which is tiles arriving, not
+    // aliasing, and it made the comparison meaningless.
+    for (var warm = 0; warm < 6; warm++) { Shot(); Thread.Sleep(120); }
+
+    double Crawl()
+    {
+        engine.Camera.CenterX = centreWas;
+        var a = Shot();
+        engine.Camera.CenterX = centreWas + engine.Camera.Resolution * 0.3;   // a third of a pixel
+        var b = Shot();
+        engine.Camera.CenterX = centreWas;
+        long n = 0;
+        for (var i = 0; i < a.Length; i += 4) if (Math.Abs(a[i] - b[i]) > 16) n++;
+        return (double)n / (Width * Height);
+    }
+
+    engine.Gpu.BuildingFacades = 0f;
+    var crawlPlain = Crawl();
+    engine.Gpu.BuildingFacades = 1f;
+    var crawlTextured = Crawl();
+    Console.WriteLine($"    a third-of-a-pixel nudge at {engine.Camera.Resolution:F1} m/px moves"
+        + $" {crawlPlain:P2} of the frame flat-shaded, {crawlTextured:P2} with facades");
+    engine.Camera.Resolution = resolutionWas;
+
+    // Night: windows light up, and none of that light lands on a roof. Roofs are found as the
+    // pixels that a straight-down light leaves brightest, which is what an upward face is.
+    engine.SetDaylightForTest(0f);
+    engine.Gpu.BuildingFacades = 0f;
+    var nightPlain = Shot();
+    engine.Gpu.BuildingFacades = 1f;
+    var nightLit = Shot();
+    long warmerPixels = 0;
+    for (var i = 0; i < nightLit.Length; i += 4)
+        if (nightLit[i] > nightPlain[i] + 25 && nightLit[i] > nightLit[i + 2] + 10) warmerPixels++;
+    Console.WriteLine($"    at night {warmerPixels} pixels are lit windows");
+    engine.SetDaylightForTest(null);
+    engine.Gpu.BuildingFacades = 0f;
+
+    facadesChangeTheWall = changedClose > 0.05;
+    // Allowed a little more movement than flat shading, not several times more.
+    facadesFadeWithDistance = crawlTextured < crawlPlain + 0.004;
+    facadesLightUpAtNight = warmerPixels > 200;
+}
+
     var pool = device.BufferPoolCounts;
     Console.WriteLine($"  buffer pool: {pool.Allocations} allocations, {pool.Reuses} reuses");
     engine.ShutdownGl();
 }
-Console.WriteLine($"validation: {context.ValidationErrors} errors, {context.ValidationWarnings} warnings");
+Console.WriteLine(context.ValidationLayerMissing
+    ? "validation: NOT RUN — VK_LAYER_KHRONOS_validation is not installed on this machine. "
+      + "Install the Vulkan SDK to have the checks below actually mean something."
+    : $"validation: {context.ValidationErrors} errors, {context.ValidationWarnings} warnings");
 foreach (var m in context.ValidationMessages.Take(4)) Console.WriteLine("  " + m[..Math.Min(m.Length, 420)]);
 
 if (!context.SupportsRayQuery)
@@ -508,7 +613,24 @@ int Check(string what, bool ok, string detail)
     Console.WriteLine($"  [{(ok ? "PASS" : "FAIL")}] {what}  ({detail})");
     return ok ? 0 : 1;
 }
-failures += Check("Vulkan draws the view without a single validation message",
+// Said plainly rather than passed quietly: a validation check with no validation layer behind
+// it is a check that cannot fail, which is worse than no check at all.
+if (scene)
+{
+    failures += Check("facades put detail on a wall close up",
+        facadesChangeTheWall, facadesChangeTheWall ? "the wall is no longer flat" : "nothing changed");
+    failures += Check("facades do not shimmer once a window is smaller than a pixel",
+        facadesFadeWithDistance,
+        facadesFadeWithDistance
+            ? "a distant wall is no more restless than a flat one"
+            : "the pattern crawls when the camera moves a fraction of a pixel");
+    failures += Check("windows light up at night, and not on the roofs",
+        facadesLightUpAtNight, facadesLightUpAtNight ? "lit panes found" : "no lit windows");
+}
+
+failures += Check(context.ValidationLayerMissing
+        ? "Vulkan draws the view (validation layer not installed, so nothing was validated)"
+        : "Vulkan draws the view without a single validation message",
     context.ValidationErrors == 0 && context.ValidationWarnings == 0,
     $"{context.ValidationErrors} errors, {context.ValidationWarnings} warnings");
 failures += Check("Vulkan draws every tile OpenGL draws",

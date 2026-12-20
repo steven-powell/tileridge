@@ -1200,9 +1200,9 @@ than 90 in a channel — the staircase an aliased edge leaves:
 
 | | hard edges |
 |---|---|
-| off | 1253 |
-| 4x | 590 |
-| 8x | 552 |
+| off | 1030 |
+| 4x | 443 |
+| 8x | 385 |
 
 The same measurement in Chrome, on a settled view at a 2560 x 1239 canvas (1.25x device pixel
 ratio over 2048 x 991 CSS pixels):
