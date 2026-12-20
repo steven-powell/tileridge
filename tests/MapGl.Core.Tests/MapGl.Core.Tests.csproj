@@ -17,6 +17,8 @@
     <!-- Real bytes from the live service, so the placeholder hash is checked against the thing it
          is meant to match rather than against itself. -->
     <Content Include="assets\**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The baked place list, so the tests check the file that ships. -->
+    <Content Include="..\..\samples\Shared\places\*.gz" Link="places\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

@@ -67,7 +67,7 @@ internal static partial class Program
     internal static void AddMarkerLonLat(string id, double longitude, double latitude, string colourHex)
     {
         if (_view is null) return;
-        var place = new Place(id, longitude, latitude, 1);
+        var place = new Landmark(id, longitude, latitude, 1);
         var (x, y) = place.Center;
         _view.Engine.Markers.Add(new MapGl.Scene.MapMarker(x, y, id, ParseColour(colourHex)));
     }

@@ -38,7 +38,7 @@ public class NotablePlacesTests
     [InlineData(-180.0, 0.0, -20037508.34, 0.0)]
     public void CenterConvertsToWebMercator(double lon, double lat, double expectedX, double expectedY)
     {
-        var place = new Place("test", lon, lat, 1);
+        var place = new Landmark("test", lon, lat, 1);
         var (x, y) = place.Center;
         Assert.Equal(expectedX, x, 0);
         Assert.Equal(expectedY, y, 0);
@@ -47,8 +47,8 @@ public class NotablePlacesTests
     [Fact]
     public void NorthernPlacesProjectFurtherNorth()
     {
-        var logan = new Place("Mount Logan", -140.4055, 60.5672, 1).Center;
-        var niagara = new Place("Niagara Falls", -79.0750, 43.0779, 1).Center;
+        var logan = new Landmark("Mount Logan", -140.4055, 60.5672, 1).Center;
+        var niagara = new Landmark("Niagara Falls", -79.0750, 43.0779, 1).Center;
         Assert.True(logan.Y > niagara.Y, "Mount Logan is well north of Niagara Falls");
         Assert.True(logan.X < niagara.X, "and well to the west");
     }

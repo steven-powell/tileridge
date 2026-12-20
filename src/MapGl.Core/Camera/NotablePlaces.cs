@@ -3,7 +3,7 @@ using Mapsui;
 namespace MapGl.Camera;
 
 /// <summary>Somewhere worth pointing the camera, with a sensible zoom for it.</summary>
-public readonly record struct Place(string Name, double Longitude, double Latitude, double Resolution)
+public readonly record struct Landmark(string Name, double Longitude, double Latitude, double Resolution)
 {
     /// <summary>Centre in EPSG:3857, which is what the camera uses.</summary>
     public (double X, double Y) Center => (
@@ -20,7 +20,7 @@ public readonly record struct Place(string Name, double Longitude, double Latitu
 /// </summary>
 public static class NotablePlaces
 {
-    public static readonly Place[] Canada =
+    public static readonly Landmark[] Canada =
     [
         // Moraine Lake, Banff — reads 1920 m against 1885 m published.
         new("Moraine Lake", -116.1860, 51.3217, 12),
@@ -37,7 +37,7 @@ public static class NotablePlaces
         new("Niagara Falls", -79.0750, 43.0779, 2),
     ];
 
-    public static readonly Place[] Elsewhere =
+    public static readonly Landmark[] Elsewhere =
     [
         new("Rainier", -121.7603, 46.8523, 24),
         new("Alps", 7.4200, 45.9800, 40),
@@ -51,5 +51,5 @@ public static class NotablePlaces
     ];
 
     /// <summary>Everything, the Canadian places first.</summary>
-    public static IEnumerable<Place> All => Canada.Concat(Elsewhere);
+    public static IEnumerable<Landmark> All => Canada.Concat(Elsewhere);
 }
