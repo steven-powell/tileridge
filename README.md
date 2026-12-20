@@ -1365,31 +1365,80 @@ ever shown on WPF. It also
 mattered for the switches here: with it, a GPU timing result on a still WPF view was never
 collected, because collecting one needs a further frame.
 
-## Vulkan: what is possible, measured
+## Vulkan
 
-A Vulkan renderer **can** put pixels inside an Avalonia window, and `tools/MapGl.VulkanProbe`
-proves it: its own Vulkan device clears a shared image, hands the Win32 handle to Avalonia's
-compositor, and the rectangle changes colour every frame (`#5B29FC`, `#14F178`, `#DF9807` over
-three captures). Nothing of the map is ported — this is the plumbing only.
+`src/MapGl.Vulkan` is a third implementation of `IGlDevice`, beside the desktop OpenGL one and
+the browser's, and `samples/MapGl.Sample.Avalonia.Vulkan` is an Avalonia map rendered with it.
 
-### There is no Vulkan control base
+Built without a window on purpose. The device draws into images it owns, so the same code serves
+the offscreen comparison below, an Avalonia control that presents the finished image through the
+compositor, and — through `VulkanGlDevice.Readback` — anything that wants the frame as bytes.
 
-`Avalonia.Vulkan` exists for Avalonia's own Skia backend, not for user controls. A foreign
-renderer goes through `Compositor.TryGetCompositionGpuInterop()` and a `CompositionDrawingSurface`.
+### Checked against OpenGL, which is the oracle
 
-What that interop accepts depends on the rendering mode the host picked, which decides the design:
+`tools/MapGl.VulkanCheck` renders the same view with both backends and compares them pixel by
+pixel, with the validation layer on. `mapsgui3d_vulkan_check.cmd` runs it.
+
+| | mean channel difference | pixels differing by more than 8 |
+|---|---|---|
+| terrain at Rainier | 0.270 of 255 | 0.50% |
+| Manhattan, 47,678 buildings and 12 pins | 0.288 | 0.92% |
+
+The differences are confined to building silhouettes and texture detail, where a pixel falls one
+side or the other of an edge. The check is not merely a report: remove the Y flip and the mean
+goes to **84.8** with 95% of pixels differing, which is what it is there to catch.
+
+Zero Vulkan validation errors or warnings throughout.
+
+### Two conventions that differ from OpenGL
+
+- **Depth** runs 0 to w rather than -w to w. Corrected in this backend's own shaders, not in the
+  camera that all three backends share.
+- **Y points down.** Corrected with a negative viewport height rather than by negating Y in the
+  shader, which would also reverse triangle winding and turn every solid inside out.
+
+### Three extensions earn their keep
+
+- **Dynamic rendering** removes render pass and framebuffer objects entirely.
+- **Push descriptors** bind a tile's two textures with no descriptor pool to size, reset or
+  overflow — and a frame binds up to 220 pairs.
+- **`VK_EXT_memory_budget`** reports free video memory on any vendor, where the GL backend's
+  equivalent is NVIDIA-only. It reads 7248 MB here against roughly 4000 from the NVIDIA query;
+  the two count different things.
+
+All four graphics-card switches work natively: anisotropy to 16x, timestamp queries reading
+0.105 ms a frame, the memory budget above, and multisampling as a resolve attachment taking hard
+edges from 2364 to 1076 at 4x.
+
+### The host must run in Vulkan rendering mode
+
+There is no Vulkan equivalent of `OpenGlControlBase`: `Avalonia.Vulkan` is for Avalonia's own
+Skia backend. A foreign renderer exports the image it drew and hands the handle to the
+compositor, and what the compositor accepts depends on the mode the host picked:
 
 | Avalonia rendering mode | image handle types | synchronisation |
 |---|---|---|
 | default (ANGLE / Direct3D 11) | `D3D11TextureGlobalSharedHandle`, `D3D11TextureNtHandle` | keyed mutex; **no semaphore types at all** |
 | `Win32RenderingMode.Vulkan` | `VulkanOpaqueNtHandle`, `VulkanOpaqueKmtHandle` | semaphores |
 
-So a Vulkan map control means **the host application must run in Vulkan rendering mode**. In the
-default mode a Vulkan image cannot be handed over as a D3D11 texture; it would have to be a D3D11
-texture from the start, imported into Vulkan, with a keyed mutex — a second graphics API in the
-mix for no gain.
+So the sample puts Avalonia into `Win32RenderingMode.Vulkan` itself, and the control reports why
+it cannot start rather than leaving a blank rectangle. In the default mode a Vulkan image cannot
+be handed over as a D3D11 texture; it would have to be a D3D11 texture from the start, imported
+into Vulkan, with a keyed mutex — a second graphics API in the mix for no gain.
 
-### It will not make the map faster
+**`tools/MapGl.VulkanProbe` is the plumbing on its own**, kept because it is the smallest thing
+that can be run when the present path is in doubt: it clears a shared image to a colour that
+changes every frame, so a frozen first frame cannot pass for a working one.
+
+### What is not verified
+
+The control's own output is checked by reading the image back — that is the Rainier frame in this
+README. What has **not** been confirmed here is that the composited result reaches the screen:
+`PrintWindow` cannot capture Vulkan-presented content, and a screen grab would photograph
+whatever else is on the desktop. The probe was seen on screen before the capture tool was
+changed, so the path works; the map sample itself wants a human to look at it.
+
+### It did not make the map faster, and was never going to
 
 Worth stating plainly, because it is the usual reason to reach for Vulkan. The card is not what
 this renderer is waiting for:
@@ -1402,27 +1451,15 @@ this renderer is waiting for:
 The frame is spent on tile selection, mesh building and the scene pass, all CPU. A faster
 submission API optimises the part that already costs nothing.
 
-### What Vulkan would genuinely add
+### What it opens up that OpenGL could not
 
-- **`VK_KHR_ray_query` and `VK_KHR_acceleration_structure` are both present on this card.** Ray
-  tracing is not reachable from OpenGL at all, so this is the one RTX capability a second backend
-  would unlock — cast shadows over terrain and buildings being the obvious use.
-- Uploads on a transfer queue, off the thread that draws. That targets the real hitches: the
-  eight-texture-per-frame cap and the 22–30 ms a large building mesh takes to create.
-- `VK_EXT_memory_budget`, which reports free video memory on any vendor rather than NVIDIA only.
-
-### What it would cost
-
-The renderer talks to `IGlDevice`, so a Vulkan backend is a third implementation of it alongside
-`SilkGlDevice` and `WebGlDevice`. That means SPIR-V shaders with explicit bindings, pipelines and
-descriptor sets, staging uploads and mipmap generation, command buffer recording and
-synchronisation, and a flipped clip space (Y down, depth 0 to 1) corrected in the backend rather
-than the camera. The existing render checks become the oracle: run every one of them on Vulkan
-and diff each frame against the OpenGL one.
-
-**No Vulkan validation layer is installed on this machine** — only NVIDIA's, OBS's and Steam's.
-Without `VK_LAYER_KHRONOS_validation`, invalid Vulkan can run correctly on this driver and fail
-on another.
+- **`VK_KHR_ray_query` and `VK_KHR_acceleration_structure` are both present on this card**, and
+  neither is reachable from OpenGL at all. Ray-traced shadows over terrain and buildings are the
+  obvious use, and are not built.
+- **Uploads on a dedicated transfer queue**, off the thread that draws. That targets the real
+  hitches: the eight-texture-per-frame cap, and the 2.3 ms a frame still spent uploading building
+  meshes. Not built either — the backend submits transfers and drawing on one queue.
+- `VK_EXT_memory_budget`, which *is* built, and is the one of the three that already pays.
 
 ### WPF
 

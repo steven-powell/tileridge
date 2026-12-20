@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using Silk.NET.Core.Native;
 using Silk.NET.Vulkan;
+using Semaphore = Silk.NET.Vulkan.Semaphore;
 using Silk.NET.Vulkan.Extensions.EXT;
 using Silk.NET.Vulkan.Extensions.KHR;
 
@@ -261,6 +262,33 @@ public sealed unsafe class VulkanContext : IDisposable
         Format.D16Unorm or Format.D16UnormS8Uint => 16,
         _ => 0,
     };
+
+    /// <summary>
+    /// A binary semaphore another process's compositor can wait on or signal.
+    ///
+    /// The handle is an NT handle, which is what Avalonia reports it accepts when it is itself
+    /// running on Vulkan.
+    /// </summary>
+    public (Semaphore Semaphore, nint Handle) CreateExportableSemaphore()
+    {
+        var export = new ExportSemaphoreCreateInfo
+        {
+            SType = StructureType.ExportSemaphoreCreateInfo,
+            HandleTypes = ExternalSemaphoreHandleTypeFlags.OpaqueWin32Bit,
+        };
+        var sci = new SemaphoreCreateInfo { SType = StructureType.SemaphoreCreateInfo, PNext = &export };
+        Check(Api.CreateSemaphore(Device, &sci, null, out var sem), "vkCreateSemaphore");
+
+        var get = new SemaphoreGetWin32HandleInfoKHR
+        {
+            SType = StructureType.SemaphoreGetWin32HandleInfoKhr,
+            Semaphore = sem,
+            HandleType = ExternalSemaphoreHandleTypeFlags.OpaqueWin32Bit,
+        };
+        nint handle;
+        Check(SemWin32.GetSemaphoreWin32Handle(Device, &get, &handle), "vkGetSemaphoreWin32HandleKHR");
+        return (sem, handle);
+    }
 
     public uint FindMemoryType(uint typeBits, MemoryPropertyFlags want)
     {

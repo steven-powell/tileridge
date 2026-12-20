@@ -1,0 +1,265 @@
+using MapGl;
+using MapGl.Camera;
+using MapGl.Tiles;
+using MapGl.Interop;
+using MapGl.Terrain;
+using MapGl.Scene;
+using MapGl.Vulkan;
+using SkiaSharp;
+
+// Renders the same view with Vulkan and with OpenGL, offscreen, and compares the two frames.
+// OpenGL is the oracle: it has been checked against reality for weeks, Vulkan has not.
+const int Width = 900, Height = 600;
+const string Ua = "MapGl-VkTest/0.1 (+https://github.com/unknown/mapgl)";
+var outDir = args.Length > 0 ? args[0] : ".";
+
+static (double X, double Y) ToMercator(double lon, double lat)
+{
+    const double R = 6378137.0;
+    return (R * lon * Math.PI / 180.0, R * Math.Log(Math.Tan(Math.PI / 4 + lat * Math.PI / 360.0)));
+}
+var rainier = ToMercator(-121.7603, 46.8523);
+int vkDrawn = 0, glDrawn = 0;
+double meanDifference = 0, overEightPercent = 0;
+var manhattan = ToMercator(-73.9855, 40.7580);
+var scene = args.Contains("--scene");   // buildings, traffic and markers rather than bare terrain
+
+void Configure(MapGlEngine engine)
+{
+    engine.SetTileSource(MapsuiInterop.OpenStreetMapSource(Ua).WithDiskCache());
+    engine.SetTerrainSource(TerrainSource.AwsTerrarium(Ua).WithDiskCache());
+    engine.SetTerrainEnabled(true);
+    engine.TerrainOptions.Exaggeration = 1.6;
+    engine.TerrainOptions.HillshadeStrength = 0.6;
+    engine.Camera.MaxPitch = 70;
+    if (scene)
+    {
+        // Buildings and pins, which is the only way DrawScene gets exercised at all.
+        var source = BuildingSources.OpenFreeMapAsync(Ua).GetAwaiter().GetResult();
+        if (source is not null) engine.SetBuildingSource(source.WithDiskCache());
+        engine.Camera.CenterX = manhattan.X;
+        engine.Camera.CenterY = manhattan.Y;
+        engine.Camera.Resolution = 2.0;
+        engine.Camera.Pitch = 60;
+        engine.Camera.Bearing = 25;
+        for (int i = 0; i < 12; i++)
+        {
+            var a = i * Math.PI * 2 / 12;
+            engine.Markers.Add(new MapMarker(
+                manhattan.X + Math.Cos(a) * 400, manhattan.Y + Math.Sin(a) * 400,
+                $"pin{i}", (1f, 0.2f + i * 0.06f, 0.2f)));
+        }
+    }
+    else
+    {
+        engine.Camera.CenterX = rainier.X;
+        engine.Camera.CenterY = rainier.Y;
+        engine.Camera.Resolution = 24.0;
+        engine.Camera.Pitch = 68;
+        engine.Camera.Bearing = 20;
+    }
+    engine.Camera.Projection = ProjectionMode.Perspective;
+}
+
+static void Settle(MapGlEngine engine, int w, int h, double seconds)
+{
+    var clock = System.Diagnostics.Stopwatch.StartNew();
+    var quiet = 0;
+    while (clock.Elapsed.TotalSeconds < seconds)
+    {
+        var s = engine.RenderFrame(0, w, h, 1.0, 1 / 60.0);
+        if (s.TilesInFlight == 0 && s.TilesUploaded == 0 && s.TilesSelected > 0 && s.TilesDrawn >= s.TilesSelected)
+        { if (++quiet > 20) break; }
+        else quiet = 0;
+        Thread.Sleep(10);
+    }
+    for (int i = 0; i < 4; i++) engine.RenderFrame(0, w, h, 1.0, 1 / 60.0);
+}
+
+static void SavePng(ReadOnlySpan<byte> rgba, int w, int h, string path, bool flip)
+{
+    var bytes = rgba.ToArray();
+    if (flip)
+    {
+        var flipped = new byte[bytes.Length];
+        int stride = w * 4;
+        for (int y = 0; y < h; y++) Array.Copy(bytes, (h - 1 - y) * stride, flipped, y * stride, stride);
+        bytes = flipped;
+    }
+    var info = new SKImageInfo(w, h, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+    using var bmp = new SKBitmap();
+    var handle = System.Runtime.InteropServices.GCHandle.Alloc(bytes, System.Runtime.InteropServices.GCHandleType.Pinned);
+    try
+    {
+        bmp.InstallPixels(info, handle.AddrOfPinnedObject(), w * 4);
+        using var image = SKImage.FromBitmap(bmp);
+        using var data = image.Encode(SKEncodedImageFormat.Png, 95);
+        using var fs = File.Create(path);
+        data.SaveTo(fs);
+    }
+    finally { handle.Free(); }
+}
+
+// ---- Vulkan ----
+Console.WriteLine("=== Vulkan ===");
+using var context = VulkanContext.Create(null, null, validate: true);
+Console.WriteLine($"device: {context.DeviceName}  maxSamples={context.MaxSampleCount}  aniso={context.MaxAnisotropy}");
+var vkPixels = new byte[Width * Height * 4];
+{
+    var device = new VulkanGlDevice(context, exportable: false);
+    using var engine = new MapGlEngine();
+    engine.Initialize(device);
+    Console.WriteLine($"caps: {engine.Capabilities}");
+    Console.WriteLine($"depth bits: {device.QueryDepthBits(0)}");
+    Configure(engine);
+    Settle(engine, Width, Height, 90);
+    var last = engine.LastFrame;
+    Console.WriteLine($"vulkan frame: {last}");
+    vkDrawn = last.TilesDrawn;
+    if (scene) Console.WriteLine($"  buildings {engine.BuildingTiles.BuildingCount} in {engine.BuildingTiles.ResidentTiles} tiles, markers {engine.Markers.Count}");
+    // The optional features, on the backend that implements them natively.
+    Console.WriteLine();
+    Console.WriteLine("--- graphics-card switches ---");
+    engine.Gpu.GpuTiming = true;
+    engine.Gpu.Anisotropy = 16f;
+    for (int i = 0; i < 8; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+    Console.WriteLine($"  {engine.GpuFeatures.Summary}");
+    Console.WriteLine($"  gpu time: {engine.LastFrame.GpuMs?.ToString("F3") ?? "none"} ms");
+    engine.Gpu.SizeCachesFromVideoMemory = true;
+    engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+    foreach (var f in engine.GpuFeatures.Features) Console.WriteLine($"    {f}");
+
+    // Multisampling: hard-edge counts at 0x, 4x and 8x, the same measurement the GL checks use.
+    foreach (var samples in new[] { 0, 4, 8 })
+    {
+        engine.Gpu.Multisampling = samples;
+        for (int i = 0; i < 6; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+        var px = new byte[Width * Height * 4];
+        device.Readback(px);
+        long hard = 0;
+        for (int y = 0; y < Height - 1; y++)
+            for (int x = 0; x < Width - 1; x++)
+            {
+                int i0 = (y * Width + x) * 4, ir = (y * Width + x + 1) * 4, id = ((y + 1) * Width + x) * 4;
+                foreach (var n in new[] { ir, id })
+                {
+                    var d = Math.Max(Math.Abs(px[i0] - px[n]),
+                            Math.Max(Math.Abs(px[i0 + 1] - px[n + 1]), Math.Abs(px[i0 + 2] - px[n + 2])));
+                    if (d > 90) hard++;
+                }
+            }
+        Console.WriteLine($"  msaa {(samples == 0 ? "off" : samples + "x"),-4} hard edges {hard,7}   [{engine.GpuFeatures.Features.First(f => f.Name == "msaa")}]");
+        if (samples == 8) SavePng(px, Width, Height, Path.Combine(outDir, "vk-msaa8.png"), flip: false);
+    }
+    engine.Gpu.Multisampling = 0;
+    engine.Gpu.GpuTiming = false;
+    for (int i = 0; i < 4; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+    Console.WriteLine();
+
+    device.Readback(vkPixels);
+    SavePng(vkPixels, Width, Height, Path.Combine(outDir, scene ? "vk-scene.png" : "vk.png"), flip: false);
+    engine.ShutdownGl();
+}
+Console.WriteLine($"validation: {context.ValidationErrors} errors, {context.ValidationWarnings} warnings");
+foreach (var m in context.ValidationMessages.Take(10)) Console.WriteLine("  " + m);
+
+// ---- OpenGL, the oracle ----
+Console.WriteLine();
+Console.WriteLine("=== OpenGL ===");
+var glPixels = new byte[Width * Height * 4];
+{
+    var options = Silk.NET.Windowing.WindowOptions.Default with
+    {
+        Size = new Silk.NET.Maths.Vector2D<int>(Width, Height),
+        IsVisible = false,
+        API = new Silk.NET.Windowing.GraphicsAPI(Silk.NET.Windowing.ContextAPI.OpenGL,
+            Silk.NET.Windowing.ContextProfile.Core, Silk.NET.Windowing.ContextFlags.Default,
+            new Silk.NET.Windowing.APIVersion(3, 3)),
+        PreferredDepthBufferBits = 24,
+    };
+    using var window = Silk.NET.Windowing.Window.Create(options);
+    window.Initialize();
+    window.GLContext!.MakeCurrent();
+    var gl = Silk.NET.OpenGL.GL.GetApi(window.GLContext);
+    using var engine = new MapGlEngine();
+    engine.InitializeGl(gl);
+    Configure(engine);
+    Settle(engine, Width, Height, 90);
+    Console.WriteLine($"opengl frame: {engine.LastFrame}");
+    glDrawn = engine.LastFrame.TilesDrawn;
+    if (scene) Console.WriteLine($"  buildings {engine.BuildingTiles.BuildingCount} in {engine.BuildingTiles.ResidentTiles} tiles, markers {engine.Markers.Count}");
+    unsafe
+    {
+        gl.PixelStore(Silk.NET.OpenGL.PixelStoreParameter.PackAlignment, 1);
+        fixed (byte* p = glPixels)
+            gl.ReadPixels(0, 0, (uint)Width, (uint)Height, Silk.NET.OpenGL.PixelFormat.Rgba,
+                Silk.NET.OpenGL.PixelType.UnsignedByte, p);
+    }
+    // GL reads bottom-up; the Vulkan readback is already top-down.
+    SavePng(glPixels, Width, Height, Path.Combine(outDir, scene ? "gl-scene.png" : "gl.png"), flip: true);
+}
+
+// ---- compare ----
+Console.WriteLine();
+Console.WriteLine("=== Vulkan against OpenGL ===");
+{
+    var flipped = new byte[glPixels.Length];
+    int stride = Width * 4;
+    for (int y = 0; y < Height; y++) Array.Copy(glPixels, (Height - 1 - y) * stride, flipped, y * stride, stride);
+
+    long sum = 0; long n = 0; int worst = 0; int worstX = 0, worstY = 0; long over8 = 0;
+    for (int y = 0; y < Height; y++)
+        for (int x = 0; x < Width; x++)
+        {
+            int i = (y * Width + x) * 4;
+            for (int ch = 0; ch < 3; ch++)
+            {
+                int d = Math.Abs(vkPixels[i + ch] - flipped[i + ch]);
+                sum += d; n++;
+                if (d > worst) { worst = d; worstX = x; worstY = y; }
+            }
+            var dd = Math.Max(Math.Abs(vkPixels[i] - flipped[i]),
+                     Math.Max(Math.Abs(vkPixels[i+1] - flipped[i+1]), Math.Abs(vkPixels[i+2] - flipped[i+2])));
+            if (dd > 8) over8++;
+        }
+    meanDifference = (double)sum / n;
+    overEightPercent = 100.0 * over8 / (Width * Height);
+    Console.WriteLine($"  mean channel difference : {meanDifference:F3}");
+    Console.WriteLine($"  worst pixel             : {worst} at ({worstX},{worstY})");
+    Console.WriteLine($"  pixels differing by > 8 : {over8} of {Width * Height} ({100.0 * over8 / (Width * Height):F2}%)");
+
+    // A difference image, amplified, so a structural mismatch is visible rather than averaged away.
+    var diff = new byte[vkPixels.Length];
+    for (int i = 0; i < vkPixels.Length; i += 4)
+    {
+        for (int ch = 0; ch < 3; ch++)
+            diff[i + ch] = (byte)Math.Min(255, Math.Abs(vkPixels[i + ch] - flipped[i + ch]) * 8);
+        diff[i + 3] = 255;
+    }
+    SavePng(diff, Width, Height, Path.Combine(outDir, scene ? "vk-gl-diff-scene.png" : "vk-gl-diff.png"), flip: false);
+}
+
+Console.WriteLine($"wrote the frames and their difference in {outDir}");
+
+// ---- the checks ----
+Console.WriteLine();
+var failures = 0;
+int Check(string what, bool ok, string detail)
+{
+    Console.WriteLine($"  [{(ok ? "PASS" : "FAIL")}] {what}  ({detail})");
+    return ok ? 0 : 1;
+}
+failures += Check("Vulkan draws the view without a single validation message",
+    context.ValidationErrors == 0 && context.ValidationWarnings == 0,
+    $"{context.ValidationErrors} errors, {context.ValidationWarnings} warnings");
+failures += Check("Vulkan draws every tile OpenGL draws",
+    vkDrawn > 0 && vkDrawn == glDrawn, $"vulkan {vkDrawn}, opengl {glDrawn}");
+// The threshold is what the two backends genuinely differ by: which side of an edge a pixel
+// falls on. A flip, a winding error or a depth mistake would be orders of magnitude worse.
+failures += Check("the two frames agree pixel for pixel, bar edge rounding",
+    meanDifference < 1.5, $"mean channel difference {meanDifference:F3} of 255");
+failures += Check("no part of the frame is structurally different",
+    overEightPercent < 3.0, $"{overEightPercent:F2}% of pixels differ by more than 8");
+
+Console.WriteLine(failures == 0 ? "VULKAN MATCHES OPENGL" : $"{failures} CHECK(S) FAILED");
+return failures == 0 ? 0 : 2;

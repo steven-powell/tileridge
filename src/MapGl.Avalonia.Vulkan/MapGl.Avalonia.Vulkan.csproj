@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>MapGl.Avalonia.Vulkan</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Silk.NET.Vulkan" Version="2.23.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../MapGl.Core/MapGl.Core.csproj" />
+    <ProjectReference Include="../MapGl.Vulkan/MapGl.Vulkan.csproj" />
+    <ProjectReference Include="../MapGl.Avalonia/MapGl.Avalonia.csproj" />
+  </ItemGroup>
+</Project>
