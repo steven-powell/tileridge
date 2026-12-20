@@ -13,6 +13,9 @@
     <PackageReference Include="Silk.NET.OpenGL" Version="2.23.0" />
   </ItemGroup>
   <ItemGroup>
+    <Content Include="../../samples/Shared/cities/*.json" Link="cities/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="../../src/MapGl.Vulkan/MapGl.Vulkan.csproj" />
     <ProjectReference Include="../../src/MapGl.Core/MapGl.Core.csproj" />
   </ItemGroup>

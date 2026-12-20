@@ -46,6 +46,12 @@ var scene = args.Contains("--scene");   // buildings, traffic and markers rather
 var overlay = args.Contains("--overlay");   // roads and labels over the basemap
 var flat = args.Contains("--2d");           // orthographic, where the projection matrix differs
 var markers = args.Contains("--markers");   // pins, which have their own shader path
+// The baked district's cars and people. They are the one DrawScene path that re-uploads its
+// instance buffer every frame, and the only one never compared backend to backend.
+var movers = args.Contains("--movers");
+var amsterdam = ToMercator(4.8965, 52.36825);   // the centre of the baked district
+double moverPixelsPercent = -1;
+int moverCars = 0, moverWalkers = 0;
 
 void Configure(MapGlEngine engine)
 {
@@ -99,6 +105,23 @@ void Configure(MapGlEngine engine)
         engine.Camera.Projection = ProjectionMode.Orthographic;
         engine.Camera.Pitch = 0;
     }
+    if (movers)
+    {
+        // The city ships beside this executable, exactly as it does beside the samples.
+        var path = Path.Combine(AppContext.BaseDirectory, "cities", "amsterdam.json");
+        engine.Scene = CityScene.TryLoad(path)
+            ?? throw new FileNotFoundException("the baked city is missing", path);
+        moverCars = engine.Scene.CarCount;
+        moverWalkers = engine.Scene.WalkerCount;
+        engine.Camera.CenterX = amsterdam.X;
+        engine.Camera.CenterY = amsterdam.Y;
+        // Close enough that a car is several pixels long: at 2 m/px they are one pixel, and
+        // "drawn" could not be told from "not drawn". The first attempt at this put the camera
+        // just north of the district's bounding box, where most of the traffic was behind it.
+        engine.Camera.Resolution = 0.5;
+        engine.Camera.Pitch = 55;
+        engine.Camera.Bearing = 10;
+    }
     if (markers)
     {
         // Built here rather than shared with the samples, so the check does not depend on a
@@ -141,6 +164,15 @@ static (double Median, double P99, double Max) Pan(MapGlEngine engine, int w, in
     }
     times.Sort();
     return (times[times.Count / 2], times[(int)(times.Count * 0.99)], times[^1]);
+}
+
+// Traffic is seeded, so resetting it and then advancing a fixed number of fixed-length frames
+// puts both backends on exactly the same picture. Without this the settle loop, which runs on
+// wall-clock, leaves the cars metres apart and every mover pixel reads as a difference.
+static void SyncMovers(MapGlEngine engine, int w, int h)
+{
+    engine.Scene?.ResetMovers();
+    for (int i = 0; i < 30; i++) engine.RenderFrame(0, w, h, 1.0, 1 / 60.0);
 }
 
 static void SavePng(ReadOnlySpan<byte> rgba, int w, int h, string path, bool flip)
@@ -230,8 +262,36 @@ var vkPixels = new byte[Width * Height * 4];
     vkSettled = engine.LastFrame.FrameMs;
     SavePng(vkPixels, Width, Height, Path.Combine(outDir, scene ? "vk-scene.png" : "vk.png"), flip: false);
 
+    // ---- the city's cars and people ----
+    // Counters say the draw was issued; they do not say anything reached the picture. Movers off
+    // and movers on, same camera, same frame budget: if the frames match, nothing was drawn.
+    if (movers)
+    {
+        Console.WriteLine();
+        Console.WriteLine("--- cars and people ---");
+        var withMovers = new byte[Width * Height * 4];
+        Array.Copy(vkPixels, withMovers, vkPixels.Length);
+        engine.ShowMovers = false;
+        for (int i = 0; i < 6; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+        var without = new byte[Width * Height * 4];
+        device.Readback(without);
+        long changed = 0;
+        for (int i = 0; i < withMovers.Length; i += 4)
+            if (Math.Abs(withMovers[i] - without[i]) > 8 ||
+                Math.Abs(withMovers[i + 1] - without[i + 1]) > 8 ||
+                Math.Abs(withMovers[i + 2] - without[i + 2]) > 8) changed++;
+        moverPixelsPercent = changed * 100.0 / (Width * Height);
+        Console.WriteLine($"  {moverCars} cars and {moverWalkers} on foot cover {moverPixelsPercent:F2}% of the frame");
+        SavePng(withMovers, Width, Height, Path.Combine(outDir, "vk-movers.png"), flip: false);
+        SavePng(without, Width, Height, Path.Combine(outDir, "vk-no-movers.png"), flip: false);
+        engine.ShowMovers = true;
+        SyncMovers(engine, Width, Height);
+        device.Readback(vkPixels);
+        SavePng(vkPixels, Width, Height, Path.Combine(outDir, "vk-movers.png"), flip: false);
+    }
+
     // ---- ray-traced shadows ----
-    if (context.SupportsRayQuery && !scene)
+    if (context.SupportsRayQuery && !scene && !movers)
     {
         Console.WriteLine();
         Console.WriteLine("--- ray-traced shadows ---");
@@ -771,6 +831,11 @@ var glPixels = new byte[Width * Height * 4];
     glDrawn = engine.LastFrame.TilesDrawn;
     glSettled = engine.LastFrame.FrameMs;
     if (scene) Console.WriteLine($"  buildings {engine.BuildingTiles.BuildingCount} in {engine.BuildingTiles.ResidentTiles} tiles, markers {engine.Markers.Count}");
+    if (movers)
+    {
+        Console.WriteLine($"  {engine.Scene?.CarCount} cars and {engine.Scene?.WalkerCount} on foot");
+        SyncMovers(engine, Width, Height);
+    }
     unsafe
     {
         gl.PixelStore(Silk.NET.OpenGL.PixelStoreParameter.PackAlignment, 1);
@@ -910,6 +975,14 @@ if (scene)
                 ? "a good part of the shade moved with the sun"
                 : "the shade barely depends on where the sun is");
     }
+}
+
+if (movers)
+{
+    failures += Check("the city's cars and people reach the Vulkan picture",
+        moverPixelsPercent > 0.4,
+        moverPixelsPercent < 0 ? "never measured"
+            : $"{moverPixelsPercent:F2}% of the frame changes when the traffic is switched off");
 }
 
 failures += Check(context.ValidationLayerMissing

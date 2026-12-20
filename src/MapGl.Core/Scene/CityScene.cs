@@ -34,7 +34,8 @@ public sealed class CityScene
     private readonly List<Street> _streets = new();
     private readonly List<Car> _cars = new();
     private readonly List<Walker> _walkers = new();
-    private readonly Random _random = new(20261217);     // same scene every run
+    private const int Seed = 20261217;                   // same scene every run
+    private Random _random = new(Seed);
 
     private SceneInstance[] _carInstances = [];
     private SceneInstance[] _walkerInstances = [];
@@ -242,6 +243,21 @@ public sealed class CityScene
         }
         _carInstances = new SceneInstance[_cars.Count];
         _walkerInstances = new SceneInstance[_walkers.Count];
+    }
+
+    /// <summary>
+    /// Puts every car and person back where it started. The traffic is seeded, so after this the
+    /// scene advances through exactly the same motion it did the first time: that is what lets a
+    /// recorded render be reproducible, and what lets two backends be compared frame for frame.
+    /// </summary>
+    public void ResetMovers()
+    {
+        var cars = _cars.Count;
+        var walkers = _walkers.Count;
+        _cars.Clear();
+        _walkers.Clear();
+        _random = new Random(Seed);
+        Populate(cars, walkers);
     }
 
     /// <summary>Moves everything on by one frame. Returns true if anything actually moved.</summary>
