@@ -62,6 +62,9 @@ public sealed class CityScene
     public float RadiusMetres { get; private set; }
 
     public int BuildingCount { get; private set; }
+    /// <summary>How many roads the scene holds. Zero means there was nothing to drive on.</summary>
+    public int StreetCount => _streets.Count;
+
     public int CarCount => _cars.Count;
     public int WalkerCount => _walkers.Count;
 
@@ -142,6 +145,48 @@ public sealed class CityScene
             foreach (var v in st.Points) far = Math.Max(far, v.Length());
         scene.RadiusMetres = far;
 
+        scene.Populate(cars, walkers);
+        return scene;
+    }
+
+    /// <summary>
+    /// A scene with no buildings, built from roads that arrived with the vector tiles rather than
+    /// from a baked file — which is what puts traffic anywhere in the world instead of only in
+    /// the one district that ships with the samples.
+    /// </summary>
+    /// <param name="anchor">World Mercator the scene is measured from, normally the view centre.</param>
+    /// <param name="worldStreets">Road centrelines in world Mercator.</param>
+    /// <param name="radiusMetres">Roads further than this from the anchor are left out.</param>
+    public static CityScene FromStreets(
+        string name, (double X, double Y) anchor, IEnumerable<IReadOnlyList<Mapsui.MPoint>> worldStreets,
+        int cars, int walkers, double radiusMetres)
+    {
+        var scene = new CityScene { Name = name };
+        scene.Anchor = anchor;
+        scene.UnitsPerMetre = MercatorElevation.UnitsPerMetre(anchor.Y);
+
+        var limit = radiusMetres * radiusMetres;
+        float far = 0;
+        foreach (var line in worldStreets)
+        {
+            if (line.Count < 2) continue;
+            var local = new List<Vector2>(line.Count);
+            var anyInside = false;
+            foreach (var p in line)
+            {
+                var v = new Vector2((float)((p.X - anchor.X) / scene.UnitsPerMetre),
+                                    (float)((p.Y - anchor.Y) / scene.UnitsPerMetre));
+                local.Add(v);
+                if (v.LengthSquared() <= limit) anyInside = true;
+            }
+            // A road is kept whole if any of it is in range: cutting one at the circle's edge
+            // would leave traffic appearing and vanishing in the middle of a straight.
+            if (!anyInside) continue;
+            scene._streets.Add(MakeStreet(local.ToArray()));
+            foreach (var v in local) far = Math.Max(far, v.Length());
+        }
+
+        scene.RadiusMetres = far;
         scene.Populate(cars, walkers);
         return scene;
     }
@@ -339,10 +384,13 @@ public sealed class CityScene
             _meshDirty = false;
             return;
         }
-        if (_buildingMesh is null) return;
-
-        _buildings = device.CreateMesh(_buildingMesh.Vertices, _buildingMesh.Indices);
-        _meshDirty = false;
+        // A scene built from streamed roads has no buildings at all, and must still upload its
+        // cars and its people.
+        if (_buildingMesh is not null)
+        {
+            _buildings = device.CreateMesh(_buildingMesh.Vertices, _buildingMesh.Indices);
+            _meshDirty = false;
+        }
 
         var car = Models.Car();
         _carMesh = device.CreateMesh(car.Vertices, car.Indices);
@@ -350,7 +398,7 @@ public sealed class CityScene
         _personMesh = device.CreateMesh(person.Vertices, person.Indices);
 
         // One instance, at the anchor, with the mesh already in world metres.
-        _buildingBuffer = device.CreateInstanceBuffer([BuildingInstance()]);
+        if (_buildings != 0) _buildingBuffer = device.CreateInstanceBuffer([BuildingInstance()]);
         _carBuffer = device.CreateInstanceBuffer(_carInstances);
         _walkerBuffer = device.CreateInstanceBuffer(_walkerInstances);
         _uploaded = true;
@@ -371,7 +419,7 @@ public sealed class CityScene
     /// </summary>
     public void BuildBuildingDrawList(List<SceneDrawRecord> into)
     {
-        if (!_uploaded) return;
+        if (!_uploaded || _buildings == 0) return;
         into.Add(new SceneDrawRecord(_buildings, _buildingBuffer, 1));
     }
 
@@ -394,10 +442,10 @@ public sealed class CityScene
     public void ReleaseResources(IGlDevice device)
     {
         if (!_uploaded) return;
-        device.DeleteMesh(_buildings);
+        if (_buildings != 0) device.DeleteMesh(_buildings);
         device.DeleteMesh(_carMesh);
         device.DeleteMesh(_personMesh);
-        device.DeleteInstanceBuffer(_buildingBuffer);
+        if (_buildingBuffer != 0) device.DeleteInstanceBuffer(_buildingBuffer);
         device.DeleteInstanceBuffer(_carBuffer);
         device.DeleteInstanceBuffer(_walkerBuffer);
         _uploaded = false;

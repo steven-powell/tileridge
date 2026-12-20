@@ -39,6 +39,19 @@ public static class VectorTileReader
     /// <summary>The layer names the known free sources use for buildings.</summary>
     private static readonly string[] BuildingLayers = ["building", "buildings"];
 
+    /// <summary>The layer names the known free sources use for roads and paths.</summary>
+    private static readonly string[] TransportLayers = ["transportation", "transport", "road", "roads"];
+
+    /// <summary>
+    /// The road classes worth putting traffic on.
+    ///
+    /// The OpenMapTiles schema puts a great deal in this layer that is not a street a car drives
+    /// along: ferry routes, railways, aerial tramways, pedestrian paths and the service lanes
+    /// behind buildings. Driving a hatchback down a funicular is funnier than it is convincing.
+    /// </summary>
+    private static readonly string[] DrivableClasses =
+        ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "street", "residential", "unclassified"];
+
     /// <summary>
     /// The height tags, in the order they are preferred.
     ///
@@ -72,6 +85,161 @@ public static class VectorTileReader
             ReadLayer(layer, result, ref extent);
         }
         return result;
+    }
+
+    /// <summary>
+    /// Reads the roads from one vector tile, in the same tile-local coordinates as the buildings.
+    ///
+    /// Only the classes a car belongs on, and only line geometry: the layer also holds the
+    /// polygons of pedestrian squares and station concourses, which are not streets.
+    /// </summary>
+    public static List<Vector2[]> ReadStreets(ReadOnlySpan<byte> tile, out int extent)
+    {
+        extent = 4096;
+        var result = new List<Vector2[]>();
+        if (tile.Length == 0) return result;
+
+        var reader = new Protobuf(tile);
+        while (reader.Next(out var field, out var wire))
+        {
+            if (field != 3 || wire != WireType.Bytes) { reader.Skip(wire); continue; }
+            var layer = reader.Bytes();
+            if (!LayerNameIsOneOf(layer, TransportLayers)) continue;
+            ReadStreetLayer(layer, result, ref extent);
+        }
+        return result;
+    }
+
+    private static void ReadStreetLayer(ReadOnlySpan<byte> layer, List<Vector2[]> into, ref int extent)
+    {
+        var keys = new List<string>();
+        var values = new List<object?>();
+        var featureSpans = new List<(int Start, int Length)>();
+        var localExtent = 4096;
+
+        var reader = new Protobuf(layer);
+        while (reader.Next(out var field, out var wire))
+        {
+            switch (field, wire)
+            {
+                case (3, WireType.Bytes): keys.Add(reader.String()); break;
+                case (4, WireType.Bytes): values.Add(ReadValue(reader.Bytes())); break;
+                case (5, WireType.Varint): localExtent = (int)reader.Varint(); break;
+                case (2, WireType.Bytes):
+                    reader.BytesRange(out var start, out var length);
+                    if (length > 0) featureSpans.Add((start, length));
+                    break;
+                default: reader.Skip(wire); break;
+            }
+        }
+        extent = localExtent;
+        foreach (var (start, length) in featureSpans)
+            ReadStreetFeature(layer.Slice(start, length), keys, values, into);
+    }
+
+    private static void ReadStreetFeature(
+        ReadOnlySpan<byte> feature, List<string> keys, List<object?> values, List<Vector2[]> into)
+    {
+        var tags = new List<int>();
+        int geometryType = 0, geomStart = -1, geomLength = 0;
+
+        var reader = new Protobuf(feature);
+        while (reader.Next(out var field, out var wire))
+        {
+            switch (field, wire)
+            {
+                case (2, WireType.Bytes):
+                    var packed = new Protobuf(reader.Bytes());
+                    while (packed.HasMore) tags.Add((int)packed.Varint());
+                    break;
+                case (3, WireType.Varint): geometryType = (int)reader.Varint(); break;
+                case (4, WireType.Bytes): reader.BytesRange(out geomStart, out geomLength); break;
+                default: reader.Skip(wire); break;
+            }
+        }
+
+        const int LineGeometry = 2;
+        if (geometryType != LineGeometry || geomStart < 0) return;
+
+        var drivable = false;
+        for (var i = 0; i + 1 < tags.Count; i += 2)
+        {
+            var k = tags[i];
+            var v = tags[i + 1];
+            if (k >= keys.Count || v >= values.Count) continue;
+            if (keys[k] != "class") continue;
+            // A tunnel or a bridge is still a street, so brunnel is deliberately not consulted:
+            // the traffic follows the terrain either way, which is wrong under a mountain and
+            // right nearly everywhere else.
+            drivable = values[v] is string c && Array.IndexOf(DrivableClasses, c) >= 0;
+            break;
+        }
+        if (!drivable) return;
+
+        foreach (var line in ReadLines(feature.Slice(geomStart, geomLength)))
+            if (line.Length >= 2) into.Add(line);
+    }
+
+    /// <summary>Decodes the geometry command stream into open lines rather than closed rings.</summary>
+    private static List<Vector2[]> ReadLines(ReadOnlySpan<byte> geometry)
+    {
+        var lines = new List<Vector2[]>();
+        var current = new List<Vector2>();
+        int x = 0, y = 0;
+
+        var reader = new Protobuf(geometry);
+        while (reader.HasMore)
+        {
+            var header = reader.Varint();
+            var command = (int)(header & 0x7);
+            var count = (int)(header >> 3);
+
+            const int MoveTo = 1, LineTo = 2, ClosePath = 7;
+            switch (command)
+            {
+                case MoveTo:
+                    for (var i = 0; i < count && reader.HasMore; i++)
+                    {
+                        // A MoveTo starts a new line; whatever was being built is finished.
+                        if (current.Count >= 2) lines.Add(current.ToArray());
+                        current.Clear();
+                        x += ZigZag(reader.Varint());
+                        y += ZigZag(reader.Varint());
+                        current.Add(new Vector2(x, y));
+                    }
+                    break;
+                case LineTo:
+                    for (var i = 0; i < count && reader.HasMore; i++)
+                    {
+                        x += ZigZag(reader.Varint());
+                        y += ZigZag(reader.Varint());
+                        current.Add(new Vector2(x, y));
+                    }
+                    break;
+                case ClosePath:
+                    if (current.Count >= 2) { current.Add(current[0]); lines.Add(current.ToArray()); }
+                    current.Clear();
+                    break;
+                default:
+                    if (current.Count >= 2) lines.Add(current.ToArray());
+                    return lines;
+            }
+        }
+        if (current.Count >= 2) lines.Add(current.ToArray());
+        return lines;
+    }
+
+    /// <summary>Reads only the layer's name field, skipping everything else.</summary>
+    private static bool LayerNameIsOneOf(ReadOnlySpan<byte> layer, string[] names)
+    {
+        var reader = new Protobuf(layer);
+        while (reader.Next(out var field, out var wire))
+        {
+            if (field == 1 && wire == WireType.Bytes)
+                return Array.IndexOf(names, reader.String()) >= 0;
+            reader.Skip(wire);
+        }
+        return false;
     }
 
     /// <summary>
@@ -130,18 +298,8 @@ public static class VectorTileReader
             ReadFeature(layer.Slice(start, length), keys, values, into);
     }
 
-    /// <summary>Reads only the layer's name field, skipping everything else.</summary>
     private static bool IsBuildingLayer(ReadOnlySpan<byte> layer)
-    {
-        var reader = new Protobuf(layer);
-        while (reader.Next(out var field, out var wire))
-        {
-            if (field == 1 && wire == WireType.Bytes)
-                return Array.IndexOf(BuildingLayers, reader.String()) >= 0;
-            reader.Skip(wire);
-        }
-        return false;
-    }
+        => LayerNameIsOneOf(layer, BuildingLayers);
 
     private static void ReadFeature(
         ReadOnlySpan<byte> feature, List<string> keys, List<object?> values, List<TileBuilding> into)

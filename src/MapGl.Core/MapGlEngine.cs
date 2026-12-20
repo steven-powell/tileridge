@@ -175,6 +175,16 @@ public sealed class MapGlEngine : IDisposable
     public CityScene? Scene { get; set; }
 
     /// <summary>
+    /// Cars and people on the roads that come with the streamed buildings, anywhere in the world.
+    ///
+    /// Switching it on also switches on reading the roads out of each vector tile, which is not
+    /// free; see <see cref="BuildingTileLayer.KeepStreets"/>. It needs a building source set, and
+    /// it replaces <see cref="Scene"/> while it is running, so the baked district and this are
+    /// one or the other rather than both.
+    /// </summary>
+    public StreetTraffic Traffic { get; } = new();
+
+    /// <summary>
     /// The pins on the map. Add to this and the next frame draws them; use
     /// <see cref="MarkerAt"/> to turn a click into one.
     /// </summary>
@@ -353,7 +363,33 @@ public sealed class MapGlEngine : IDisposable
     private int DrawSceneIfVisible(IGlDevice device, double deltaSeconds,
                                    float lx, float ly, float lz, double maxGround)
     {
-        var scene = Scene;
+        // Traffic streamed with the tiles, where it is switched on. It stands in for the baked
+        // district rather than adding to it, so the one scene path below serves both.
+        if (Traffic.Enabled != BuildingTiles.KeepStreets)
+        {
+            BuildingTiles.KeepStreets = Traffic.Enabled;
+            // Tiles already decoded were decoded without their roads, or with roads nobody
+            // wanted. Either way what is resident no longer matches what was asked for.
+            if (Traffic.Enabled) BuildingTiles.Reload();
+            Traffic.Invalidate();
+        }
+        if (Traffic.Enabled || Traffic.Scene is not null)
+        {
+            // Half the screen's diagonal on the ground: enough that the traffic reaches the
+            // edges of the view and not so much that most of it is simulated out of sight.
+            var viewRadius = Math.Sqrt(Camera.Width * Camera.Width + Camera.Height * Camera.Height)
+                           * 0.5 * Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY);
+            if (Traffic.Update((Camera.CenterX, Camera.CenterY),
+                               BuildingTiles.ResidentStreets, BuildingTiles.StreetTileCount, viewRadius)
+                && _trafficOnDevice is not null)
+            {
+                _trafficOnDevice.ReleaseResources(device);
+                _trafficOnDevice = null;
+            }
+            _trafficOnDevice = Traffic.Scene;
+        }
+
+        var scene = Traffic.Scene ?? Scene;
         if (scene is null) return 0;
 
         // Nothing of the district is on screen when the camera is somewhere else entirely, and
@@ -523,6 +559,9 @@ public sealed class MapGlEngine : IDisposable
     }
 
     private readonly List<SceneDrawRecord> _shapeDraws = new();
+
+    /// <summary>The streamed-traffic scene whose GL objects are live, so they can be released.</summary>
+    private CityScene? _trafficOnDevice;
 
     /// <summary>
     /// Draws the markers.
@@ -698,6 +737,8 @@ public sealed class MapGlEngine : IDisposable
         _pinMesh = 0; _pinBuffer = 0;
         BuildingTiles.Forget();
         Scene?.Forget();
+        Traffic.Scene?.Forget();
+        _trafficOnDevice = null;
         Shapes.Forget();
         _shapeDraws.Clear();
         _base.Forget();
@@ -714,6 +755,8 @@ public sealed class MapGlEngine : IDisposable
         if (_device is not null)
         {
             Scene?.ReleaseResources(_device);
+            _trafficOnDevice?.ReleaseResources(_device);
+            _trafficOnDevice = null;
             Shapes.ReleaseResources(_device);
             if (_pinMesh != 0) _device.DeleteMesh(_pinMesh);
             if (_pinBuffer != 0) _device.DeleteInstanceBuffer(_pinBuffer);

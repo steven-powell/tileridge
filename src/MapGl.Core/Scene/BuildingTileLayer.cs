@@ -32,6 +32,9 @@ public sealed class BuildingTileLayer : IDisposable
         /// <summary>Kept only while ground is still missing, so the rebuild needs no refetch.</summary>
         public List<TileBuilding>? Footprints { get; init; }
         public int TileExtent { get; init; }
+
+        /// <summary>Roads through this tile, in world Mercator. Null unless streets were asked for.</summary>
+        public List<Mapsui.MPoint[]>? Streets { get; init; }
     }
 
     private sealed class Resident
@@ -53,6 +56,7 @@ public sealed class BuildingTileLayer : IDisposable
         /// <summary>Held only while provisional; dropped once the tile is built on real ground.</summary>
         public List<TileBuilding>? Footprints;
         public int TileExtent;
+        public List<Mapsui.MPoint[]>? Streets;
     }
 
     private readonly Action _onReady;
@@ -117,6 +121,15 @@ public sealed class BuildingTileLayer : IDisposable
     /// <summary>Buildings below this many metres are skipped: at a city view they are noise.</summary>
     public float MinHeightMetres { get; set; } = 2f;
 
+    /// <summary>
+    /// Whether to read the roads out of each tile as well as the buildings.
+    ///
+    /// Off by default, and deliberately: the transportation layer is one of the biggest in a
+    /// planet tile, and decoding it costs real time on the browser's single thread. Nothing asks
+    /// for it unless traffic is wanted away from the baked district.
+    /// </summary>
+    public bool KeepStreets { get; set; }
+
     public bool HasSource => _loader is not null;
     public int ResidentTiles => _resident.Count;
     public int BuildingCount { get { int n = 0; foreach (var r in _resident.Values) n += r.Buildings; return n; } }
@@ -145,9 +158,15 @@ public sealed class BuildingTileLayer : IDisposable
         }
     }
 
-    public void SetSource(ITileByteSource? source)
+    public void SetSource(ITileByteSource? source) => SetSource(source, disposeOld: true);
+
+    private void SetSource(ITileByteSource? source, bool disposeOld)
     {
-        _loader?.Dispose();
+        // Disposing the loader disposes the source with it: the layer is handed ownership and a
+        // source outliving its layer would leak its HttpClient. A reload keeps the same source,
+        // so it must not take that path — doing so left a new loader fetching through a disposed
+        // source, where every request went out and nothing ever came back.
+        if (disposeOld) _loader?.Dispose();
         _loader = null;
         _schema = null;
         lock (_pendingLock)
@@ -159,11 +178,26 @@ public sealed class BuildingTileLayer : IDisposable
         }
         _clearPending = true;
 
+        _source = source;
         if (source is null) return;
         _schema = source.Schema;
         _loader = new TileLoader<Decoded>(source, DecodeTile, maxConcurrentRequests: 4);
         _loader.TileReady += _onReady;
     }
+
+    /// <summary>
+    /// Throws away every decoded tile and fetches them again, keeping the source.
+    ///
+    /// Needed when <see cref="KeepStreets"/> changes: a tile decoded without its roads cannot
+    /// grow them later, because the bytes they were in are long gone. The tiles themselves are
+    /// in the disk cache, so this costs decoding rather than another round of downloads.
+    /// </summary>
+    public void Reload()
+    {
+        if (_source is not null) SetSource(_source, disposeOld: false);
+    }
+
+    private ITileByteSource? _source;
 
     private bool _clearPending;
 
@@ -181,16 +215,48 @@ public sealed class BuildingTileLayer : IDisposable
         if (!TilePyramid.TryGetExtent(_schema, key, out var extent)) return null;
 
         var buildings = VectorTileReader.ReadBuildings(bytes, out var tileExtent);
-        if (buildings.Count == 0) return null;
-        if (tileExtent <= 0) return null;
-        return Build(key, extent, buildings, tileExtent);
+        List<Mapsui.MPoint[]>? streets = null;
+        if (KeepStreets)
+        {
+            var local = VectorTileReader.ReadStreets(bytes, out var streetExtent);
+            if (local.Count > 0 && streetExtent > 0)
+                streets = ToWorld(local, extent, streetExtent);
+        }
+        // A tile with roads and no buildings is an ordinary thing outside a city centre, and its
+        // roads are still worth having.
+        if (buildings.Count == 0 && streets is null) return null;
+        if (tileExtent <= 0) tileExtent = 4096;
+        return Build(key, extent, buildings, tileExtent, streets);
     }
 
     /// <summary>
     /// Turns footprints into a mesh. Split out from decoding so a tile built before its elevation
     /// arrived can be rebuilt from the footprints it already has, rather than fetched again.
     /// </summary>
-    private Decoded? Build(TileKey key, Extent extent, List<TileBuilding> buildings, int tileExtent)
+    /// <summary>
+    /// Tile-local line coordinates to world Mercator.
+    ///
+    /// Tile rows run north to south, so y is flipped — the same flip the footprints get, and the
+    /// one thing here that silently puts everything in the wrong place if it is forgotten.
+    /// </summary>
+    private static List<Mapsui.MPoint[]> ToWorld(List<Vector2[]> lines, Extent extent, int tileExtent)
+    {
+        var scaleX = extent.Width / tileExtent;
+        var scaleY = extent.Height / tileExtent;
+        var result = new List<Mapsui.MPoint[]>(lines.Count);
+        foreach (var line in lines)
+        {
+            var world = new Mapsui.MPoint[line.Length];
+            for (var i = 0; i < line.Length; i++)
+                world[i] = new Mapsui.MPoint(extent.MinX + line[i].X * scaleX,
+                                             extent.MaxY - line[i].Y * scaleY);
+            result.Add(world);
+        }
+        return result;
+    }
+
+    private Decoded? Build(TileKey key, Extent extent, List<TileBuilding> buildings, int tileExtent,
+                           List<Mapsui.MPoint[]>? streets = null)
     {
         var mesh = new MeshBuilder();
         var sample = _sampleGround;
@@ -234,7 +300,7 @@ public sealed class BuildingTileLayer : IDisposable
             kept++;
         }
 
-        if (kept == 0 || mesh.TriangleCount == 0) return null;
+        if ((kept == 0 || mesh.TriangleCount == 0) && streets is null) return null;
 
         return new Decoded
         {
@@ -246,6 +312,7 @@ public sealed class BuildingTileLayer : IDisposable
             NeedsGround = anyMissing,
             Footprints = anyMissing ? buildings : null,
             TileExtent = tileExtent,
+            Streets = streets,
         };
     }
 
@@ -409,6 +476,32 @@ public sealed class BuildingTileLayer : IDisposable
     }
 
     /// <summary>
+    /// The roads through every resident tile, in world Mercator.
+    ///
+    /// Shared rather than copied: the caller is the traffic, which reads them once and builds its
+    /// own simulation out of them.
+    /// </summary>
+    public IEnumerable<Mapsui.MPoint[]> ResidentStreets()
+    {
+        foreach (var res in _resident.Values)
+        {
+            if (res.Streets is null) continue;
+            foreach (var line in res.Streets) yield return line;
+        }
+    }
+
+    /// <summary>How many resident tiles carry roads. Changes when the view moves somewhere new.</summary>
+    public int StreetTileCount
+    {
+        get
+        {
+            var n = 0;
+            foreach (var res in _resident.Values) if (res.Streets is not null) n++;
+            return n;
+        }
+    }
+
+    /// <summary>
     /// Re-triangulates a tile on a worker and queues the result for upload like any other decoded
     /// tile, so the GL thread only ever pays for the upload.
     /// </summary>
@@ -418,6 +511,11 @@ public sealed class BuildingTileLayer : IDisposable
         var extent = stale.Extent;
         var footprints = stale.Footprints!;
         var tileExtent = stale.TileExtent;
+        // The roads have to travel with the rebuild. They were read out of tile bytes that are
+        // long gone, so a rebuilt tile that does not carry them forward loses them for good —
+        // and since nearly every tile is rebuilt once its elevation arrives, that quietly meant
+        // no roads anywhere.
+        var streets = stale.Streets;
 
         int generation;
         lock (_pendingLock)
@@ -430,7 +528,7 @@ public sealed class BuildingTileLayer : IDisposable
         _ = Task.Run(() =>
         {
             Decoded? rebuilt = null;
-            try { rebuilt = Build(key, extent, footprints, tileExtent); }
+            try { rebuilt = Build(key, extent, footprints, tileExtent, streets); }
             catch { /* a rebuild failing must not take the process with it; the tile keeps the mesh it has */ }
 
             lock (_pendingLock)
@@ -463,14 +561,20 @@ public sealed class BuildingTileLayer : IDisposable
             _resident.Remove(decoded.Key);
         }
 
-        var mesh = device.CreateMesh(decoded.Vertices, decoded.Indices);
+        // A tile kept only for its roads has nothing to upload; an empty mesh handed to a driver
+        // is at best a wasted object and at worst a zero-sized buffer it refuses.
+        uint mesh = 0, buffer = 0;
+        if (decoded.Indices.Length > 0)
+        {
+        mesh = device.CreateMesh(decoded.Vertices, decoded.Indices);
         // One instance: the mesh already holds the district in world-relative coordinates.
-        var buffer = device.CreateInstanceBuffer([new SceneInstance
+        buffer = device.CreateInstanceBuffer([new SceneInstance
         {
             EastMetres = 0, NorthMetres = 0, UpMetres = 0,
             YawRadians = 0, Scale = 1,
             Red = Models.BuildingColour.R, Green = Models.BuildingColour.G, Blue = Models.BuildingColour.B,
         }]);
+        }
 
         _resident[decoded.Key] = new Resident
         {
@@ -483,6 +587,7 @@ public sealed class BuildingTileLayer : IDisposable
             Provisional = decoded.NeedsGround,
             Footprints = decoded.Footprints,
             TileExtent = decoded.TileExtent,
+            Streets = decoded.Streets,
             GroundVersion = groundVersion,
             GroundResolved = groundResolved,
         };
@@ -500,7 +605,11 @@ public sealed class BuildingTileLayer : IDisposable
     public IEnumerable<(SceneDrawRecord Draw, double AnchorX, double AnchorY)> Draws()
     {
         foreach (var res in _resident.Values)
+        {
+            // A tile kept only for the roads through it has no mesh at all.
+            if (res.Mesh == 0) continue;
             yield return (new SceneDrawRecord(res.Mesh, res.InstanceBuffer, 1), res.Extent.MinX, res.Extent.MinY);
+        }
     }
 
     private void Trim(IGlDevice device)

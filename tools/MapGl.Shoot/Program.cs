@@ -713,6 +713,73 @@ Console.WriteLine();
         Console.WriteLine($"   over Rainier: {engine.BuildingTiles.BuildingCount} buildings"
                         + $" in {engine.BuildingTiles.ResidentTiles} tiles");
 
+        // ---- traffic away from the baked district ----
+        //
+        // The cars and people in the sample live in one 600-metre box in Amsterdam. This drives
+        // them from the roads that arrive with the very tiles the buildings came from, so they
+        // exist wherever the vector source has data. The thing to prove is not that a scene was
+        // built — it is that vehicles reach the picture somewhere the baked file knows nothing
+        // about, and that the roads came from the tiles rather than from anywhere else.
+        Console.WriteLine();
+        engine.Camera.CenterX = midtown.X; engine.Camera.CenterY = midtown.Y;
+        // Far enough back to be above the roofs. At 0.5 m/px the camera is down among 300-metre
+        // towers and the frame is the inside of a wall, with the streets and everything in them
+        // out of sight.
+        engine.Camera.Resolution = 0.6;
+        // Looking down the avenues rather than across the roofs. Tilted further, Manhattan's own
+        // towers hide most of the streets and the traffic with them.
+        engine.Camera.Pitch = 28; engine.Camera.Bearing = 20;
+        engine.Scene = null;
+        engine.Traffic.Enabled = true;
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+        // The roads arrive a tile at a time, and each new tile rebuilds the scene; a few more
+        // settles let that come to rest rather than catching it mid-stream.
+        for (var i = 0; i < 3; i++) { Volatile.Write(ref dirty, true); SettleFully(); }
+
+        // The reference is taken here, with the traffic switched on and only the vehicles
+        // hidden. Taken before switching traffic on it was worthless: turning the roads on
+        // throws away every decoded tile and fetches them again, so the whole frame differed
+        // and a check for "the traffic changed the picture" passed on 97% of the pixels while
+        // not one car existed.
+        engine.ShowMovers = false;
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+        var noTraffic = Path.Combine(outDir, "85-manhattan-no-traffic.png");
+        SavePng(gl, width, height, noTraffic);
+
+        engine.ShowMovers = true;
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+        var withTraffic = Path.Combine(outDir, "86-manhattan-traffic.png");
+        SavePng(gl, width, height, withTraffic);
+        var trafficScene = engine.Traffic.Scene;
+        Console.WriteLine($"86-manhattan-traffic  {engine.LastFrame}");
+        Console.WriteLine($"   {engine.Traffic.StreetCount} roads from"
+                        + $" {engine.BuildingTiles.StreetTileCount} tiles,"
+                        + $" {trafficScene?.CarCount ?? 0} cars and {trafficScene?.WalkerCount ?? 0} on foot,"
+                        + $" {engine.Traffic.Rebuilds} rebuilds");
+
+        failures += Check("roads are read out of the same tiles the buildings came from",
+                          engine.Traffic.StreetCount > 20,
+                          $"{engine.Traffic.StreetCount} roads from {engine.BuildingTiles.StreetTileCount} tiles");
+        var trafficPixels = ChangedPixels(noTraffic, withTraffic);
+        Console.WriteLine($"   traffic covers {trafficPixels} px of the frame");
+        failures += Check("traffic reaches the picture somewhere nothing was baked",
+                          trafficPixels > 1500, $"{trafficPixels} px changed");
+
+        // Switching it off must take the vehicles away again, not leave them stranded.
+        engine.Traffic.Enabled = false;
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+        var offAgain = Path.Combine(outDir, "87-manhattan-traffic-off.png");
+        SavePng(gl, width, height, offAgain);
+        failures += Check("switching the streamed traffic off removes it",
+                          engine.Traffic.Scene is null && ChangedPixels(noTraffic, offAgain) < 200,
+                          $"scene {(engine.Traffic.Scene is null ? "gone" : "still there")},"
+                        + $" {ChangedPixels(noTraffic, offAgain)} px differ from the same view"
+                        + " with the vehicles merely hidden");
+
         engine.SetBuildingSource(null);
         Volatile.Write(ref dirty, true);
         SettleOnDemand();
