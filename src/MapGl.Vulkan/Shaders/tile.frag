@@ -54,6 +54,10 @@ void main()
     vec4 c = texture(uTexture, vUv);
     vec3 rgb = c.rgb;
 
+    // The daytime colour is worked out at full strength and mixed towards night once, at the
+    // end. Fading each effect by the daylight instead is not monotonic: a shadowed pixel at
+    // strength 0.8 reads 0.20 by day, 0.34 at mid-twilight and 0.13 at night, so the ground
+    // would brighten as the sun went down.
     if (frame.light.w > 0.0)
     {
         vec3 n = normalize(vNormal);
@@ -66,13 +70,16 @@ void main()
         rgb *= mix(1.0, ratio, frame.light.w);
     }
 
-    // Night. A touch blue rather than simply dark, because unlit ground under a clear sky reads
-    // as moonlight rather than as a switched-off screen.
-    rgb *= mix(vec3(0.10, 0.12, 0.18), vec3(1.0), frame.shadow.w);
-
     // Cast shadow goes on before the roads, as the hillshade does: a road in shadow should be
     // darkened with the ground it is painted on.
     rgb *= sunlight();
+
+    // Night, as a multiply on the finished daytime colour rather than a mix towards a night
+    // colour. Mixing was wrong in a way only the darkest pixels show: ground that is both in
+    // shadow and facing away reads darker than the night tint, so mixing towards night made it
+    // BRIGHTEN as the sun went down. A multiply can only ever darken. A touch blue rather than
+    // simply dark, because unlit ground under a clear sky reads as moonlight.
+    rgb *= mix(vec3(0.10, 0.12, 0.18), vec3(1.0), frame.shadow.w);
 
     // Shade the basemap before the roads go on, so labels stay legible on dark slopes. The
     // overlay is premultiplied, so fading it scales colour and coverage together.

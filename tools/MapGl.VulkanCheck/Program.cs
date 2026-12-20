@@ -24,6 +24,8 @@ int vkDrawn = 0, glDrawn = 0;
 double vkSettled = 0, glSettled = 0;
 double meanDifference = 0, overEightPercent = 0, shadowedPercent = -1;
 bool shadowsMovedWithLight = false;
+bool duskNeverBrightens = true;
+bool shadowsLiveInDuskSweep = false;
 int shadowPanErrors = -1;
 var manhattan = ToMercator(-73.9855, 40.7580);
 var scene = args.Contains("--scene");   // buildings, traffic and markers rather than bare terrain
@@ -254,6 +256,91 @@ var vkPixels = new byte[Width * Height * 4];
         Console.WriteLine($"  validation during the pan: {context.ValidationErrors} errors, {context.ValidationWarnings} warnings");
         shadowPanErrors = context.ValidationErrors;
 
+        // ---- dusk must only ever darken ----
+        //
+        // The bug this catches: fading the hillshade strength and the shadow strength separately
+        // and then tinting the result is not monotonic. At shadow strength 0.8 a shadowed pixel
+        // reads 0.20 by day, 0.34 at mid-twilight and 0.13 at night, so the ground brightened by
+        // about seventy per cent as the sun went down.
+        Console.WriteLine();
+        Console.WriteLine("--- the sun going down ---");
+        // Back to the mountain. The pan above left the camera somewhere with nothing standing
+        // between the ground and the sun, so the sweep was looking at a view with no shadows in
+        // it at all — and said nothing, twice, while reporting a pass.
+        engine.Camera.CenterX = rainier.X;
+        engine.Camera.CenterY = rainier.Y;
+        engine.Camera.Resolution = 24.0;
+        engine.Camera.Pitch = 68;
+        engine.Camera.Bearing = 20;
+        engine.TerrainOptions.HillshadeStrength = 1.0;
+        engine.Sun.Enabled = false;
+        // The same low sun the shadow checks above use, held still for the whole sweep: only
+        // the daylight level moves, which is the one thing being tested.
+        engine.TerrainOptions.LightAzimuthDegrees = 315;
+        engine.TerrainOptions.LightAltitudeDegrees = 12.0;
+        for (int i = 0; i < 80; i++) { engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0); Thread.Sleep(12); }
+
+        // Proof that the sweep below is actually looking at shadows. Without this the whole
+        // check was vacuous: the first version passed unchanged with the shadow term broken on
+        // purpose, because nothing in the sweep was in shadow to begin with.
+        engine.Gpu.RayTracedShadows = 0f;
+        for (int i = 0; i < 30; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+        var litOnly = new byte[Width * Height * 4];
+        device.Readback(litOnly);
+        engine.Gpu.RayTracedShadows = 0.8f;
+        for (int i = 0; i < 60; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+        var withShadows = new byte[Width * Height * 4];
+        device.Readback(withShadows);
+        long shadowed = 0;
+        for (int i = 0; i < litOnly.Length; i += 4)
+            if (litOnly[i] - withShadows[i] > 12) shadowed++;
+        var shadowFraction = (double)shadowed / (Width * Height);
+        Console.WriteLine($"    shadows are live in this view: {shadowFraction:P1} of pixels darkened by them");
+        shadowsLiveInDuskSweep = shadowFraction > 0.05;
+        // Per pixel, not per frame. A frame mean washes the fault out: only the shadowed pixels
+        // brighten, and the lit majority goes on darkening, so the average still falls. Measured
+        // the first time that way, the check passed with the bug deliberately put back.
+        var duskRows = new List<string>();
+        byte[]? previousFrame = null;
+        long worstBrightened = 0;
+        for (var altitude = 6.0; altitude >= -6.0; altitude -= 1.5)
+        {
+            // Deliberately NOT moving the light: the shadows stay where they are and only the
+            // daylight falls, so anything that brightens is the shading maths and nothing else.
+            engine.SetDaylightForTest(MapGl.Sun.SunClock.DaylightAt(altitude));
+
+            // Held until the picture stops changing. Ten frames was not enough: a tile arriving
+            // part-way through the sweep brightened its own corner of the frame and read exactly
+            // like the shading fault this is here to catch.
+            var px = new byte[Width * Height * 4];
+            var settlePrevious = new byte[Width * Height * 4];
+            for (int attempt = 0; attempt < 40; attempt++)
+            {
+                for (int i = 0; i < 4; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+                device.Readback(px);
+                if (attempt > 0 && px.AsSpan().SequenceEqual(settlePrevious)) break;
+                px.CopyTo(settlePrevious, 0);
+                Thread.Sleep(40);
+            }
+
+            long total = 0, brightened = 0;
+            for (int i = 0; i < px.Length; i += 4)
+            {
+                total += px[i] + px[i + 1] + px[i + 2];
+                if (previousFrame is not null
+                    && px[i] + px[i + 1] + px[i + 2] > previousFrame[i] + previousFrame[i + 1] + previousFrame[i + 2] + 12)
+                    brightened++;
+            }
+            var brightness = (double)total / (Width * Height) / 3.0;
+            duskRows.Add($"    sun {altitude,5:F0}°  mean {brightness,6:F1}   pixels that brightened since the last step: {brightened}");
+            worstBrightened = Math.Max(worstBrightened, brightened);
+            previousFrame = px;
+        }
+        foreach (var row in duskRows) Console.WriteLine(row);
+        // A handful can move either way on a dithered edge; a brightening sky is tens of thousands.
+        duskNeverBrightens = worstBrightened < Width * Height / 200;
+        engine.SetDaylightForTest(null);
+
         engine.Gpu.RayTracedShadows = 0f;
         engine.TerrainOptions.HillshadeStrength = hillshadeWas;
         engine.TerrainOptions.LightAzimuthDegrees = 315;
@@ -410,6 +497,10 @@ if (shadowedPercent >= 0)
         shadowedPercent > 5.0, $"{shadowedPercent:F1}% of the frame");
     failures += Check("the shadows move when the sun does, rather than merely darkening",
         shadowsMovedWithLight, shadowsMovedWithLight ? "more pixels changed sides than stayed" : "they did not move");
+    failures += Check("the sunset sweep is actually looking at shadows",
+        shadowsLiveInDuskSweep, shadowsLiveInDuskSweep ? "a real part of the view is in shadow" : "nothing was in shadow, so the check below proves nothing");
+    failures += Check("the ground only ever darkens as the sun goes down",
+        duskNeverBrightens, duskNeverBrightens ? "no pixel brightened from +10° to -8°" : "pixels brightened as the sun set");
     failures += Check("panning with shadows on raises no validation error",
         shadowPanErrors == 0, $"{shadowPanErrors} errors while structures were rebuilt");
 }

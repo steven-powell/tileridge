@@ -89,9 +89,10 @@ public static class TileShaders
             // The overlay is premultiplied, so fading it scales colour and coverage together and
             // compositing is base*(1-a) + overlay. Drawing it as a second pass instead would
             // apply the distance fade twice and redraw the skirts.
-            // Night. A touch blue rather than simply dark, because unlit ground under a clear
-            // sky reads as moonlight, not as a switched-off screen. At uDaylight = 1 this is
-            // exactly a multiply by one and costs nothing.
+            // Night, as a multiply on the finished daytime colour rather than a mix towards a
+            // night colour. Mixing was wrong in a way only the darkest pixels show: ground both
+            // in shadow and facing away reads darker than the night tint, so mixing towards
+            // night made it BRIGHTEN as the sun went down. A multiply can only ever darken.
             rgb *= mix(vec3(0.10, 0.12, 0.18), vec3(1.0), uDaylight);
 
             vec4 o = texture(uOverlay, vOverlayUv) * uOverlayOpacity;

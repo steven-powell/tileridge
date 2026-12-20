@@ -706,8 +706,35 @@ public sealed class MapGlEngine : IDisposable
     /// </summary>
     public double SunRedrawStepDegrees { get; set; } = 0.25;
 
+    private double? _manualAzimuth, _manualAltitude;
+    private float? _daylightOverride;
+
+    /// <summary>
+    /// Forces the daylight level, for checking what the shaders do with it.
+    ///
+    /// Only the render checks use this: it lets dusk be stepped through in a few frames instead
+    /// of waiting for one, and the thing being checked — that the picture only ever darkens — is
+    /// about the shaders rather than about the clock.
+    /// </summary>
+    public void SetDaylightForTest(float? daylight) => _daylightOverride = daylight;
+
     private void OnSunChanged()
     {
+        // The two light sliders are the user's setting, not the sun's. Put back on the way out,
+        // or switching the sun off at night would leave the map lit from one degree above the
+        // horizon for ever.
+        if (Sun.Enabled)
+        {
+            _manualAzimuth ??= TerrainOptions.LightAzimuthDegrees;
+            _manualAltitude ??= TerrainOptions.LightAltitudeDegrees;
+        }
+        else if (_manualAzimuth is { } az && _manualAltitude is { } alt)
+        {
+            TerrainOptions.LightAzimuthDegrees = az;
+            TerrainOptions.LightAltitudeDegrees = alt;
+            _manualAzimuth = _manualAltitude = null;
+        }
+
         RestartSunTimer();
         _lastSunAzimuth = _lastSunAltitude = double.NaN;    // force the next frame to apply it
         InvalidateRequested?.Invoke();
@@ -738,6 +765,7 @@ public sealed class MapGlEngine : IDisposable
     /// </summary>
     private void ApplySun()
     {
+        if (_daylightOverride is { } forced) { Daylight = forced; return; }
         if (!Sun.Enabled)
         {
             Daylight = 1f;
@@ -994,9 +1022,11 @@ public sealed class MapGlEngine : IDisposable
         // Hillshade reads the same per-vertex slope the displacement uses, so with terrain off
         // — or exaggeration at zero — the slope is zero and the shading is neutral by construction.
         var hillshade = terrainOn ? (float)Math.Clamp(TerrainOptions.HillshadeStrength, 0.0, 1.0) : 0f;
-        // Relief shading is the sun picking out slopes, so it fades with the sun. Without this
-        // the ground would still be lit from a direction after the sun had set.
-        hillshade *= Daylight;
+        // Deliberately NOT scaled by daylight here. Fading the strength of each effect
+        // separately and then tinting the result is not monotonic: a shadowed pixel at strength
+        // 0.8 reads 0.20 by day, 0.34 at mid-twilight and 0.13 at night, so the ground brightens
+        // as the sun sets. The shader computes the full daytime colour and mixes that towards
+        // night once.
         var (lx, ly, lz) = TerrainOptions.LightDirection();
         var maxGround = Camera.DefaultMaxGroundDistance();
         var frameUniforms = new TileFrameUniforms(

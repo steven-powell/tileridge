@@ -43,8 +43,11 @@ public sealed class SunClock
         set
         {
             if (value == _enabled) return;
-            // Rebased on the way in, so turning it on does not replay however long it was off.
-            if (value) Rebase(_anchorSimulated);
+            // Frozen on the way out and restarted from that same instant on the way in. Rebasing
+            // only on the way in snapped the clock back to the last anchor, so ten minutes at 64x
+            // followed by a toggle rewound the best part of half a day.
+            if (!value) _anchorSimulated = Now;
+            _anchorWall = _time.GetTimestamp();
             _enabled = value;
             Moved?.Invoke();
         }
@@ -75,6 +78,9 @@ public sealed class SunClock
     {
         get
         {
+            // Held still while it is off: a clock nobody is watching should not be running, or
+            // turning it back on would jump forward by however long it was away.
+            if (!_enabled) return _anchorSimulated;
             var elapsed = _time.GetElapsedTime(_anchorWall);
             return _anchorSimulated + TimeSpan.FromTicks((long)(elapsed.Ticks * _speed));
         }

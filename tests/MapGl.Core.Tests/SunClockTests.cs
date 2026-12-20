@@ -16,6 +16,8 @@ public class SunClockTests
         var time = new FakeTimeProvider(start);
         var clock = new SunClock { Time = time };
         clock.SetTime(start);
+        // Running, because a clock that is not driving the light is deliberately held still.
+        clock.Enabled = true;
         return (clock, time);
     }
 
@@ -76,7 +78,9 @@ public class SunClockTests
     [Fact]
     public void TurningItOnDoesNotReplayTheTimeItWasOff()
     {
-        var (clock, time) = Build(new DateTimeOffset(2025, 6, 21, 12, 0, 0, TimeSpan.Zero));
+        var time = new FakeTimeProvider(new DateTimeOffset(2025, 6, 21, 12, 0, 0, TimeSpan.Zero));
+        var clock = new SunClock { Time = time };
+        clock.SetTime(new DateTimeOffset(2025, 6, 21, 12, 0, 0, TimeSpan.Zero));
         time.Advance(TimeSpan.FromHours(5));        // five hours with the sun not running
         clock.Enabled = true;
         Assert.Equal(12.0, clock.Now.UtcDateTime.TimeOfDay.TotalHours, 2);
@@ -103,5 +107,56 @@ public class SunClockTests
             Assert.True(d <= previous + 1e-6, $"daylight rose from {previous} to {d} at {alt}°");
             previous = d;
         }
+    }
+}
+
+/// <summary>
+/// Turning the sun off and on again. Separate because the first version got it wrong in a way
+/// only a toggle shows: it rebased to the last anchor rather than to the time on the clock, so
+/// ten minutes at sixty-four times speed rewound about half a day.
+/// </summary>
+public class SunClockToggleTests
+{
+    private static (SunClock Clock, FakeTimeProvider Time) Build(DateTimeOffset start)
+    {
+        var time = new FakeTimeProvider(start);
+        var clock = new SunClock { Time = time };
+        clock.SetTime(start);
+        return (clock, time);
+    }
+
+    [Fact]
+    public void TurningItOffAndOnAgainCarriesOnFromWhereItStopped()
+    {
+        var noon = new DateTimeOffset(2025, 6, 21, 12, 0, 0, TimeSpan.Zero);
+        var (clock, time) = Build(noon);
+        clock.Enabled = true;
+
+        time.Advance(TimeSpan.FromHours(1));
+        Assert.Equal(13, clock.Now.UtcDateTime.Hour);
+
+        clock.Enabled = false;
+        time.Advance(TimeSpan.FromHours(5));        // five hours with the sun switched off
+        Assert.Equal(13, clock.Now.UtcDateTime.Hour);   // the clock was not running
+
+        clock.Enabled = true;
+        Assert.Equal(13, clock.Now.UtcDateTime.Hour);   // and it did not jump on the way back
+    }
+
+    [Fact]
+    public void AToggleAtSpeedDoesNotRewind()
+    {
+        // The exact shape of the bug: at 64x, ten minutes of wall time is over ten hours of
+        // simulated time, and the first version threw all of it away on the way back in.
+        var (clock, time) = Build(new DateTimeOffset(2025, 6, 21, 0, 0, 0, TimeSpan.Zero));
+        clock.TimeScale = 64;
+        clock.Enabled = true;
+        time.Advance(TimeSpan.FromMinutes(10));
+        var before = clock.Now;
+
+        clock.Enabled = false;
+        clock.Enabled = true;
+
+        Assert.Equal(before, clock.Now);
     }
 }

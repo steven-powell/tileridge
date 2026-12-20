@@ -107,10 +107,11 @@ public static class SceneShaders
             }
 
             vec3 surface = vColor * (shade * occlusion + roof);
-            // Night. A touch blue rather than simply dark; at uDaylight = 1 this is a multiply
-            // by one and costs nothing.
-            surface *= mix(vec3(0.10, 0.12, 0.18), vec3(1.0), uDaylight);
-            fragColor = vec4(surface, vFade);
+            // Night. The directional term flattens as well as darkening, or a wall would go on
+            // being lit from one side all night as the sun circled below the horizon.
+            // Darkened, never mixed towards a night colour: a wall already darker than the
+            // tint would brighten as the sun set.
+            fragColor = vec4(surface * mix(vec3(0.10, 0.12, 0.18), vec3(1.0), uDaylight), vFade);
         }
         """;
 }

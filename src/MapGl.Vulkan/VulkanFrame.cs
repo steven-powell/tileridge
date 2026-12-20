@@ -241,8 +241,9 @@ public sealed unsafe partial class VulkanGlDevice
             Fade = new Vector4(frame.FadeStart, frame.FadeEnd, frame.Opacity, frame.OverlayOpacity),
             // The ray starts a little above the surface, or every point shadows itself, and
             // stops at the distance the ground is drawn to: nothing beyond it is in the scene.
-            // Cast shadows fade out with the sun: after dark there is nothing to cast them.
-            Shadow = new Vector4(ShadowsThisFrame ? _shadowStrength * frame.Daylight : 0f,
+            // Full strength; the shader mixes the finished daytime colour towards night once,
+            // rather than fading each effect separately, which brightens the ground at dusk.
+            Shadow = new Vector4(ShadowsThisFrame ? _shadowStrength : 0f,
                                  ShadowRayOffsetMetres * MathF.Max(TileUnitsPerMetre(tiles), 1e-6f),
                                  frame.FadeEnd * 1.5f, frame.Daylight),
         };
