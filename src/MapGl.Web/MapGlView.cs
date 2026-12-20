@@ -31,6 +31,18 @@ public sealed partial class MapGlView : IDisposable
     public double ZoomPerNotch { get; set; } = 1.3;
 
     /// <summary>
+    /// <summary>
+    /// While this is on, dragging with the left button no longer pans: a click puts a point on
+    /// the ground instead.
+    /// </summary>
+    public bool DrawMode { get; set; }
+
+    /// <summary>Screen x, screen y, and where that is on the ground; null past the horizon.</summary>
+    public event Action<double, double, Mapsui.MPoint?>? PointerOverGround;
+
+    /// <summary>A click on the ground while <see cref="DrawMode"/> is on.</summary>
+    public event Action<Mapsui.MPoint>? GroundClicked;
+
     /// How far the pointer may travel between press and release and still count as a click rather
     /// than a pan, in CSS pixels.
     /// </summary>
@@ -186,6 +198,13 @@ public sealed partial class MapGlView : IDisposable
 
         int phase = packed & 0xFF, button = (packed >> 8) & 0xFF;
         const int Down = 0, Move = 1, Up = 2;
+
+        // Where the pointer is on the ground, for a page that wants to show it. Only when
+        // something is listening: this runs on every move, and ray-marching the terrain for a
+        // readout nobody asked for would be work for nothing on the browser's single thread.
+        if (phase == Move && v.PointerOverGround is { } listener)
+            listener(x, y, v._engine.ScreenToGround(x, y));
+
         switch (phase)
         {
             case Down when button == 0:
@@ -196,7 +215,9 @@ public sealed partial class MapGlView : IDisposable
             case Down when button == 2: v._lastRightDrag = (x, y); break;
             case Move when v._lastDrag is { } from:
                 v._pointerTravel += Math.Sqrt((x - from.X) * (x - from.X) + (y - from.Y) * (y - from.Y));
-                v._engine.Drag(from, (x, y));
+                // Drawing takes the drag: panning while placing points would move the map out
+                // from under the path being drawn.
+                if (!v.DrawMode) v._engine.Drag(from, (x, y));
                 v._lastDrag = (x, y);
                 break;
             case Move when v._lastRightDrag is { } rfrom:
@@ -207,7 +228,14 @@ public sealed partial class MapGlView : IDisposable
                 break;
             case Up:
                 // A press that barely moved is a click, not the end of a pan.
-                if (v._pressed && v._pointerTravel <= v.ClickSlopPixels) v._engine.ClickAt(x, y);
+                if (v._pressed && v._pointerTravel <= v.ClickSlopPixels)
+                {
+                    if (v.DrawMode)
+                    {
+                        if (v._engine.ScreenToGround(x, y) is { } ground) v.GroundClicked?.Invoke(ground);
+                    }
+                    else v._engine.ClickAt(x, y);
+                }
                 v._pressed = false;
                 v._lastDrag = null;
                 v._lastRightDrag = null;

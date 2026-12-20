@@ -32,7 +32,14 @@
 
   <div class="controls">
     <h4>Go to</h4>
+    <input id="mapgl-search" type="text" placeholder="Search a town or city&hellip;"
+           style="width:100%;box-sizing:border-box;margin-bottom:4px"
+           title="Type at least two letters. Accents are ignored, so &quot;zurich&quot; finds Z&uuml;rich." />
+    <div id="mapgl-search-results" style="max-height:140px;overflow:auto"></div>
+    <div class="note" id="mapgl-search-note"></div>
     <div id="mapgl-places"></div>
+    <h4>Pointer</h4>
+    <div class="note" id="mapgl-pointer" style="font-family:Consolas,monospace;color:#7fe">move the pointer over the map</div>
     <h4>Basemap</h4>
     <select id="mapgl-basemap" style="width:100%"></select>
     <h4>Sun</h4>

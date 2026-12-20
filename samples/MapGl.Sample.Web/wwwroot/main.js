@@ -1,5 +1,5 @@
 import { dotnet } from './_framework/dotnet.js'
-import { setExports, wireSun, wireSpin, wireBasemap, wireMarkers, wireWorldBuildings, wireGpu } from './mapgl-page.js'
+import { setExports, wireSun, wireSpin, wireBasemap, wireMarkers, wireWorldBuildings, wireGpu, wireSearch, wirePointerReadout } from './mapgl-page.js'
 
 const runtime = await dotnet.withDiagnosticTracing(false).withApplicationArgumentsFromQuery().create();
 const config = runtime.getConfig();
@@ -18,5 +18,7 @@ wireBasemap();
 wireMarkers();
 wireWorldBuildings();
 wireGpu();
+wireSearch();
+wirePointerReadout();
 
 await runtime.runMain(config.mainAssemblyName, [globalThis.location.href]);

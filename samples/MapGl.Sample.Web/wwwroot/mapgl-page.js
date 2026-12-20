@@ -209,3 +209,73 @@ export function setCity(description) {
     b.classList.toggle('on', !!on);
   };
 }
+
+// ---- searching for a place, and the readout under the pointer ---------------------------
+//
+// Both go through ordinary exported methods, which is the point of this file: a Razor page or an
+// MVC view would wire them up exactly like this.
+
+export function wireSearch() {
+  const box = document.getElementById('mapgl-search');
+  const list = document.getElementById('mapgl-search-results');
+  const note = document.getElementById('mapgl-search-note');
+  if (!box || !list) return;
+
+  let loaded = false;
+  let loading = false;
+
+  box.oninput = async () => {
+    if (!loaded && !loading) {
+      // Fetched on first use, not at start-up: it is three quarters of a megabyte, and holding
+      // up the first frame of the map for a box most people never touch is the wrong trade.
+      loading = true;
+      if (note) note.textContent = 'Loading the place list…';
+      const url = new URL('places/places.bin.gz', document.baseURI).href;
+      const result = await exports?.Program.LoadPlaces(url);
+      loading = false;
+      if (typeof result === 'string' && result.startsWith('error')) {
+        if (note) note.textContent = result;
+        return;
+      }
+      loaded = true;
+      if (note) note.textContent = `${Number(result).toLocaleString()} places.`;
+    }
+    if (!loaded) return;
+
+    const typed = box.value.trim();
+    list.textContent = '';
+    if (typed.length < 2) {
+      if (note) note.textContent = 'Type two letters or more.';
+      return;
+    }
+    const lines = (exports?.Program.SearchPlaces(typed) || '').split('\n').filter(Boolean);
+    lines.forEach((line, i) => {
+      const [name, population] = line.split('\t');
+      const b = document.createElement('button');
+      b.style.display = 'block';
+      b.style.width = '100%';
+      b.style.textAlign = 'left';
+      b.textContent = population ? `${name}   ${population}` : name;
+      b.onclick = () => exports?.Program.GoToSearchResult(i);
+      list.appendChild(b);
+    });
+    if (note) {
+      note.textContent = lines.length === 0
+        ? 'Nothing of that name.'
+        : (exports?.Program.PlaceAttribution() || '');
+    }
+  };
+}
+
+export function wirePointerReadout() {
+  const canvas = document.getElementById('mapgl');
+  const out = document.getElementById('mapgl-pointer');
+  if (!canvas || !out) return;
+  // Read on a timer rather than on every move. The position is worked out on the C# side as the
+  // pointer moves anyway; polling it at 10 Hz keeps the interop out of the move handler, which
+  // is on the same single thread as the renderer.
+  setInterval(() => {
+    const text = exports?.Program.PointerPosition() || '';
+    out.textContent = text || 'move the pointer over the map';
+  }, 100);
+}

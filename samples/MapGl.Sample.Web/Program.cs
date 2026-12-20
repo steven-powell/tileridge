@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices.JavaScript;
 using MapGl.Camera;
 using MapGl.Tiles;
+using MapGl.Places;
 using MapGl.Web;
 
 // The whole browser host. Everything else — camera, tile selection, terrain, shading — is the
@@ -20,6 +21,18 @@ internal static partial class Program
         _view = view;
 
         view.UseDefaultSources();
+
+        // Where the pointer is on the ground, kept here for the page to read. Formatted on this
+        // side because the page would otherwise have to know about Mercator.
+        view.PointerOverGround += (_, _, ground) =>
+        {
+            if (ground is null) { _pointerPosition = ""; return; }
+            var (lon, lat) = MapGl.Geo.GeoJson.ToLonLat(ground.X, ground.Y);
+            var metres = view.Engine.GroundMetresAt(ground.X, ground.Y);
+            _pointerPosition = $"{Math.Abs(lat):F5}\u00b0{(lat >= 0 ? 'N' : 'S')}"
+                             + $"  {Math.Abs(lon):F5}\u00b0{(lon >= 0 ? 'E' : 'W')}"
+                             + (metres is { } m ? $"   {m:F0} m" : "");
+        };
 
         // Mount Rainier, tilted, because flat ground shows none of the point of this.
         view.GoTo(centerX: -13554253, centerY: 5912730, resolution: 24, pitch: 55);
@@ -276,6 +289,66 @@ internal static partial class Program
         _view.ShowMovers = !_view.ShowMovers;
         return _view.ShowMovers;
     }
+
+    /// <summary>
+    /// Where the pointer is on the ground, as "lat,lon,metres" — or an empty string past the
+    /// horizon. The page reads this on each pointer move rather than being pushed to, because an
+    /// interop call per mouse move in the other direction is the expensive way round.
+    /// </summary>
+    [JSExport]
+    internal static string PointerPosition() => _pointerPosition;
+
+    private static string _pointerPosition = "";
+
+    /// <summary>
+    /// The searchable place list, fetched the first time the box is typed in.
+    ///
+    /// Not part of the boot payload: it is three quarters of a megabyte, and holding up the first
+    /// frame of the map for a box most people never touch is the wrong trade on a web page.
+    /// </summary>
+    /// <param name="url">
+    /// An absolute URL. The browser's HttpClient has no base address — a relative path comes
+    /// back as net_http_client_invalid_requesturi — so the page, which knows where it is,
+    /// resolves it and passes it in.
+    /// </param>
+    [JSExport]
+    internal static async Task<string> LoadPlaces(string url)
+    {
+        if (_places is not null) return $"{_places.Count}";
+        try
+        {
+            using var http = new HttpClient();
+            var bytes = await http.GetByteArrayAsync(url);
+            _places = PlaceIndex.Load(new MemoryStream(bytes));
+            return $"{_places.Count}";
+        }
+        catch (Exception ex) { return $"error: {ex.Message}"; }
+    }
+
+    private static PlaceIndex? _places;
+    private static IReadOnlyList<MapGl.Places.Place> _hits = [];
+
+    /// <summary>One result per line: "name, country\tpopulation".</summary>
+    [JSExport]
+    internal static string SearchPlaces(string query)
+    {
+        if (_places is null) return "";
+        _hits = _places.Search(query, 10);
+        return string.Join("\n", _hits.Select(h =>
+            $"{h.Describe()}\t{(h.Population > 0 ? h.Population.ToString("N0") : "")}"));
+    }
+
+    [JSExport]
+    internal static void GoToSearchResult(int index)
+    {
+        if (_view is null || index < 0 || index >= _hits.Count) return;
+        var p = MapGl.Geo.GeoJson.ToMercator(_hits[index].Longitude, _hits[index].Latitude);
+        _view.GoTo(p.X, p.Y, 4, _view.Camera.Pitch);
+    }
+
+    /// <summary>The credit the place data's licence requires.</summary>
+    [JSExport]
+    internal static string PlaceAttribution() => _places?.Attribution ?? "";
 
     /// <summary>Called from the page when a place button is clicked.</summary>
     [JSExport]

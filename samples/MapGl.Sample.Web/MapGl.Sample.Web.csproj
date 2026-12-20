@@ -31,4 +31,7 @@
     <Compile Include="..\Shared\DemoMarkers.cs" Link="DemoMarkers.cs" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="../Shared/places/*.gz" Link="wwwroot/places/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
