@@ -30,6 +30,8 @@ bool shadowsLiveInDuskSweep = false;
 bool facadesChangeTheWall = false;
 bool facadesFadeWithDistance = false;
 bool facadesLightUpAtNight = false;
+bool buildingsCastShadows = false;
+bool buildingShadowsFollowTheSun = false;
 int shadowPanErrors = -1;
 var manhattan = ToMercator(-73.9855, 40.7580);
 var scene = args.Contains("--scene");   // buildings, traffic and markers rather than bare terrain
@@ -512,6 +514,101 @@ if (scene)
     facadesLightUpAtNight = warmerPixels > 200;
 }
 
+    // ---- buildings as occluders ----
+    //
+    // Read back from the device's own image, so none of this depends on a window: the compositor
+    // on this machine is currently showing white for Vulkan windows, and an offscreen readback
+    // is the honest way to check what was drawn regardless.
+    if (scene && context.SupportsRayQuery)
+    {
+        Console.WriteLine();
+        Console.WriteLine("--- buildings casting shadows ---");
+
+        byte[] ShotRt()
+        {
+            var px = new byte[Width * Height * 4];
+            var previous = new byte[Width * Height * 4];
+            for (int attempt = 0; attempt < 40; attempt++)
+            {
+                for (int i = 0; i < 4; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+                device.Readback(px);
+                if (attempt > 0 && px.AsSpan().SequenceEqual(previous)) break;
+                px.CopyTo(previous, 0);
+                Thread.Sleep(40);
+            }
+            return px;
+        }
+
+        // Hillshade off and the light held still, so the only thing that changes between the two
+        // captures is whether the buildings are in the acceleration structure. A low sun, so a
+        // tower throws its shadow a long way down the street rather than onto its own footprint.
+        var shadeWas = engine.TerrainOptions.HillshadeStrength;
+        engine.TerrainOptions.HillshadeStrength = 0.0;
+        engine.Gpu.BuildingFacades = 1f;   // the picture is worth looking at; measured below with it off
+        engine.TerrainOptions.LightAzimuthDegrees = 240;
+        // Not a low sun. At 14 degrees the shadows are so long that a street between towers is
+        // shaded whichever way the sun points, which is physically right and useless as a test:
+        // turning the sun around moved 387 pixels out of the shade and left 29,222 in it.
+        engine.TerrainOptions.LightAltitudeDegrees = 42;
+        engine.Gpu.BuildingFacades = 0f;      // nothing on the walls to confuse the measurement
+        engine.Gpu.RayTracedShadows = 0f;
+        var noShadow = ShotRt();
+        engine.Gpu.RayTracedShadows = 0.85f;
+        var withShadow = ShotRt();
+
+        long darkened = 0; long sum = 0;
+        for (var i = 0; i < noShadow.Length; i += 4)
+        {
+            var drop = noShadow[i] - withShadow[i];
+            if (drop > 12) { darkened++; sum += drop; }
+        }
+        SavePng(withShadow, Width, Height, Path.Combine(outDir, "vk-building-shadows.png"), flip: false);
+        SavePng(noShadow, Width, Height, Path.Combine(outDir, "vk-building-noshadows.png"), flip: false);
+        var shadowFraction = (double)darkened / (Width * Height);
+        Console.WriteLine($"  {shadowFraction:P1} of the frame darkened, mean drop"
+            + $" {(darkened > 0 ? (double)sum / darkened : 0):F1} of 255");
+        Console.WriteLine($"  occluders this frame: {device.OccluderCount}");
+
+        // And they have to move with the sun, or a fixed darkening somewhere would pass.
+        engine.TerrainOptions.LightAzimuthDegrees = 60;
+        var fromTheOtherSide = ShotRt();
+        long movedAway = 0, stayed = 0;
+        for (var i = 0; i < withShadow.Length; i += 4)
+        {
+            var wasDark = noShadow[i] - withShadow[i] > 12;
+            var isDark = noShadow[i] - fromTheOtherSide[i] > 12;
+            if (wasDark && !isDark) movedAway++;
+            else if (wasDark && isDark) stayed++;
+        }
+        Console.WriteLine($"  turning the sun around: {movedAway} pixels left the shade, {stayed} stayed in it");
+
+        buildingsCastShadows = shadowFraction > 0.03;
+        // A fifth of the shade, not a majority of it. Between towers this close together a good
+        // deal of the street is in a permanent well and is shaded whichever way the sun points,
+        // which is correct rather than a fault: at 14 degrees altitude only 387 pixels of 29,609
+        // came out of the shade, and even at 42 degrees it is 8,777 of 23,079. What the check is
+        // actually for is that the shade depends on where the sun is at all.
+        var shadeTotal = movedAway + stayed;
+        buildingShadowsFollowTheSun = shadeTotal > 0 && movedAway > shadeTotal / 5;
+
+        // One wider frame to look at. The measurement above is deliberately close in, where a
+        // tower fills half the view; this is the picture the feature is for.
+        engine.Camera.Resolution *= 4;
+        engine.Camera.Pitch = 55;
+        engine.TerrainOptions.LightAzimuthDegrees = 215;
+        engine.TerrainOptions.LightAltitudeDegrees = 34;
+        engine.Gpu.BuildingFacades = 1f;
+        engine.Gpu.RayTracedShadows = 0.8f;
+        for (var warm = 0; warm < 8; warm++) { ShotRt(); Thread.Sleep(150); }
+        SavePng(ShotRt(), Width, Height, Path.Combine(outDir, "vk-city-shadows.png"), flip: false);
+        engine.Camera.Resolution /= 4;
+        engine.Camera.Pitch = 62;
+
+        engine.TerrainOptions.HillshadeStrength = shadeWas;
+        engine.TerrainOptions.LightAzimuthDegrees = 315;
+        engine.Gpu.RayTracedShadows = 0f;
+    }
+
     var pool = device.BufferPoolCounts;
     Console.WriteLine($"  buffer pool: {pool.Allocations} allocations, {pool.Reuses} reuses");
     engine.ShutdownGl();
@@ -626,6 +723,17 @@ if (scene)
             : "the pattern crawls when the camera moves a fraction of a pixel");
     failures += Check("windows light up at night, and not on the roofs",
         facadesLightUpAtNight, facadesLightUpAtNight ? "lit panes found" : "no lit windows");
+
+    if (context.SupportsRayQuery)
+    {
+        failures += Check("buildings cast ray-traced shadows on the ground",
+            buildingsCastShadows, buildingsCastShadows ? "a real part of the street is in shade" : "nothing darkened");
+        failures += Check("building shadows move when the sun does",
+            buildingShadowsFollowTheSun,
+            buildingShadowsFollowTheSun
+                ? "a good part of the shade moved with the sun"
+                : "the shade barely depends on where the sun is");
+    }
 }
 
 failures += Check(context.ValidationLayerMissing

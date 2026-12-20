@@ -325,6 +325,10 @@ public sealed unsafe partial class VulkanGlDevice
             if (d.InstanceCount <= 0 || !_meshes.TryGetValue(d.Mesh, out var mesh)) continue;
             if (!_buffers.TryGetValue(d.InstanceBuffer, out var instances)) continue;
 
+            // Collected for the NEXT frame's structure, as terrain occluders are: the top-level
+            // structure for this frame was built before any of these draws were recorded.
+            CollectBuildingOccluder(d, frame);
+
             sceneBuffers[0] = mesh.Vertices.Handle;
             sceneBuffers[1] = instances.Handle;
             _vk.CmdBindVertexBuffers(_drawCmd, 0, 2, sceneBuffers, sceneOffsets);

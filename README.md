@@ -1448,6 +1448,41 @@ makes the two frames **bit-identical**, which is how the cause was pinned down r
 guessed at. The mean difference is 0.81 of 255, so it is invisible, but it is real and not fixed.
 Tilted views filter that detail away and sit at 0.5%.
 
+### Buildings
+
+![Manhattan with towers casting shadows down the avenues](docs/city-shadows.png)
+
+Terrain geometry is `(u, v, metres)` and everything that places it is linear, so one structure
+serves every exaggeration. A building cannot do that: each vertex carries the ground height under
+it, and the exaggeration multiplies that but not the building's own height, which is not an
+affine function of the vertex. So the ground is folded into the geometry when the structure is
+built, and the structure is rebuilt if the exaggeration moves. Everything else — the tile's
+offset and the vertical scale — goes into the top-level transform, exactly as terrain does.
+
+Only single-instance draws become occluders. A building tile is one instance; traffic is hundreds
+whose positions live only on the GPU and move every frame.
+
+Measured in midtown Manhattan at 0.5 m/px: **4.3% of the frame darkens, 31 occluders**, where the
+same view with buildings left out of the structure darkens **0.0%** — flat ground casts nothing.
+
+Buildings **cast** but do not **receive**: the scene shader has no acceleration structure bound,
+so a tower is not shaded by its neighbour. The street between them is.
+
+### Procedural facades
+
+Windows, mullions, floor bands and grain, computed in the fragment shader from where each pixel
+sits on the wall — no texture files, nothing to license, sharp at any zoom. About a quarter of
+the panes light up after dark at varying brightness. `engine.Gpu.BuildingFacades`, 0 to 1.
+
+Whether this is worth having at all comes down to aliasing: a three-metre window grid becomes
+shimmering moire the moment a building is a few hundred metres away. Every edge is antialiased
+against the size of a pixel in metres with `fwidth`, and the whole pattern fades as a pane
+approaches one pixel. Checked by nudging the camera a third of a pixel at a distance where a
+window is sub-pixel: a flat wall moves 2.20% of the frame, and so does a textured one. With both
+guards removed, the textured wall moves 8.20%.
+
+Vulkan only. OpenGL and WebGL report it unavailable rather than quietly ignoring the setting.
+
 ### What it does not do
 
 There is no sun disc, no sky colour and no atmospheric scattering — the sun is a light direction
@@ -1595,7 +1630,7 @@ turned off entirely.
 Switching it on has to build a structure for everything already resident. All at once that
 stalled a frame for 107 ms, so it is spread over frames at `MaxOccluderBuildsPerFrame`.
 
-**Terrain only.** Buildings are not occluders yet: their mesh keeps the ground height in a
+**Buildings cast too, as of now.** Terrain and buildings both go into the structure: their mesh keeps the ground height in a
 separate vertex attribute scaled by a per-frame uniform, so the geometry an acceleration
 structure needs has to be baked rather than pointed at. Manhattan therefore looks the same with
 shadows on as off.

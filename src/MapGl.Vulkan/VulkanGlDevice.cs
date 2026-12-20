@@ -266,6 +266,7 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
     {
         ReleaseBlas(handle);
         _terrainHeights.Remove(handle);
+        _singleInstance.Remove(handle);
         if (!_buffers.Remove(handle, out var b)) return;
         Retire(() => _alloc.Destroy(b));
     }
@@ -282,12 +283,16 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
             Upload(MemoryMarshal.AsBytes(positionsAndNormals), BufferUsageFlags.VertexBufferBit | RayInputUsage),
             Upload(MemoryMarshal.AsBytes(indices), BufferUsageFlags.IndexBufferBit | RayInputUsage),
             indices.Length);
+        // Kept so the mesh can become a ray-tracing occluder later: the drawn buffer interleaves
+        // normals and cannot be read as positions, and the ground has to be folded into z.
+        RememberMeshSource(handle, positionsAndNormals);
         return handle;
     }
 
     public void DeleteMesh(uint handle)
     {
         if (!_meshes.Remove(handle, out var m)) return;
+        ForgetMesh(handle);
         Retire(() => { _alloc.Destroy(m.Vertices); _alloc.Destroy(m.Indices); });
     }
 
@@ -295,6 +300,9 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
     {
         var handle = _nextHandle++;
         _buffers[handle] = Upload(MemoryMarshal.AsBytes(instances), BufferUsageFlags.VertexBufferBit);
+        // A building tile is one instance. Kept on the CPU so its position can go into a
+        // top-level transform without reading back from the GPU.
+        if (instances.Length == 1) _singleInstance[handle] = instances[0];
         return handle;
     }
 

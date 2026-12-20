@@ -143,6 +143,143 @@ public sealed unsafe partial class VulkanGlDevice
         if (remaining) _needsRedraw = true;
     }
 
+    // ---- buildings as occluders ----------------------------------------------
+    //
+    // Terrain geometry is (u, v, metres) and everything that places it is linear, so one
+    // structure serves every exaggeration. A building cannot do that: each vertex carries the
+    // ground height under it, and the exaggeration multiplies that but not the building's own
+    // height, which is not an affine function of the vertex alone. So the ground is folded into
+    // the geometry at build time and the structure is rebuilt when the exaggeration moves.
+
+    /// <summary>Positions and ground heights kept for rebaking, four floats a vertex.</summary>
+    private readonly Dictionary<uint, (float[] PosAndGround, int Vertices)> _meshSource = new();
+    private readonly Dictionary<uint, Blas> _meshBlas = new();
+    private readonly Dictionary<uint, float> _meshBlasRatio = new();
+    /// <summary>The single instance of a one-instance buffer, which is what a building tile is.</summary>
+    private readonly Dictionary<uint, SceneInstance> _singleInstance = new();
+
+    /// <summary>Keeps what a mesh's occluder would need, if this device can trace at all.</summary>
+    private void RememberMeshSource(uint handle, ReadOnlySpan<float> positionsAndNormals)
+    {
+        if (!_c.SupportsRayQuery) return;      // nothing would ever read it
+        const int Stride = 7;                  // position 3, normal 3, ground 1
+        var vertices = positionsAndNormals.Length / Stride;
+        if (vertices == 0) return;
+        var kept = new float[vertices * 4];
+        for (var i = 0; i < vertices; i++)
+        {
+            kept[i * 4 + 0] = positionsAndNormals[i * Stride + 0];
+            kept[i * 4 + 1] = positionsAndNormals[i * Stride + 1];
+            kept[i * 4 + 2] = positionsAndNormals[i * Stride + 2];
+            kept[i * 4 + 3] = positionsAndNormals[i * Stride + 6];
+        }
+        _meshSource[handle] = (kept, vertices);
+    }
+
+    private void ForgetMesh(uint handle)
+    {
+        _meshSource.Remove(handle);
+        _meshBlasRatio.Remove(handle);
+        ReleaseMeshBlas(handle);
+    }
+
+    private void ReleaseMeshBlas(uint handle)
+    {
+        if (!_meshBlas.Remove(handle, out var old)) return;
+        var accel = _c.AccelerationStructure;
+        var h = old.Handle;
+        var backing = old.Backing;
+        var positions = old.Positions;
+        Retire(() =>
+        {
+            if (h.Handle != 0) accel?.DestroyAccelerationStructure(_c.Device, h, null);
+            _alloc.Destroy(backing);
+            _alloc.Destroy(positions);
+        });
+    }
+
+    /// <summary>
+    /// Builds a mesh's occluder with the ground folded into z.
+    ///
+    /// <paramref name="groundRatio"/> is how much taller the ground is than the model, which is
+    /// the exaggeration. Stored alongside, so a move on that slider rebuilds rather than leaving
+    /// shadows standing where the ground used to be.
+    /// </summary>
+    private void BuildMeshBlas(uint handle, float groundRatio)
+    {
+        if (!_c.SupportsRayQuery) return;
+        if (!_meshSource.TryGetValue(handle, out var src)) return;
+        if (!_meshes.TryGetValue(handle, out var mesh) || mesh.IndexCount == 0) return;
+
+        var positions = new float[src.Vertices * 3];
+        for (var i = 0; i < src.Vertices; i++)
+        {
+            positions[i * 3 + 0] = src.PosAndGround[i * 4 + 0];
+            positions[i * 3 + 1] = src.PosAndGround[i * 4 + 1];
+            positions[i * 3 + 2] = src.PosAndGround[i * 4 + 2] + src.PosAndGround[i * 4 + 3] * groundRatio;
+        }
+
+        ReleaseMeshBlas(handle);
+        var buffer = Upload(System.Runtime.InteropServices.MemoryMarshal.AsBytes<float>(positions),
+            BufferUsageFlags.VertexBufferBit | RayInputUsage);
+        var blas = BuildBlas(buffer, (uint)src.Vertices, mesh.Indices, mesh.IndexCount, 3 * sizeof(float));
+        blas.Positions = buffer;
+        _meshBlas[handle] = blas;
+        _meshBlasRatio[handle] = groundRatio;
+    }
+
+    /// <summary>
+    /// Remembers a building tile as an occluder for this frame, building its structure if it has
+    /// none or if the exaggeration has moved since it was built.
+    ///
+    /// Only single-instance draws: a building tile is one instance, while traffic is hundreds
+    /// whose positions live only on the GPU and which move every frame anyway.
+    /// </summary>
+    private void CollectBuildingOccluder(in SceneDrawRecord d, in SceneFrameUniforms frame)
+    {
+        if (!_c.SupportsRayQuery || _shadowStrength <= 0f) return;
+        if (frame.BaseShadeMetres <= 0f) return;        // markers and traffic are not buildings
+        if (d.InstanceCount != 1) return;
+        if (frame.UnitsPerMetre <= 0f) return;
+        if (!_singleInstance.TryGetValue(d.InstanceBuffer, out var inst)) return;
+
+        var ratio = frame.GroundUnitsPerMetre / frame.UnitsPerMetre;
+        if (!_meshBlas.TryGetValue(d.Mesh, out var blas)
+            || !blas.Valid
+            || !_meshBlasRatio.TryGetValue(d.Mesh, out var builtAt)
+            || Math.Abs(builtAt - ratio) > 1e-4f)
+        {
+            if (_buildingBuildsThisFrame >= MaxOccluderBuildsPerFrame) { _needsRedraw = true; return; }
+            BuildMeshBlas(d.Mesh, ratio);
+            _buildingBuildsThisFrame++;
+            if (!_meshBlas.TryGetValue(d.Mesh, out blas) || !blas.Valid) return;
+        }
+
+        var s = frame.UnitsPerMetre;
+        var g = frame.GroundUnitsPerMetre;
+        var transform = new TransformMatrixKHR();
+        // Row-major 3x4. The geometry already carries the ground, so this is a uniform scale by
+        // units-per-metre plus the tile's own offset; the instance's own z is a ground height
+        // and takes the ground scale.
+        transform.Matrix[0] = s; transform.Matrix[1] = 0; transform.Matrix[2]  = 0; transform.Matrix[3]  = frame.AnchorX + inst.EastMetres * s;
+        transform.Matrix[4] = 0; transform.Matrix[5] = s; transform.Matrix[6]  = 0; transform.Matrix[7]  = frame.AnchorY + inst.NorthMetres * s;
+        transform.Matrix[8] = 0; transform.Matrix[9] = 0; transform.Matrix[10] = s; transform.Matrix[11] = inst.UpMetres * g;
+
+        _frameInstances.Add(new AccelerationStructureInstanceKHR
+        {
+            Transform = transform,
+            InstanceCustomIndex = 0,
+            Mask = 0xFF,
+            Flags = GeometryInstanceFlagsKHR.TriangleFacingCullDisableBitKhr,
+            AccelerationStructureReference = blas.Address,
+        });
+    }
+
+    private int _buildingBuildsThisFrame;
+
+    /// <summary>How many occluders went into the last top-level structure.</summary>
+    public int OccluderCount { get; private set; }
+
     private void BuildTerrainBlas(uint heightHandle, ReadOnlySpan<float> heights)
     {
         if (!_c.SupportsRayQuery || _grid is null || _asIndexCount == 0) return;
@@ -306,6 +443,7 @@ public sealed unsafe partial class VulkanGlDevice
     /// </summary>
     private void BuildTlas()
     {
+        OccluderCount = _frameInstances.Count;
         if (!_c.SupportsRayQuery || _c.AccelerationStructure is null) return;
         var accel = _c.AccelerationStructure;
         // Built even with nothing in it. Returning early left whatever was built last frame in
@@ -396,6 +534,7 @@ public sealed unsafe partial class VulkanGlDevice
     /// </summary>
     private void PrepareShadows()
     {
+        _buildingBuildsThisFrame = 0;
         BuildPendingOccluders();
         if (_shadowStrength <= 0f || _terrainBlas.Count == 0) return;
         var before = ShadowsActive;
