@@ -551,6 +551,9 @@ public sealed class MapSamplePanel
             {
                 // Inside the polar circles there is no sunrise to jump to, and saying so beats
                 // moving the clock to a time that is no lighter than now.
+                // Held against the readout timer, which would otherwise wipe it within half a
+                // second and leave the button looking as though it had done nothing.
+                _noSunriseUntil = DateTime.UtcNow.AddSeconds(6);
                 sunTimeLabel.Text = "the sun does not rise here at this time of year";
             }
         };
@@ -728,7 +731,7 @@ public sealed class MapSamplePanel
             var groundM = _map.Camera.GroundHeight <= 0 ? 0
                 : _map.Camera.GroundHeight / Math.Max(MercatorElevation.UnitsPerMetre(_map.Camera.CenterY) * Math.Max(_map.Engine.TerrainOptions.Exaggeration, 1e-6), 1e-6);
             gpuStatus.Text = GpuStatusText();
-            if (_sunTimeLabel is not null)
+            if (_sunTimeLabel is not null && DateTime.UtcNow >= _noSunriseUntil)
                 _sunTimeLabel.Text = _map.Engine.Sun.Enabled
                     ? $"{_map.Engine.Sun.Now:yyyy-MM-dd HH:mm} UTC   daylight {_map.Engine.Daylight:F2}"
                     : "";
@@ -747,6 +750,7 @@ public sealed class MapSamplePanel
     public TextBlock ContextInfo => _glInfo;
 
     private TextBlock? _sunTimeLabel;
+    private DateTime _noSunriseUntil = DateTime.MinValue;
 
     private static TextBlock Note(string text) => new()
     {

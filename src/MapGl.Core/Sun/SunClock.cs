@@ -47,6 +47,9 @@ public sealed class SunClock
             // only on the way in snapped the clock back to the last anchor, so ten minutes at 64x
             // followed by a toggle rewound the best part of half a day.
             if (!value) _anchorSimulated = Now;
+            // Never told what time to start from, it starts from now rather than from whenever
+            // the engine happened to be built, which could be hours ago in a long-running app.
+            else if (!_timeWasSet) _anchorSimulated = _time.GetUtcNow();
             _anchorWall = _time.GetTimestamp();
             _enabled = value;
             Moved?.Invoke();
@@ -86,9 +89,13 @@ public sealed class SunClock
         }
     }
 
+    /// <summary>Whether anyone has said what time it is; see the first-enable rule above.</summary>
+    private bool _timeWasSet;
+
     /// <summary>Moves the simulated clock to an instant and carries on from there.</summary>
     public void SetTime(DateTimeOffset utc)
     {
+        _timeWasSet = true;
         Rebase(utc);
         Moved?.Invoke();
     }

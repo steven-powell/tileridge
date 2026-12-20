@@ -1434,6 +1434,20 @@ morning: at Rainier in December the sun does not clear the horizon until a quart
 search is checked against published sunrise and sunset times for Rainier and London, and returns
 nothing inside the polar circles in winter, where the sample says so instead of moving the clock.
 
+### Checked against OpenGL, not only against itself
+
+`tools/MapGl.VulkanCheck` renders the same view with both backends and compares them pixel for
+pixel. It takes `--overlay`, `--2d`, `--markers` and `--scene`, because a counter saying a thing
+was drawn and zero validation messages are not the same as the right picture.
+
+Adding those found one real difference. **Face-on in 2D the two backends disagree on 3.2% of
+pixels** — every label and contour edge. OpenGL builds its mip chain with `glGenerateMipmap` and
+Vulkan with a chain of linear blits, and the drivers do not round them the same way; face-on,
+every tile sits between two mip levels and nothing hides it. Clamping the Vulkan sampler to mip 0
+makes the two frames **bit-identical**, which is how the cause was pinned down rather than
+guessed at. The mean difference is 0.81 of 255, so it is invisible, but it is real and not fixed.
+Tilted views filter that detail away and sit at 0.5%.
+
 ### What it does not do
 
 There is no sun disc, no sky colour and no atmospheric scattering — the sun is a light direction

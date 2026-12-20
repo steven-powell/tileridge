@@ -160,3 +160,36 @@ public class SunClockToggleTests
         Assert.Equal(before, clock.Now);
     }
 }
+
+/// <summary>
+/// Where the clock starts when nobody says. Separate because the first version started from
+/// whenever the engine happened to be constructed, which in a long-running app is not now.
+/// </summary>
+public class SunClockFirstEnableTests
+{
+    [Fact]
+    public void WithNoTimeSetItStartsFromNowRatherThanFromConstruction()
+    {
+        var built = new DateTimeOffset(2025, 6, 21, 9, 0, 0, TimeSpan.Zero);
+        var time = new FakeTimeProvider(built);
+        var clock = new SunClock { Time = time };
+
+        time.Advance(TimeSpan.FromHours(7));          // the app has been open all day
+        clock.Enabled = true;
+
+        Assert.Equal(16, clock.Now.UtcDateTime.Hour); // not 9
+    }
+
+    [Fact]
+    public void AnExplicitTimeIsNotOverwrittenByTheFirstEnable()
+    {
+        var time = new FakeTimeProvider(new DateTimeOffset(2025, 6, 21, 9, 0, 0, TimeSpan.Zero));
+        var clock = new SunClock { Time = time };
+        clock.SetTime(new DateTimeOffset(2025, 1, 1, 3, 0, 0, TimeSpan.Zero));
+
+        time.Advance(TimeSpan.FromHours(7));
+        clock.Enabled = true;
+
+        Assert.Equal(new DateTime(2025, 1, 1, 3, 0, 0), clock.Now.UtcDateTime);
+    }
+}

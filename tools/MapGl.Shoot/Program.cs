@@ -973,6 +973,7 @@ var fast3 = SpinFast("fast turn 3");
 Console.WriteLine($"   by the third turn it still fetches {fast3} tiles " +
                   $"({(fast1 == 0 ? 0 : 100.0 * fast3 / fast1):F0}% of the first)");
 
+
 // ---- assertions a clean build cannot make ----
 Console.WriteLine();
 var flat = Path.Combine(outDir, "10-rainier-flat.png");
@@ -1379,7 +1380,31 @@ failures += Check("daylight follows the sun rather than the clock",
     noonDaylight > 0.99 && nightDaylight < 0.01, $"{noonDaylight:F2} by day, {nightDaylight:F2} at night");
 failures += Check("night actually darkens the map",
     nightBrightness < noonBrightness * 0.5, $"{noonBrightness:F1} by day, {nightBrightness:F1} at night");
+// ---- switching the sun off puts the light back ----
+//
+// The two light sliders are the user's setting, not the sun's. Without saving and restoring
+// them, turning the sun off at night left the map lit from one degree above the horizon for
+// ever — a state no slider could produce. Checked on pixels, with nothing reset by hand: the
+// frame afterwards has to be the frame from before.
 engine.Sun.Enabled = false;
+engine.TerrainOptions.LightAzimuthDegrees = 290;
+engine.TerrainOptions.LightAltitudeDegrees = 38;
+var beforeSunPath = RenderSun("light-before");
+engine.Sun.SetTime(new DateTimeOffset(2025, 12, 21, 10, 0, 0, TimeSpan.Zero));
+engine.Sun.Enabled = true;
+var duringSunPath = RenderSun("light-during");
+engine.Sun.Enabled = false;
+var afterSunPath = RenderSun("light-after");
+
+var beforeSun = MeanBrightness(beforeSunPath);
+var duringSun = MeanBrightness(duringSunPath);
+var afterSun = MeanBrightness(afterSunPath);
+Console.WriteLine($"   light set by hand {beforeSun:F1}, sun on {duringSun:F1}, sun off again {afterSun:F1}");
+failures += Check("turning the sun on actually moves the light",
+    Math.Abs(duringSun - beforeSun) > 5, $"{beforeSun:F1} -> {duringSun:F1}");
+failures += Check("turning the sun off puts the light back where it was",
+    Math.Abs(afterSun - beforeSun) < 0.5, $"{beforeSun:F1} before, {afterSun:F1} after");
+
 engine.TerrainOptions.LightAzimuthDegrees = 315;
 engine.TerrainOptions.LightAltitudeDegrees = 45;
 var restoredPath = RenderSun("sun-off");
