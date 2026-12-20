@@ -1365,6 +1365,60 @@ ever shown on WPF. It also
 mattered for the switches here: with it, a GPU timing result on a still WPF view was never
 collected, because collecting one needs a further frame.
 
+## The sun
+
+`engine.Sun` drives the light from the real solar position for the time of day and where on the
+earth the view is, instead of the two light sliders. `TimeScale` runs the clock at 1, 4, 16, 64
+or anything else.
+
+```csharp
+engine.Sun.Enabled = true;
+engine.Sun.TimeScale = 64;
+engine.Sun.SetTime(DateTimeOffset.UtcNow);
+```
+
+Works on every backend: it only moves the light all three already use.
+
+### Checked against the sky, not against itself
+
+A solar position that is quietly wrong looks right until somebody who knows where the sun should
+be looks at the screen. So the tests are facts about the real sun, not values this code produced
+on an earlier run: it is overhead at the equator at an equinox, rises due east at an equinox, is
+due north at midday in Sydney and due south in London, and never rises at 80°N in December. The
+noon altitude is checked at six latitudes against 90 minus the angle between latitude and
+declination — including 19.7° at Rainier and 6.0° at Mount Logan in December.
+
+### Time comes from the clock on the wall
+
+Simulated time is an anchor plus the wall time since it, times the speed — not an accumulation
+of frame deltas. Every host draws on demand, so deltas stop the moment nothing moves, and the
+Vulkan control clamps a long one; either would stop the sun exactly when the view was still.
+
+Changing the speed rebases, so going from 1x to 64x carries on from the time showing rather than
+recomputing the elapsed period at the new rate and jumping days. And because nothing else would
+redraw a still map, the engine wakes itself often enough for the sun to cover a quarter of a
+degree — once a minute at 1x, about once a second at 64x.
+
+### Night
+
+The light vector clamps altitude above the horizon, so a set sun would otherwise circle all night
+lighting everything. There is one daylight scalar instead, ramped through civil twilight, which:
+
+- fades the relief shading, which is the sun picking out slopes,
+- fades cast shadows, because after dark there is nothing to cast them,
+- and tints the ground towards moonlight rather than switching it off.
+
+Markers keep their colour: a pin is a label, not a thing the sun shines on.
+
+Measured at Rainier: midsummer noon puts the sun 66.5° up and the mean frame brightness at 101.9;
+local midnight puts it 19.7° below and brightness at 14.5.
+
+### What it does not do
+
+There is no sun disc, no sky colour and no atmospheric scattering — the sun is a light direction
+and a daylight level, nothing more. On aerial imagery with relief shading off and shadows off, a
+whole day passes without the picture changing except at dawn and dusk. The panel says so.
+
 ## Vulkan
 
 `src/MapGl.Vulkan` is a third implementation of `IGlDevice`, beside the desktop OpenGL one and

@@ -26,7 +26,7 @@ namespace MapGl.Avalonia.Vulkan;
 /// semaphore types at all, so a Vulkan image cannot be handed over. <see cref="Unavailable"/>
 /// says so rather than leaving a blank rectangle.</para>
 /// </summary>
-public class MapGlVulkanControl : Control, ICustomHitTest, IDisposable
+public class MapGlVulkanControl : Control, ICustomHitTest, IDisposable, IMapGlView
 {
     private readonly MapGlEngine _engine = new();
     private readonly MapGlPointerInput _input;
@@ -68,6 +68,17 @@ public class MapGlVulkanControl : Control, ICustomHitTest, IDisposable
     public VulkanGlDevice? Device => _device;
     public MapCamera Camera => _engine.Camera;
     public MapGlPointerInput Input => _input;
+
+    /// <inheritdoc />
+    public Control AsControl => this;
+
+    /// <inheritdoc />
+    public void FocusMap() => Focus();
+
+    public void SetTileSource(global::MapGl.Tiles.ITileByteSource source) => _engine.SetTileSource(source);
+
+    public void SetPerspective(MapPerspective perspective, bool animate = true) =>
+        _engine.SetPerspective(perspective, animate);
 
     /// <summary>Why the control cannot render here, or null when it can.</summary>
     public string? Unavailable { get; private set; }

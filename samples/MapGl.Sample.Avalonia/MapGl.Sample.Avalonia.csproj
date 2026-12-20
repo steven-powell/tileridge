@@ -19,7 +19,7 @@
   </ItemGroup>
   <ItemGroup>
     <!-- Shared by all four heads so the marker demo cannot drift between them. -->
-    <Compile Include="..\Shared\DemoMarkers.cs" Link="DemoMarkers.cs" />
+    <Compile Include="..\Shared\*.cs" Link="Shared/%(Filename)%(Extension)" />
   </ItemGroup>
 
 </Project>

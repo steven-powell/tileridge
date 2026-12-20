@@ -17,7 +17,7 @@ namespace MapGl.Avalonia;
 /// The control is a shell: all behaviour lives in <see cref="Engine"/>, which is shared with the
 /// WPF control so both hosts render identically.
 /// </summary>
-public class MapGlControl : OpenGlControlBase, IDisposable, ICustomHitTest
+public class MapGlControl : OpenGlControlBase, IDisposable, ICustomHitTest, IMapGlView
 {
     private readonly MapGlEngine _engine = new();
     private readonly MapGlPointerInput _input;
@@ -50,6 +50,12 @@ public class MapGlControl : OpenGlControlBase, IDisposable, ICustomHitTest
 
     /// <summary>The engine behind this view: camera, perspective, tile source and statistics.</summary>
     public MapGlEngine Engine => _engine;
+
+    /// <inheritdoc />
+    public Control AsControl => this;
+
+    /// <inheritdoc />
+    public void FocusMap() => Focus();
 
     /// <summary>Convenience access to the camera.</summary>
     public MapCamera Camera => _engine.Camera;

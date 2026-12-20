@@ -12,6 +12,8 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/MapGl.Avalonia.Vulkan/MapGl.Avalonia.Vulkan.csproj" />
+    <ProjectReference Include="../../src/MapGl.Avalonia/MapGl.Avalonia.csproj" />
     <Compile Include="../Shared/*.cs" Link="Shared/%(Filename)%(Extension)" />
+    <Content Include="..\Shared\cities\*.json" Link="cities\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
