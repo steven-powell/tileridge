@@ -1404,9 +1404,17 @@ degree — once a minute at 1x, about once a second at 64x.
 The light vector clamps altitude above the horizon, so a set sun would otherwise circle all night
 lighting everything. There is one daylight scalar instead, ramped through civil twilight, which:
 
-- fades the relief shading, which is the sun picking out slopes,
-- fades cast shadows, because after dark there is nothing to cast them,
-- and tints the ground towards moonlight rather than switching it off.
+The finished daytime colour, at full strength, is mixed towards a flat moonlit one by that
+scalar. So after dark there is no relief shading and no cast shadow — there is no sun to cast
+one — and ground that was pitch black in shadow comes UP to the same dim moonlight as the rest.
+
+Two things could go wrong here and only one check catches each, which is why there are two.
+Fading the strength of each effect separately and then tinting overshoots: at shadow strength 0.8
+a shadowed pixel reads 0.20 by day, 0.34 at mid-twilight and 0.13 at night. Darkening the
+finished colour with a multiply instead keeps the shading at full strength at midnight, so the
+ground goes on being lit from a direction that turns all night. The checks are that no pixel ever
+leaves the range between its full-day and its night value, and that at midnight moving the sun
+changes nothing at all. Each candidate fix passes one and fails the other; the mix passes both.
 
 Markers keep their colour: a pin is a label, not a thing the sun shines on.
 

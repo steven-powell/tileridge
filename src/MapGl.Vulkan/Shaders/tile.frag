@@ -74,12 +74,19 @@ void main()
     // darkened with the ground it is painted on.
     rgb *= sunlight();
 
-    // Night, as a multiply on the finished daytime colour rather than a mix towards a night
-    // colour. Mixing was wrong in a way only the darkest pixels show: ground that is both in
-    // shadow and facing away reads darker than the night tint, so mixing towards night made it
-    // BRIGHTEN as the sun went down. A multiply can only ever darken. A touch blue rather than
-    // simply dark, because unlit ground under a clear sky reads as moonlight.
-    rgb *= mix(vec3(0.10, 0.12, 0.18), vec3(1.0), frame.shadow.w);
+    // Night, as one mix from the finished daytime colour to a flat moonlit one.
+    //
+    // Not a multiply. A multiply keeps the hillshade and the cast shadows at full strength at
+    // midnight, with the light circling a degree under the horizon, so the ground goes on being
+    // lit from a direction that turns all night. After dark there is no sun, so there is no
+    // relief shading and nothing casting a shadow: everything is the same dim moonlight, and
+    // ground that was pitch black in shadow should come UP to that floor, not stay below it.
+    //
+    // The original fault was neither of these. Fading the strength of each effect by the
+    // daylight and then tinting overshoots both ends: at shadow strength 0.8 a shadowed pixel
+    // reads 0.20 by day, 0.34 at mid-twilight and 0.13 at night. Mixing between full-strength
+    // day and flat night cannot leave that range.
+    rgb = mix(c.rgb * vec3(0.10, 0.12, 0.18), rgb, frame.shadow.w);
 
     // Shade the basemap before the roads go on, so labels stay legible on dark slopes. The
     // overlay is premultiplied, so fading it scales colour and coverage together.

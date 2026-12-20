@@ -38,7 +38,8 @@ void main()
     vec3 surface = vColor * (shade * occlusion + roof);
     // Night. The directional term flattens as well as darkening, or a wall would go on being
     // lit from one side all night as the sun circled below the horizon.
-    // Darkened, never mixed towards a night colour: a wall already darker than the tint would
-    // brighten as the sun set.
-    fragColor = vec4(surface * mix(vec3(0.10, 0.12, 0.18), vec3(1.0), pc.fade.z), vFade);
+    // Flat moonlight at night: the directional term goes away with the sun, or a wall would
+    // be lit from one side all night while the light circled below the horizon.
+    vec3 night = vColor * 0.42 * vec3(0.10, 0.12, 0.18);
+    fragColor = vec4(mix(night, surface, pc.fade.z), vFade);
 }

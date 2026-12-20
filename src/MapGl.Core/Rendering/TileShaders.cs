@@ -89,11 +89,19 @@ public static class TileShaders
             // The overlay is premultiplied, so fading it scales colour and coverage together and
             // compositing is base*(1-a) + overlay. Drawing it as a second pass instead would
             // apply the distance fade twice and redraw the skirts.
-            // Night, as a multiply on the finished daytime colour rather than a mix towards a
-            // night colour. Mixing was wrong in a way only the darkest pixels show: ground both
-            // in shadow and facing away reads darker than the night tint, so mixing towards
-            // night made it BRIGHTEN as the sun went down. A multiply can only ever darken.
-            rgb *= mix(vec3(0.10, 0.12, 0.18), vec3(1.0), uDaylight);
+        // Night, as one mix from the finished daytime colour to a flat moonlit one.
+        //
+        // Not a multiply. A multiply keeps the hillshade and the cast shadows at full strength at
+        // midnight, with the light circling a degree under the horizon, so the ground goes on being
+        // lit from a direction that turns all night. After dark there is no sun, so there is no
+        // relief shading and nothing casting a shadow: everything is the same dim moonlight, and
+        // ground that was pitch black in shadow should come UP to that floor, not stay below it.
+        //
+        // The original fault was neither of these. Fading the strength of each effect by the
+        // daylight and then tinting overshoots both ends: at shadow strength 0.8 a shadowed pixel
+        // reads 0.20 by day, 0.34 at mid-twilight and 0.13 at night. Mixing between full-strength
+        // day and flat night cannot leave that range.
+            rgb = mix(c.rgb * vec3(0.10, 0.12, 0.18), rgb, uDaylight);
 
             vec4 o = texture(uOverlay, vOverlayUv) * uOverlayOpacity;
             rgb = rgb * (1.0 - o.a) + o.rgb;
