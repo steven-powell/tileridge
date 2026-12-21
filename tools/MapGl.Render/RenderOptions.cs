@@ -73,9 +73,19 @@ public sealed class RenderOptions
 
     /// <summary>
     /// Fly every line in the file, in file order, with a hard cut between each, instead of only
-    /// the longest one. Each leg gets an equal share of the running time.
+    /// the longest one. Each leg gets an equal share of the running time unless the file says
+    /// otherwise.
     /// </summary>
     public bool AllLines { get; private set; }
+
+    /// <summary>
+    /// Letter each leg's title across the middle of the frame as it opens.
+    ///
+    /// On by default, because a title only appears where a tour file asked for one. Turning it
+    /// off renders the same flight with no lettering, which is what you want for a clip that is
+    /// going to be captioned somewhere else.
+    /// </summary>
+    public bool Titles { get; private set; } = true;
 
     /// <summary>Turn the file's Point features into standing pins rather than flat discs.</summary>
     public bool Markers { get; private set; }
@@ -226,6 +236,7 @@ public sealed class RenderOptions
                 case "--best-effort": o.BestEffort = true; break;
                 case "--no-shapes": o.Shapes = false; break;
                 case "--all-lines": o.AllLines = true; break;
+                case "--no-titles": o.Titles = false; break;
                 case "--selftest": o.SelfTest = true; break;
                 case "--sun": o.Sun = true; break;
                 case "--sun-start":
@@ -294,6 +305,24 @@ public sealed class RenderOptions
           --no-shapes          do not draw the path file itself on the map
           --all-lines          fly every line in the file in turn, cutting between them,
                                rather than only the longest one
+          --no-titles          do not letter each leg's title across the frame
+
+        A tour file's own camera directions
+          Any line --all-lines flies, and any Point that carries one of these, may set them in
+          its GeoJSON properties. A file that sets none of them flies exactly as it always did.
+
+          title                words across the middle of the frame as the leg opens
+          titleSeconds         how long they stay, fades included; default 3.5
+          seconds              how long this leg lasts; the rest share what is left of --seconds
+          pitch, pitchTo       camera tilt at the leg's start and end, eased between
+          metresPerPixel       ground each pixel covers, in real metres, at the leg's start
+          metresPerPixelTo     the same at its end; eased between, so the view zooms
+          spin                 degrees a second added to the heading, from this leg's own start
+          bearing              a fixed heading, instead of the direction the line runs in
+          ease                 linear (default), in, out or in-out: how the leg is paced
+
+          A Point with any of these becomes a leg that holds over that spot, which is how a tour
+          orbits a peak rather than crossing it.
 
         The camera
           --width N            default 1280, must be even

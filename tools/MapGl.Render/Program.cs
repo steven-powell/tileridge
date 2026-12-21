@@ -61,7 +61,17 @@ if (options.PathFile is not null)
         return 2;
     }
     shapes = ShapeFile.Load(options.PathFile);
-    path = options.AllLines ? CameraTour.AllLines(shapes) : CameraTour.Longest(shapes);
+    try
+    {
+        path = options.AllLines
+            ? CameraTour.AllLines(shapes, options.Seconds, options.Pitch, options.Resolution, options.Bearing)
+            : CameraTour.Longest(shapes, options.Seconds, options.Pitch, options.Resolution, options.Bearing);
+    }
+    catch (ArgumentException ex)
+    {
+        Console.Error.WriteLine($"MapGl.Render: {options.PathFile}: {ex.Message}");
+        return 2;
+    }
     if (path is null)
     {
         Console.Error.WriteLine($"MapGl.Render: {options.PathFile} holds no line to fly along.");
@@ -70,6 +80,41 @@ if (options.PathFile is not null)
     var legs = path.LegCount == 1 ? "1 leg" : $"{path.LegCount} legs, cutting between them";
     Log($"{options.PathFile}: {shapes.Count} shapes; flying {legs}, {path.PointCount} points, "
       + $"{path.Length / MercatorElevation.UnitsPerMetre(path.At(0.5).Position.Y) / 1000:F1} km");
+
+    // What each leg was understood to ask for, as numbers rather than as the words in the file.
+    //
+    // A tour file is written by hand and its camera directions live in a free-form properties
+    // object, so a key that is misspelt, or spelt for a property that does not exist, is not an
+    // error anywhere — it is simply a feature that does nothing. Printed like this, a leg that
+    // was meant to tilt and does not shows up as a missing number before the render starts
+    // rather than after it finishes.
+    if (path.LegCount > 1 || !path.Legs[0].Directions.IsEmpty)
+    {
+        for (var i = 0; i < path.LegCount; i++)
+        {
+            var leg = path.Legs[i];
+            var d = leg.Directions;
+            var parts = new List<string> { $"{leg.Seconds:F1}s" };
+            if (leg.Path is null) parts.Add("holding");
+            if (d.Pitch is not null || d.PitchTo is not null)
+                parts.Add(d.PitchTo is not null && d.PitchTo != d.Pitch
+                    ? $"pitch {d.Pitch ?? options.Pitch:F0}->{d.PitchTo:F0}" : $"pitch {d.Pitch:F0}");
+            if (d.MetresPerPixel is not null || d.MetresPerPixelTo is not null)
+                parts.Add(d.MetresPerPixelTo is not null && d.MetresPerPixelTo != d.MetresPerPixel
+                    ? $"{d.MetresPerPixel:F2}->{d.MetresPerPixelTo:F2} m/px" : $"{d.MetresPerPixel:F2} m/px");
+            if (d.Bearing is not null) parts.Add($"bearing {d.Bearing:F0}");
+            if (d.Spin != 0) parts.Add($"spin {d.Spin:F1}deg/s");
+            if (d.Ease != Easing.Linear) parts.Add($"ease {d.Ease.ToString().ToLowerInvariant()}");
+            if (d.Title is not null && options.Titles) parts.Add($"title \"{d.Title}\" {d.TitleSeconds:F1}s");
+            else if (d.Title is not null) parts.Add("title suppressed");
+            Log($"  leg {i + 1}: {leg.Label ?? "(unnamed)"} - {string.Join(", ", parts)}");
+        }
+        if (Math.Abs(path.TotalSeconds - options.Seconds) > 0.05)
+            Log($"  the legs' own lengths add up to {path.TotalSeconds:F1}s,"
+              + $" so the video is that long rather than the {options.Seconds:F1}s of --seconds");
+        if (path.Legs.Any(l => l.Directions.Title is not null) && options.Titles)
+            Log($"  titles set in {TitleOverlay.FaceName}");
+    }
 }
 
 // ---- the device ---------------------------------------------------------------------------
@@ -324,7 +369,12 @@ Func<bool> occludersPending = vkShadows is null
 
 // ---- the frames --------------------------------------------------------------------------
 
-var frameCount = options.FrameCount;
+// A tour whose legs name their own lengths is as long as they add up to, so the frame count
+// comes from the tour rather than from --seconds. With no lengths named the tour is exactly as
+// long as --seconds asked for, and this is the same number as before.
+var frameCount = path is null
+    ? options.FrameCount
+    : Math.Max(1, (int)Math.Round(options.Fps * path.TotalSeconds));
 var frameSeconds = 1.0 / options.Fps;
 
 // ---- where the camera points --------------------------------------------------------------
@@ -343,13 +393,31 @@ if (path is null) engine.Camera.Bearing = startBearing;
 
 double BearingAt(int frame)
 {
-    var basis = startBearing;
-    if (path is not null && options.Bearing is null)
-    {
-        var t = frameCount == 1 ? 0 : frame / (double)(frameCount - 1);
-        basis = path.At(t).BearingDegrees;
-    }
+    var basis = path is null ? startBearing : StateAt(frame).BearingDegrees;
     return FlightBearing.At(frame, basis, options.SpinDegreesPerSecond, frameSeconds);
+}
+
+TourState StateAt(int frame) =>
+    path!.StateAt(frameCount == 1 ? 0 : frame / (double)(frameCount - 1));
+
+// Everything a frame's camera does, in one place, called by the warm-up and by the recording
+// alike.
+//
+// The warm-up used to set only the centre and the heading. That was already enough to break a
+// spin — the two warm passes of a self test differed on six frames of eight, because the warm-up
+// was loading ground the recording never looked at — and a tour that changes its tilt or its
+// scale from leg to leg makes it worse: the warm-up would load what a 55-degree view of a city
+// needs and the recording would then ask for a near-vertical view of a glacier.
+void AimCamera(int frame)
+{
+    if (path is null) { engine.Camera.Bearing = BearingAt(frame); return; }
+    var state = StateAt(frame);
+    engine.Camera.CenterX = state.Position.X;
+    engine.Camera.CenterY = state.Position.Y;
+    engine.Camera.Bearing = FlightBearing.At(
+        frame, state.BearingDegrees, options.SpinDegreesPerSecond, frameSeconds);
+    if (state.PitchDegrees is { } pitch) engine.Camera.Pitch = pitch;
+    if (state.ResolutionUnits is { } resolution) engine.Camera.Resolution = resolution;
 }
 
 // One buffer, filled by whichever backend is running, top row first either way.
@@ -394,10 +462,7 @@ if (path is not null)
         // looks, and the first pass loads that ground as it goes — which is exactly what the
         // self test caught: --spin alone made two warm passes differ on six frames of eight.
         var frame = (int)Math.Round(i * (frameCount - 1) / (double)Math.Max(steps - 1, 1));
-        var (position, _) = path.At(frameCount == 1 ? 0 : frame / (double)(frameCount - 1));
-        engine.Camera.CenterX = position.X;
-        engine.Camera.CenterY = position.Y;
-        engine.Camera.Bearing = BearingAt(frame);
+        AimCamera(frame);
         Settle(engine, options, occludersPending);
     }
 }
@@ -438,17 +503,25 @@ var pass = options.SelfTest ? 1 : 0;
 
 while (true)
 {
+// Every pass opens from the same view, drawn and thrown away.
+//
+// Frame zero does not follow nothing: it follows the warm-up on the first pass and the last
+// frame of the pass before on the others, and those are different places. Streaming takes a
+// few frames to catch up with a jump that big, which is why two warm passes of a short render
+// used to disagree on exactly their first three frames and agree on everything after — and why
+// the disagreement went away as soon as the render was long enough for the cache to converge
+// before the pass ended. Settling here, where the recording is about to start, makes the state
+// the first real frame is drawn from the same every time.
+for (var i = 0; i < 4; i++)
+{
+    AimCamera(0);
+    Settle(engine, options, occludersPending);
+    engine.RenderFrame(0, options.Width, options.Height, 1.0, 0);
+}
+
 for (var frame = 0; frame < frameCount; frame++)
 {
-    var t = frameCount == 1 ? 0 : frame / (double)(frameCount - 1);
-
-    if (path is not null)
-    {
-        var (position, _) = path.At(t);
-        engine.Camera.CenterX = position.X;
-        engine.Camera.CenterY = position.Y;
-    }
-    engine.Camera.Bearing = BearingAt(frame);
+    AimCamera(frame);
     if (options.Sun)
         engine.Sun.SetTime(sunStart + TimeSpan.FromSeconds(frame * frameSeconds * options.SunSpeed));
 
@@ -461,6 +534,16 @@ for (var frame = 0; frame < frameCount; frame++)
     if (settled) settledFrames++; else impatientFrames++;
 
     capture(frameBytes);
+
+    // Lettered here, after the card has handed the frame back and before anything reads it: the
+    // hash a self test takes, the raw stream and the PNGs all see the same pixels. Drawing it
+    // any later would letter the video and not the self test, which is the one place a mistake
+    // in it would be caught.
+    if (options.Titles && path is not null)
+    {
+        var titled = StateAt(frame);
+        TitleOverlay.Draw(frameBytes, options.Width, options.Height, titled.Title, titled.TitleOpacity);
+    }
 
     if (options.SelfTest)
     {
@@ -529,6 +612,7 @@ if (options.SelfTest)
     var same = firstPass is not null && firstPass.Length == hashes.Count;
     var firstDifference = -1;
     var differing = 0;
+    var differingFrames = new List<int>();
     if (same)
     {
         for (var i = 0; i < hashes.Count; i++)
@@ -536,11 +620,13 @@ if (options.SelfTest)
             {
                 if (firstDifference < 0) firstDifference = i;
                 differing++;
+                if (differingFrames.Count < 12) differingFrames.Add(i);
             }
         same = differing == 0;
     }
     if (!same && firstDifference >= 0)
-        Log($"  {differing} of {hashes.Count} frames differ, from frame {firstDifference}");
+        Log($"  {differing} of {hashes.Count} frames differ: "
+          + string.Join(", ", differingFrames) + (differing > differingFrames.Count ? ", ..." : ""));
 
     var moved = hashes.Count > 1 && hashes[0] != hashes[^1];
     Log($"self test: {hashes.Count} frames");

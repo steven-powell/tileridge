@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Xunit;
 using Mapsui;
 using MapGl.Scene;
@@ -303,5 +304,299 @@ public class CameraTourTests
     public void A_file_of_nothing_but_pins_cannot_be_flown()
     {
         Assert.Null(CameraTour.AllLines([Pin(0, 0), Pin(1000, 1000)]));
+    }
+}
+
+/// <summary>
+/// What a tour file's own camera directions do.
+///
+/// Every shape here is built the way a loaded file builds one — properties as JsonElement boxed
+/// into object — so these go through the same parsing a GeoJSON file does rather than past it.
+/// </summary>
+public class TourDirectionsTests
+{
+    private static MapShape Line(string? json, params (double X, double Y)[] points) => new()
+    {
+        Kind = ShapeKind.Polyline,
+        Points = points.Select(p => new MPoint(p.X, p.Y)).ToList(),
+        Properties = Properties(json),
+    };
+
+    private static MapShape Pin(double x, double y, string? json) => new()
+    {
+        Kind = ShapeKind.Point,
+        Points = [new MPoint(x, y)],
+        Properties = Properties(json),
+    };
+
+    private static IReadOnlyDictionary<string, object?>? Properties(string? json)
+    {
+        if (json is null) return null;
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.EnumerateObject()
+            .ToDictionary(p => p.Name, p => (object?)p.Value.Clone());
+    }
+
+    // Two short legs a long way apart, so a heading taken across the gap would read due east.
+    private static MapShape West(string? json) => Line(json, (0, 0), (0, 1000));
+    private static MapShape East(string? json) => Line(json, (1_000_000, 0), (1_000_000, 1000));
+
+    [Fact]
+    public void A_legs_own_length_makes_the_tour_as_long_as_they_add_up_to()
+    {
+        var tour = CameraTour.AllLines(
+            [West("""{"seconds": 3}"""), East("""{"seconds": 9}""")], secondsWanted: 60);
+
+        Assert.NotNull(tour);
+        Assert.Equal(12, tour.TotalSeconds, 6);
+        Assert.Equal(3, tour.Legs[0].Seconds, 6);
+        Assert.Equal(9, tour.Legs[1].Seconds, 6);
+    }
+
+    [Fact]
+    public void What_is_left_of_the_running_time_is_split_among_the_legs_that_named_none()
+    {
+        var tour = CameraTour.AllLines(
+            [West("""{"seconds": 4}"""), East(null), East(null)], secondsWanted: 10);
+
+        Assert.NotNull(tour);
+        Assert.Equal(10, tour.TotalSeconds, 6);
+        Assert.Equal(4, tour.Legs[0].Seconds, 6);
+        Assert.Equal(3, tour.Legs[1].Seconds, 6);
+        Assert.Equal(3, tour.Legs[2].Seconds, 6);
+    }
+
+    [Fact]
+    public void A_file_that_leaves_no_time_for_its_other_legs_is_refused()
+    {
+        // Rather than silently giving them nothing, or quietly making the video longer than the
+        // command asked for: both of those look like the file working.
+        var thrown = Assert.Throws<ArgumentException>(() => CameraTour.AllLines(
+            [West("""{"seconds": 30}"""), East(null)], secondsWanted: 10));
+        Assert.Contains("30.0s", thrown.Message);
+    }
+
+    [Fact]
+    public void Pitch_is_eased_from_one_end_of_a_leg_to_the_other()
+    {
+        var tour = CameraTour.AllLines([West("""{"pitch": 20, "pitchTo": 70}""")]);
+        Assert.NotNull(tour);
+
+        Assert.Equal(20, tour.StateAt(0).PitchDegrees!.Value, 6);
+        Assert.Equal(45, tour.StateAt(0.5).PitchDegrees!.Value, 6);
+        Assert.Equal(70, tour.StateAt(1).PitchDegrees!.Value, 6);
+    }
+
+    [Fact]
+    public void A_leg_that_asks_for_nothing_leaves_the_camera_alone()
+    {
+        // Null rather than a number: a leg with no directions must not quietly re-assert the
+        // command line's own tilt and scale every frame, because that is how a flag that is
+        // meant to be a default turns into one that cannot be overridden.
+        var tour = CameraTour.AllLines([West(null)], defaultPitch: 55, defaultResolutionUnits: 6);
+        Assert.NotNull(tour);
+        Assert.Null(tour.StateAt(0.5).PitchDegrees);
+        Assert.Null(tour.StateAt(0.5).ResolutionUnits);
+    }
+
+    [Fact]
+    public void The_ground_scale_is_held_in_real_metres_however_far_north_the_leg_is()
+    {
+        // The whole reason the file speaks in metres rather than in the units the camera holds.
+        // A Mercator unit is a real metre at the equator and half of one at sixty degrees north,
+        // so the same number would frame the two at scales a factor of two apart.
+        const double sixtyNorth = 8_399_737.9;
+        var equator = CameraTour.AllLines([Line("""{"metresPerPixel": 10}""", (0, 0), (0, 1000))]);
+        var northern = CameraTour.AllLines(
+            [Line("""{"metresPerPixel": 10}""", (0, sixtyNorth), (0, sixtyNorth + 1000))]);
+
+        Assert.NotNull(equator);
+        Assert.NotNull(northern);
+        Assert.Equal(10, equator.StateAt(0).ResolutionUnits!.Value, 2);
+        Assert.Equal(20, northern.StateAt(0).ResolutionUnits!.Value, 1);
+    }
+
+    [Fact]
+    public void A_spin_is_counted_from_its_own_legs_start_rather_than_the_videos()
+    {
+        // Otherwise the second place in a tour opens already turned by however much the first
+        // one spun, which is both wrong and impossible to write a file against.
+        var tour = CameraTour.AllLines(
+            [West("""{"seconds": 4, "spin": 45, "bearing": 0}"""),
+             East("""{"seconds": 4, "spin": 45, "bearing": 0}""")]);
+        Assert.NotNull(tour);
+        Assert.Equal(8, tour.TotalSeconds, 6);
+
+        // Half way through the first leg: two seconds of turning.
+        Assert.Equal(90, tour.StateAt(0.25).BearingDegrees, 3);
+        // The same point of the second leg reads the same, not 90 degrees further on.
+        Assert.Equal(90, tour.StateAt(0.75).BearingDegrees, 3);
+    }
+
+    [Fact]
+    public void A_pin_that_carries_directions_holds_over_one_spot()
+    {
+        var tour = CameraTour.AllLines(
+            [West(null), Pin(500_000, 250_000, """{"spin": 90, "bearing": 10}""")]);
+
+        Assert.NotNull(tour);
+        Assert.Equal(2, tour.LegCount);
+
+        // The holding leg is the second half of the tour, and it does not move.
+        var early = tour.StateAt(0.6);
+        var late = tour.StateAt(0.9);
+        Assert.Equal(500_000, early.Position.X, 6);
+        Assert.Equal(250_000, early.Position.Y, 6);
+        Assert.Equal(early.Position.X, late.Position.X, 6);
+        Assert.Equal(early.Position.Y, late.Position.Y, 6);
+        // It turns, which is the whole point of holding.
+        Assert.NotEqual(early.BearingDegrees, late.BearingDegrees, 3);
+    }
+
+    [Fact]
+    public void A_pin_that_carries_nothing_is_still_only_a_pin()
+    {
+        var tour = CameraTour.AllLines([West(null), Pin(500_000, 250_000, """{"name": "Here"}""")]);
+
+        Assert.NotNull(tour);
+        Assert.Equal(1, tour.LegCount);
+    }
+
+    [Fact]
+    public void A_title_fades_in_and_out_inside_the_time_it_was_given()
+    {
+        Assert.Equal(0, CameraTour.TitleOpacity(0, 4), 6);
+        Assert.Equal(1, CameraTour.TitleOpacity(2, 4), 6);
+        Assert.Equal(0, CameraTour.TitleOpacity(4, 4), 6);
+        Assert.InRange(CameraTour.TitleOpacity(0.2, 4), 0.05, 0.95);
+        Assert.InRange(CameraTour.TitleOpacity(3.8, 4), 0.05, 0.95);
+        // And is simply absent once its time is up, rather than reappearing.
+        Assert.Equal(0, CameraTour.TitleOpacity(9, 4), 6);
+    }
+
+    [Fact]
+    public void A_title_never_outlives_the_leg_it_belongs_to()
+    {
+        // Asked to stay for longer than the leg lasts, it would otherwise be cut off mid-word
+        // by the jump to the next place.
+        var tour = CameraTour.AllLines(
+            [West("""{"seconds": 2, "title": "Here", "titleSeconds": 30}"""), East(null)],
+            secondsWanted: 6);
+
+        Assert.NotNull(tour);
+        var atTheCut = tour.StateAt(2.0 / tour.TotalSeconds - 1e-9);
+        Assert.Equal("Here", atTheCut.Title);
+        Assert.Equal(0, atTheCut.TitleOpacity, 2);
+    }
+
+    [Fact]
+    public void Easing_changes_the_pace_without_changing_where_the_leg_starts_or_ends()
+    {
+        var steady = CameraTour.AllLines([West("""{"ease": "linear"}""")]);
+        var eased = CameraTour.AllLines([West("""{"ease": "in-out"}""")]);
+        Assert.NotNull(steady);
+        Assert.NotNull(eased);
+
+        foreach (var end in new[] { 0.0, 1.0 })
+            Assert.Equal(steady.StateAt(end).Position.Y, eased.StateAt(end).Position.Y, 6);
+
+        // Away from the ends it is behind, then ahead: it starts from rest and comes to rest.
+        Assert.True(eased.StateAt(0.25).Position.Y < steady.StateAt(0.25).Position.Y);
+        Assert.True(eased.StateAt(0.75).Position.Y > steady.StateAt(0.75).Position.Y);
+        // And the middle is where it always was.
+        Assert.Equal(steady.StateAt(0.5).Position.Y, eased.StateAt(0.5).Position.Y, 6);
+    }
+
+    [Fact]
+    public void A_key_is_matched_whatever_its_punctuation_or_spelling_of_metre()
+    {
+        var tour = CameraTour.AllLines(
+            [West("""{"Title-Seconds": 2, "title": "Here", "meters_per_pixel": 25, "PitchTo": 30}""")]);
+
+        Assert.NotNull(tour);
+        var state = tour.StateAt(0.5);
+        Assert.Equal("Here", state.Title);
+        Assert.Equal(25, state.ResolutionUnits!.Value, 1);
+        Assert.NotNull(state.PitchDegrees);
+    }
+
+    [Fact]
+    public void A_direction_that_makes_no_sense_is_refused_rather_than_ignored()
+    {
+        Assert.Throws<ArgumentException>(() => CameraTour.AllLines([West("""{"ease": "sideways"}""")]));
+        Assert.Throws<ArgumentException>(() => CameraTour.AllLines([West("""{"seconds": -4}""")]));
+        Assert.Throws<ArgumentException>(() => CameraTour.AllLines([West("""{"metresPerPixel": 0}""")]));
+    }
+}
+
+/// <summary>What the lettering does to a finished frame.</summary>
+public class TitleOverlayTests
+{
+    private static byte[] Frame(int width, int height)
+    {
+        var rgba = new byte[width * height * 4];
+        for (var i = 0; i < width * height; i++)
+        {
+            rgba[i * 4] = 40; rgba[i * 4 + 1] = 90; rgba[i * 4 + 2] = 60; rgba[i * 4 + 3] = 255;
+        }
+        return rgba;
+    }
+
+    private static int Changed(byte[] before, byte[] after)
+    {
+        var count = 0;
+        for (var i = 0; i < before.Length; i += 4)
+            if (before[i] != after[i] || before[i + 1] != after[i + 1] || before[i + 2] != after[i + 2])
+                count++;
+        return count;
+    }
+
+    [Fact]
+    public void Lettering_marks_the_frame_and_leaves_every_pixel_opaque()
+    {
+        var frame = Frame(480, 270);
+        var before = frame.ToArray();
+        TitleOverlay.Draw(frame, 480, 270, "Toronto", 1.0);
+
+        Assert.True(Changed(before, frame) > 500, "nothing was lettered");
+        // A raw RGBA stream is handed to an encoder as opaque video. Lettering that left holes
+        // in the alpha channel would show up only once it had been encoded.
+        for (var i = 3; i < frame.Length; i += 4) Assert.Equal(255, frame[i]);
+    }
+
+    [Fact]
+    public void Nothing_is_drawn_when_there_is_nothing_to_say_or_no_way_to_see_it()
+    {
+        foreach (var (text, opacity) in new (string?, double)[]
+                 { (null, 1.0), ("", 1.0), ("   ", 1.0), ("Toronto", 0), ("Toronto", -1) })
+        {
+            var frame = Frame(320, 180);
+            var before = frame.ToArray();
+            TitleOverlay.Draw(frame, 320, 180, text, opacity);
+            Assert.Equal(0, Changed(before, frame));
+        }
+    }
+
+    [Fact]
+    public void A_fading_title_marks_fewer_pixels_than_a_solid_one()
+    {
+        var solid = Frame(480, 270);
+        var faint = Frame(480, 270);
+        var blank = solid.ToArray();
+        TitleOverlay.Draw(solid, 480, 270, "Toronto", 1.0);
+        TitleOverlay.Draw(faint, 480, 270, "Toronto", 0.15);
+
+        // The same lettering either way, so the same pixels are touched; what differs is how far
+        // each one moved from the picture underneath it.
+        var solidDistance = 0L;
+        var faintDistance = 0L;
+        for (var i = 0; i < blank.Length; i += 4)
+        {
+            solidDistance += Math.Abs(solid[i] - blank[i]);
+            faintDistance += Math.Abs(faint[i] - blank[i]);
+        }
+        Assert.True(faintDistance > 0, "a title at 0.15 was not drawn at all");
+        Assert.True(faintDistance < solidDistance / 3,
+            $"a title at 0.15 moved the picture {faintDistance} against {solidDistance} at full strength");
     }
 }
