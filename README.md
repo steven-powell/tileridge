@@ -1829,7 +1829,11 @@ Two tour files ship with the repo, and `D:\Dev\Demo\mapsgui3d_canada.cmd` and
 | `samples/Shared/paths/canada-tour.geojson` | seven downtowns and four of the Rockies, west to east | 77.5 s |
 | `samples/Shared/paths/world-tour.geojson` | twelve places on five continents, the Grand Canyon to Sydney | 82.5 s |
 
-![Vancouver from the Canada tour: Esri aerial imagery with the buildings streamed from OpenFreeMap](docs/canada-tour.png)
+![Mount Robson, lettered, a third of the way through the orbit the tour file asks for](docs/robson-orbit.png)
+
+*Mount Robson, pulled back out of `canada.mp4`. The leg is a Point with a `bearing` and a `spin`,
+so the camera holds over the peak and swings a quarter of the way round it; the title is drawn
+into the frame after the card has handed it back, which is why both backends letter identically.*
 
 ```
 MapGl.Render --path samples/Shared/paths/canada-tour.geojson --all-lines ^
