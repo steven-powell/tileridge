@@ -4,6 +4,16 @@
     {
       "type": "Feature",
       "id": "Vancouver — Coal Harbour",
+      "properties": {
+        "name": "Vancouver — Coal Harbour",
+        "description": "2600 m arc over the landmark, approaching on 330°, turning 40°",
+        "title": "Vancouver",
+        "seconds": 6.5,
+        "metresPerPixel": 1.25,
+        "pitch": 58,
+        "stroke": "#ff5926",
+        "stroke-width": 4
+      },
       "geometry": {
         "type": "LineString",
         "coordinates": [
@@ -248,17 +258,824 @@
             49.2979181
           ]
         ]
-      },
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "Mount Robson — orbit",
       "properties": {
-        "name": "Vancouver — Coal Harbour",
-        "description": "2600 m arc over the landmark, approaching on 330°, turning 40°",
+        "name": "Mount Robson",
+        "description": "a quarter turn around the peak, held in one place",
+        "title": "Mount Robson",
+        "seconds": 8,
+        "bearing": 170,
+        "spin": 12,
+        "pitch": 48,
+        "metresPerPixel": 7.2
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -119.1561,
+          53.1069
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "Athabasca Glacier",
+      "properties": {
+        "name": "Athabasca Glacier",
+        "description": "3 km down the tongue, from rest to rest",
+        "title": "Athabasca Glacier",
+        "seconds": 8,
+        "ease": "in-out",
+        "pitch": 50,
+        "metresPerPixel": 4.9,
         "stroke": "#ff5926",
         "stroke-width": 4
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -117.2229627,
+            52.2017373
+          ],
+          [
+            -117.223608,
+            52.2015089
+          ],
+          [
+            -117.2242534,
+            52.2012806
+          ],
+          [
+            -117.2248987,
+            52.2010522
+          ],
+          [
+            -117.225544,
+            52.2008238
+          ],
+          [
+            -117.2261894,
+            52.2005954
+          ],
+          [
+            -117.2268347,
+            52.200367
+          ],
+          [
+            -117.22748,
+            52.2001386
+          ],
+          [
+            -117.2281254,
+            52.1999103
+          ],
+          [
+            -117.2287707,
+            52.1996819
+          ],
+          [
+            -117.229416,
+            52.1994535
+          ],
+          [
+            -117.2300614,
+            52.1992251
+          ],
+          [
+            -117.2307067,
+            52.1989967
+          ],
+          [
+            -117.231352,
+            52.1987683
+          ],
+          [
+            -117.2319974,
+            52.19854
+          ],
+          [
+            -117.2326427,
+            52.1983116
+          ],
+          [
+            -117.233288,
+            52.1980832
+          ],
+          [
+            -117.2339333,
+            52.1978548
+          ],
+          [
+            -117.2345787,
+            52.1976264
+          ],
+          [
+            -117.235224,
+            52.197398
+          ],
+          [
+            -117.2358693,
+            52.1971696
+          ],
+          [
+            -117.2365147,
+            52.1969413
+          ],
+          [
+            -117.23716,
+            52.1967129
+          ],
+          [
+            -117.2378053,
+            52.1964845
+          ],
+          [
+            -117.2384507,
+            52.1962561
+          ],
+          [
+            -117.239096,
+            52.1960277
+          ],
+          [
+            -117.2397413,
+            52.1957993
+          ],
+          [
+            -117.2403867,
+            52.195571
+          ],
+          [
+            -117.241032,
+            52.1953426
+          ],
+          [
+            -117.2416773,
+            52.1951142
+          ],
+          [
+            -117.2423227,
+            52.1948858
+          ],
+          [
+            -117.242968,
+            52.1946574
+          ],
+          [
+            -117.2436133,
+            52.194429
+          ],
+          [
+            -117.2442587,
+            52.1942007
+          ],
+          [
+            -117.244904,
+            52.1939723
+          ],
+          [
+            -117.2455493,
+            52.1937439
+          ],
+          [
+            -117.2461947,
+            52.1935155
+          ],
+          [
+            -117.24684,
+            52.1932871
+          ],
+          [
+            -117.2474853,
+            52.1930587
+          ],
+          [
+            -117.2481307,
+            52.1928304
+          ],
+          [
+            -117.248776,
+            52.192602
+          ],
+          [
+            -117.2494213,
+            52.1923736
+          ],
+          [
+            -117.2500667,
+            52.1921452
+          ],
+          [
+            -117.250712,
+            52.1919168
+          ],
+          [
+            -117.2513573,
+            52.1916884
+          ],
+          [
+            -117.2520026,
+            52.19146
+          ],
+          [
+            -117.252648,
+            52.1912317
+          ],
+          [
+            -117.2532933,
+            52.1910033
+          ],
+          [
+            -117.2539386,
+            52.1907749
+          ],
+          [
+            -117.254584,
+            52.1905465
+          ],
+          [
+            -117.2552293,
+            52.1903181
+          ],
+          [
+            -117.2558746,
+            52.1900897
+          ],
+          [
+            -117.25652,
+            52.1898614
+          ],
+          [
+            -117.2571653,
+            52.189633
+          ],
+          [
+            -117.2578106,
+            52.1894046
+          ],
+          [
+            -117.258456,
+            52.1891762
+          ],
+          [
+            -117.2591013,
+            52.1889478
+          ],
+          [
+            -117.2597466,
+            52.1887194
+          ],
+          [
+            -117.260392,
+            52.1884911
+          ],
+          [
+            -117.2610373,
+            52.1882627
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "Peyto Lake",
+      "properties": {
+        "name": "Peyto Lake",
+        "description": "tilting up from overhead as it crosses the lake",
+        "title": "Peyto Lake",
+        "seconds": 8,
+        "pitch": 30,
+        "pitchTo": 58,
+        "metresPerPixel": 2.5,
+        "ease": "in-out",
+        "stroke": "#ff5926",
+        "stroke-width": 4
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -116.5298435,
+            51.7248399
+          ],
+          [
+            -116.5295353,
+            51.7245647
+          ],
+          [
+            -116.5292312,
+            51.7242878
+          ],
+          [
+            -116.528931,
+            51.7240092
+          ],
+          [
+            -116.5286348,
+            51.723729
+          ],
+          [
+            -116.5283426,
+            51.7234471
+          ],
+          [
+            -116.5280545,
+            51.7231637
+          ],
+          [
+            -116.5277704,
+            51.7228787
+          ],
+          [
+            -116.5274905,
+            51.7225921
+          ],
+          [
+            -116.5272146,
+            51.7223041
+          ],
+          [
+            -116.5269429,
+            51.7220145
+          ],
+          [
+            -116.5266754,
+            51.7217234
+          ],
+          [
+            -116.526412,
+            51.7214309
+          ],
+          [
+            -116.5261528,
+            51.7211369
+          ],
+          [
+            -116.5258979,
+            51.7208415
+          ],
+          [
+            -116.5256472,
+            51.7205447
+          ],
+          [
+            -116.5254007,
+            51.7202466
+          ],
+          [
+            -116.5251585,
+            51.7199471
+          ],
+          [
+            -116.5249207,
+            51.7196463
+          ],
+          [
+            -116.5246871,
+            51.7193442
+          ],
+          [
+            -116.5244579,
+            51.7190409
+          ],
+          [
+            -116.5242331,
+            51.7187362
+          ],
+          [
+            -116.5240126,
+            51.7184304
+          ],
+          [
+            -116.5237965,
+            51.7181234
+          ],
+          [
+            -116.5235848,
+            51.7178151
+          ],
+          [
+            -116.5233775,
+            51.7175058
+          ],
+          [
+            -116.5231747,
+            51.7171953
+          ],
+          [
+            -116.5229763,
+            51.7168837
+          ],
+          [
+            -116.5227824,
+            51.716571
+          ],
+          [
+            -116.522593,
+            51.7162573
+          ],
+          [
+            -116.5224081,
+            51.7159425
+          ],
+          [
+            -116.5222277,
+            51.7156267
+          ],
+          [
+            -116.5220518,
+            51.71531
+          ],
+          [
+            -116.5218805,
+            51.7149923
+          ],
+          [
+            -116.5217138,
+            51.7146737
+          ],
+          [
+            -116.5215516,
+            51.7143541
+          ],
+          [
+            -116.521394,
+            51.7140337
+          ],
+          [
+            -116.5212409,
+            51.7137124
+          ],
+          [
+            -116.5210925,
+            51.7133903
+          ],
+          [
+            -116.5209487,
+            51.7130674
+          ],
+          [
+            -116.5208096,
+            51.7127438
+          ],
+          [
+            -116.5206751,
+            51.7124193
+          ],
+          [
+            -116.5205452,
+            51.7120942
+          ],
+          [
+            -116.52042,
+            51.7117683
+          ],
+          [
+            -116.5202995,
+            51.7114418
+          ],
+          [
+            -116.5201836,
+            51.7111146
+          ],
+          [
+            -116.5200725,
+            51.7107868
+          ],
+          [
+            -116.519966,
+            51.7104584
+          ],
+          [
+            -116.5198643,
+            51.7101294
+          ],
+          [
+            -116.5197672,
+            51.7097999
+          ],
+          [
+            -116.5196749,
+            51.7094699
+          ],
+          [
+            -116.5195874,
+            51.7091393
+          ],
+          [
+            -116.5195045,
+            51.7088083
+          ],
+          [
+            -116.5194264,
+            51.7084769
+          ],
+          [
+            -116.5193531,
+            51.708145
+          ],
+          [
+            -116.5192845,
+            51.7078127
+          ],
+          [
+            -116.5192207,
+            51.7074801
+          ],
+          [
+            -116.5191616,
+            51.7071472
+          ],
+          [
+            -116.5191073,
+            51.7068139
+          ],
+          [
+            -116.5190578,
+            51.7064803
+          ]
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "Moraine Lake",
+      "properties": {
+        "name": "Moraine Lake",
+        "description": "closing in on the lake under the Ten Peaks",
+        "title": "Moraine Lake",
+        "seconds": 8,
+        "metresPerPixel": 2.6,
+        "metresPerPixelTo": 1.7,
+        "pitch": 52,
+        "ease": "in-out",
+        "stroke": "#ff5926",
+        "stroke-width": 4
+      },
+      "geometry": {
+        "type": "LineString",
+        "coordinates": [
+          [
+            -116.1785456,
+            51.3288413
+          ],
+          [
+            -116.1788639,
+            51.3287007
+          ],
+          [
+            -116.1791802,
+            51.3285583
+          ],
+          [
+            -116.1794945,
+            51.3284142
+          ],
+          [
+            -116.1798067,
+            51.3282683
+          ],
+          [
+            -116.1801169,
+            51.3281207
+          ],
+          [
+            -116.1804249,
+            51.3279714
+          ],
+          [
+            -116.1807308,
+            51.3278204
+          ],
+          [
+            -116.1810346,
+            51.3276677
+          ],
+          [
+            -116.1813361,
+            51.3275134
+          ],
+          [
+            -116.1816355,
+            51.3273573
+          ],
+          [
+            -116.1819326,
+            51.3271996
+          ],
+          [
+            -116.1822275,
+            51.3270403
+          ],
+          [
+            -116.1825201,
+            51.3268793
+          ],
+          [
+            -116.1828104,
+            51.3267168
+          ],
+          [
+            -116.1830984,
+            51.3265526
+          ],
+          [
+            -116.1833841,
+            51.3263868
+          ],
+          [
+            -116.1836674,
+            51.3262195
+          ],
+          [
+            -116.1839483,
+            51.3260505
+          ],
+          [
+            -116.1842268,
+            51.3258801
+          ],
+          [
+            -116.1845028,
+            51.3257081
+          ],
+          [
+            -116.1847764,
+            51.3255346
+          ],
+          [
+            -116.1850476,
+            51.3253595
+          ],
+          [
+            -116.1853162,
+            51.325183
+          ],
+          [
+            -116.1855823,
+            51.325005
+          ],
+          [
+            -116.1858459,
+            51.3248255
+          ],
+          [
+            -116.1861069,
+            51.3246445
+          ],
+          [
+            -116.1863653,
+            51.3244622
+          ],
+          [
+            -116.1866212,
+            51.3242784
+          ],
+          [
+            -116.1868744,
+            51.3240931
+          ],
+          [
+            -116.187125,
+            51.3239065
+          ],
+          [
+            -116.1873729,
+            51.3237185
+          ],
+          [
+            -116.1876181,
+            51.3235292
+          ],
+          [
+            -116.1878606,
+            51.3233384
+          ],
+          [
+            -116.1881005,
+            51.3231464
+          ],
+          [
+            -116.1883375,
+            51.322953
+          ],
+          [
+            -116.1885719,
+            51.3227583
+          ],
+          [
+            -116.1888034,
+            51.3225623
+          ],
+          [
+            -116.1890322,
+            51.3223651
+          ],
+          [
+            -116.1892581,
+            51.3221666
+          ],
+          [
+            -116.1894813,
+            51.3219668
+          ],
+          [
+            -116.1897015,
+            51.3217658
+          ],
+          [
+            -116.189919,
+            51.3215636
+          ],
+          [
+            -116.1901335,
+            51.3213602
+          ],
+          [
+            -116.1903451,
+            51.3211556
+          ],
+          [
+            -116.1905539,
+            51.3209499
+          ],
+          [
+            -116.1907596,
+            51.320743
+          ],
+          [
+            -116.1909625,
+            51.320535
+          ],
+          [
+            -116.1911624,
+            51.3203258
+          ],
+          [
+            -116.1913593,
+            51.3201156
+          ],
+          [
+            -116.1915532,
+            51.3199042
+          ],
+          [
+            -116.1917441,
+            51.3196918
+          ],
+          [
+            -116.191932,
+            51.3194784
+          ],
+          [
+            -116.1921168,
+            51.3192639
+          ],
+          [
+            -116.1922986,
+            51.3190484
+          ],
+          [
+            -116.1924773,
+            51.3188319
+          ],
+          [
+            -116.192653,
+            51.3186144
+          ],
+          [
+            -116.1928255,
+            51.318396
+          ],
+          [
+            -116.192995,
+            51.3181766
+          ],
+          [
+            -116.1931613,
+            51.3179563
+          ]
+        ]
       }
     },
     {
       "type": "Feature",
       "id": "Calgary — downtown",
+      "properties": {
+        "name": "Calgary — downtown",
+        "description": "2600 m arc over the landmark, approaching on 15°, turning 45°",
+        "title": "Calgary",
+        "seconds": 6.5,
+        "metresPerPixel": 1.25,
+        "pitch": 58,
+        "stroke": "#ff5926",
+        "stroke-width": 4
+      },
       "geometry": {
         "type": "LineString",
         "coordinates": [
@@ -503,17 +1320,21 @@
             51.0574066
           ]
         ]
-      },
-      "properties": {
-        "name": "Calgary — downtown",
-        "description": "2600 m arc over the landmark, approaching on 15°, turning 45°",
-        "stroke": "#ff5926",
-        "stroke-width": 4
       }
     },
     {
       "type": "Feature",
       "id": "Toronto — CN Tower",
+      "properties": {
+        "name": "Toronto — CN Tower",
+        "description": "2600 m arc over the landmark, approaching on 60°, turning 45°",
+        "title": "Toronto",
+        "seconds": 6.5,
+        "metresPerPixel": 1.25,
+        "pitch": 58,
+        "stroke": "#ff5926",
+        "stroke-width": 4
+      },
       "geometry": {
         "type": "LineString",
         "coordinates": [
@@ -758,17 +1579,21 @@
             43.6463297
           ]
         ]
-      },
-      "properties": {
-        "name": "Toronto — CN Tower",
-        "description": "2600 m arc over the landmark, approaching on 60°, turning 45°",
-        "stroke": "#ff5926",
-        "stroke-width": 4
       }
     },
     {
       "type": "Feature",
       "id": "Niagara Falls",
+      "properties": {
+        "name": "Niagara Falls",
+        "description": "2200 m arc over the landmark, approaching on 20°, turning -50°",
+        "title": "Niagara Falls",
+        "seconds": 6.5,
+        "metresPerPixel": 1.25,
+        "pitch": 58,
+        "stroke": "#ff5926",
+        "stroke-width": 4
+      },
       "geometry": {
         "type": "LineString",
         "coordinates": [
@@ -1013,17 +1838,21 @@
             43.0887194
           ]
         ]
-      },
-      "properties": {
-        "name": "Niagara Falls",
-        "description": "2200 m arc over the landmark, approaching on 20°, turning -50°",
-        "stroke": "#ff5926",
-        "stroke-width": 4
       }
     },
     {
       "type": "Feature",
       "id": "Ottawa — Parliament Hill",
+      "properties": {
+        "name": "Ottawa — Parliament Hill",
+        "description": "2600 m arc over the landmark, approaching on 75°, turning 40°",
+        "title": "Ottawa",
+        "seconds": 6.5,
+        "metresPerPixel": 1.25,
+        "pitch": 58,
+        "stroke": "#ff5926",
+        "stroke-width": 4
+      },
       "geometry": {
         "type": "LineString",
         "coordinates": [
@@ -1268,17 +2097,21 @@
             45.4246126
           ]
         ]
-      },
-      "properties": {
-        "name": "Ottawa — Parliament Hill",
-        "description": "2600 m arc over the landmark, approaching on 75°, turning 40°",
-        "stroke": "#ff5926",
-        "stroke-width": 4
       }
     },
     {
       "type": "Feature",
       "id": "Montréal — downtown",
+      "properties": {
+        "name": "Montréal — downtown",
+        "description": "2600 m arc over the landmark, approaching on 135°, turning 40°",
+        "title": "Montréal",
+        "seconds": 6.5,
+        "metresPerPixel": 1.25,
+        "pitch": 58,
+        "stroke": "#ff5926",
+        "stroke-width": 4
+      },
       "geometry": {
         "type": "LineString",
         "coordinates": [
@@ -1523,17 +2356,21 @@
             45.4924824
           ]
         ]
-      },
-      "properties": {
-        "name": "Montréal — downtown",
-        "description": "2600 m arc over the landmark, approaching on 135°, turning 40°",
-        "stroke": "#ff5926",
-        "stroke-width": 4
       }
     },
     {
       "type": "Feature",
       "id": "Québec — Vieux-Québec",
+      "properties": {
+        "name": "Québec — Vieux-Québec",
+        "description": "2200 m arc over the landmark, approaching on 55°, turning -40°",
+        "title": "Québec City",
+        "seconds": 6.5,
+        "metresPerPixel": 1.25,
+        "pitch": 58,
+        "stroke": "#ff5926",
+        "stroke-width": 4
+      },
       "geometry": {
         "type": "LineString",
         "coordinates": [
@@ -1778,110 +2615,146 @@
             46.8189518
           ]
         ]
-      },
-      "properties": {
-        "name": "Québec — Vieux-Québec",
-        "description": "2200 m arc over the landmark, approaching on 55°, turning -40°",
-        "stroke": "#ff5926",
-        "stroke-width": 4
       }
     },
     {
       "type": "Feature",
       "id": "Vancouver (pin)",
+      "properties": {
+        "name": "Vancouver"
+      },
       "geometry": {
         "type": "Point",
         "coordinates": [
-          -123.12,
-          49.287
+          -123.1201509,
+          49.2871717
         ]
-      },
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "Athabasca Glacier (pin)",
       "properties": {
-        "name": "Vancouver"
+        "name": "Athabasca Glacier"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -117.2423227,
+          52.1948858
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "Peyto Lake (pin)",
+      "properties": {
+        "name": "Peyto Lake"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -116.5224081,
+          51.7159425
+        ]
+      }
+    },
+    {
+      "type": "Feature",
+      "id": "Moraine Lake (pin)",
+      "properties": {
+        "name": "Moraine Lake"
+      },
+      "geometry": {
+        "type": "Point",
+        "coordinates": [
+          -116.187125,
+          51.3239065
+        ]
       }
     },
     {
       "type": "Feature",
       "id": "Calgary (pin)",
+      "properties": {
+        "name": "Calgary"
+      },
       "geometry": {
         "type": "Point",
         "coordinates": [
-          -114.063,
-          51.047
+          -114.0629175,
+          51.047191
         ]
-      },
-      "properties": {
-        "name": "Calgary"
       }
     },
     {
       "type": "Feature",
       "id": "Toronto (pin)",
+      "properties": {
+        "name": "Toronto"
+      },
       "geometry": {
         "type": "Point",
         "coordinates": [
-          -79.3871,
-          43.6426
+          -79.3868627,
+          43.6426984
         ]
-      },
-      "properties": {
-        "name": "Toronto"
       }
     },
     {
       "type": "Feature",
       "id": "Niagara Falls (pin)",
+      "properties": {
+        "name": "Niagara Falls"
+      },
       "geometry": {
         "type": "Point",
         "coordinates": [
-          -79.0742,
-          43.079
+          -79.0741224,
+          43.0791576
         ]
-      },
-      "properties": {
-        "name": "Niagara Falls"
       }
     },
     {
       "type": "Feature",
       "id": "Ottawa (pin)",
+      "properties": {
+        "name": "Ottawa"
+      },
       "geometry": {
         "type": "Point",
         "coordinates": [
-          -75.7003,
-          45.4236
+          -75.7000274,
+          45.4236507
         ]
-      },
-      "properties": {
-        "name": "Ottawa"
       }
     },
     {
       "type": "Feature",
       "id": "Montréal (pin)",
+      "properties": {
+        "name": "Montréal"
+      },
       "geometry": {
         "type": "Point",
         "coordinates": [
-          -73.57,
-          45.502
+          -73.5698009,
+          45.5018596
         ]
-      },
-      "properties": {
-        "name": "Montréal"
       }
     },
     {
       "type": "Feature",
-      "id": "Québec (pin)",
+      "id": "Québec City (pin)",
+      "properties": {
+        "name": "Québec City"
+      },
       "geometry": {
         "type": "Point",
         "coordinates": [
-          -71.208,
-          46.812
+          -71.2078,
+          46.8120965
         ]
-      },
-      "properties": {
-        "name": "Québec"
       }
     }
   ]

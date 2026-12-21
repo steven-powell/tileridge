@@ -1819,35 +1819,88 @@ video into noise. `D:\Dev\Demo\mapsgui3d_render.cmd` does the whole thing for yo
 
 By default the camera flies the longest line in the file, which is what a drawn path or a
 recorded GPX track holds. `--all-lines` flies **every** line instead, in the order the file
-lists them, with a hard cut between each and an equal share of the running time for each.
+lists them, with a hard cut between each.
 
-`samples/Shared/paths/canada-tour.geojson` is one such file: seven places across Canada, west
-to east, a 2.2 to 2.6 km arc over each. `D:\Dev\Demo\mapsgui3d_canada.cmd` renders it.
+Two tour files ship with the repo, and `D:\Dev\Demo\mapsgui3d_canada.cmd` and
+`mapsgui3d_world.cmd` render them:
+
+| File | Legs | Length |
+|---|---|---|
+| `samples/Shared/paths/canada-tour.geojson` | seven downtowns and four of the Rockies, west to east | 77.5 s |
+| `samples/Shared/paths/world-tour.geojson` | twelve places on five continents, the Grand Canyon to Sydney | 82.5 s |
 
 ![Vancouver from the Canada tour: Esri aerial imagery with the buildings streamed from OpenFreeMap](docs/canada-tour.png)
 
 ```
 MapGl.Render --path samples/Shared/paths/canada-tour.geojson --all-lines ^
-             --basemap esri --buildings --no-shapes --resolution 1.8 --pitch 58 ^
-             --width 1280 --height 720 --fps 30 --seconds 56 --out -
+             --basemap esri --buildings --no-shapes ^
+             --width 1280 --height 720 --fps 30 --out -
 ```
 
-**The cuts are not a shortcut, they are the only honest way to do this.** At `--resolution 1.8`
-a 1280-pixel frame is about 1.6 km of ground, and the seven places are 4,260 km end to end.
-Flown as one line over the same 1,680 frames that is 2.5 km a frame — about one and a half frame
-widths — so no two consecutive frames share any ground at all: no tile is ever reused, nothing
-settles, and the result strobes rather than flies. Zooming out far enough to make the hop
-continuous puts the buildings below a pixel, which loses the thing the video is for.
+No `--resolution`, `--pitch` or `--seconds` on that line: the file sets them per leg.
 
-Two consequences of flying by *time* rather than by *distance*. Each leg is on screen as long as
-the next however long its line is, which is what a tour wants and what a single path would not
-do. And a leg's heading is never taken across a cut: the bearing comes from a chord within one
-leg, clamped at that leg's ends, so the frame before a cut faces along the place being left
-rather than swinging towards the next one a thousand kilometres away. A file with one line
-behaves exactly as it did before — same frames, byte for byte.
+**The cuts are not a shortcut, they are the only honest way to do this.** Over a downtown a
+1280-pixel frame is about 1.6 km of ground, and the eleven Canadian places are 4,496 km apart
+end to end. Flown as one line over the same 2,325 frames that is 1.9 km a frame, so no two
+consecutive frames share any ground at all: no tile is ever reused, nothing settles, and the
+result strobes rather than flies. The world tour is 52,964 km and 21 km a frame, more than ten
+frame widths. Zooming out far enough to make either hop continuous puts the buildings below a
+pixel, which loses the thing the video is for.
 
-Shapes with no length are skipped rather than flown, so a tour file can carry a pin per place
-alongside its lines; the Canada file does, and `--markers` stands them up.
+A leg's heading is never taken across a cut: the bearing comes from a chord within one leg,
+clamped at that leg's ends, so the frame before a cut faces along the place being left rather
+than swinging towards the next one a thousand kilometres away.
+
+#### What the file tells the camera
+
+Each leg's GeoJSON `properties` may say what the camera does over it. A file that sets none of
+them flies exactly as it always did — same frames, byte for byte.
+
+| Property | What it does |
+|---|---|
+| `title` | words lettered across the middle of the frame as the leg opens |
+| `titleSeconds` | how long they stay, fades included; default 3.5, never longer than the leg |
+| `seconds` | how long this leg lasts; legs that give none share what is left of `--seconds` |
+| `pitch`, `pitchTo` | camera tilt at the leg's start and end, eased between |
+| `metresPerPixel`, `metresPerPixelTo` | how much ground a pixel covers, eased between, so the view zooms |
+| `spin` | degrees a second added to the heading, counted from this leg's own start |
+| `bearing` | a fixed heading, instead of the direction the line runs in |
+| `ease` | `linear` (default), `in`, `out` or `in-out`: how the leg is paced |
+
+Keys are matched with the punctuation and the case taken out, and an American spelling of metre
+works, so `metresPerPixel`, `meters_per_pixel` and `Metres-Per-Pixel` are one key. A value that
+makes no sense — an unknown `ease`, a negative `seconds` — stops the render with a message
+rather than being ignored. Every leg's resolved state is printed before the first frame, so a
+key that was misspelt shows up as a missing number:
+
+```
+[render]   leg 2: Mount Robson — orbit - 8.0s, holding, pitch 48, 7.20 m/px, bearing 170, spin 12.0deg/s, title "Mount Robson" 3.5s
+[render]   leg 5: Moraine Lake - 8.0s, pitch 52, 2.60->1.70 m/px, ease inout, title "Moraine Lake" 3.5s
+```
+
+**Ground scale is in real metres, not in the Mercator units the camera holds.** The two differ
+by 1/cos(latitude): nothing within one city, a factor of two across a world tour. The same
+number would otherwise frame Singapore and Venice at visibly different scales, and a file
+written while looking at one of them would be wrong for the other.
+
+**A Point that carries any of these becomes a leg that holds over that one spot**, which is how
+a tour orbits a peak rather than crossing it. Mount Robson, Iguazu Falls and the Pyramids of
+Giza are all Points with a `bearing` and a `spin`. A Point that carries none of them is still
+only a pin: both files put one at each place a line flies over, and `--markers` stands them up.
+
+#### Lettering
+
+`title` is drawn on the processor, into the pixels the card has already handed back, rather than
+by the renderer. Both backends therefore letter a frame identically and neither needs a font
+atlas, a glyph shader or a second pipeline — and a title belongs to the video rather than to the
+map, so it must not tilt with the ground or scale with the zoom. It is sized from the frame
+height, outlined so it reads over snow as well as over water, and faded in and out within the
+time the file gave it. `--no-titles` renders the same flight with none of it.
+
+The face is the first of Segoe UI Semibold, Segoe UI, Arial or DejaVu Sans that is actually
+installed — checked by name, because a family that is missing does not come back empty, it comes
+back as the default face under the name you asked for. A script none of those covers will letter
+as empty boxes.
 
 ### Both backends, and everything the window can do
 
@@ -1893,7 +1946,7 @@ case has its own flag, `--no-anisotropy`. The launcher's log line reads `anisotr
 | Markers | `--markers` |
 | Perspective, pitch, bearing, zoom | `--2d`, `--pitch`, `--bearing`, `--resolution` |
 | Go to | `--at LON,LAT` |
-| (no equivalent) | `--all-lines`, a tour of every line in the file |
+| (no equivalent) | `--all-lines`, a tour of every line in the file, with its own tilt, scale, pacing and lettering per leg; `--no-titles` |
 | Rotate the view | `--spin DEG/S` |
 | Follow the real sun, time scale | `--sun`, `--sun-start`, `--sun-speed` |
 | Anisotropy, multisampling, GPU timing | `--anisotropy`, `--msaa`, `--gpu-time` |
