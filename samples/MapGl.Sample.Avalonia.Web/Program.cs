@@ -289,18 +289,14 @@ public class ControlPanel : UserControl
         };
         panel.Children.Add(roads);
 
-        var basemaps = new (string Label, Func<ITileByteSource> Make, double Shade, string Attribution)[]
-        {
-            // Free sources first, and the default. Esri stays selectable.
-            ("Sentinel-2 aerial · world · free", () => Basemaps.Sentinel2Cloudless(), 0.0,
-                Basemaps.Sentinel2CloudlessAttribution),
-            ("OpenStreetMap · world · free", () => MapGl.Interop.MapsuiInterop.OpenStreetMapSource(), 0.7,
-                "(c) OpenStreetMap contributors"),
-            ("Canada NRCan · Canada · free", () => Basemaps.CanadaBaseMap(), 0.5,
-                Basemaps.CanadaBaseMapAttribution),
-            ("USGS Topo · US, z12 world · free", () => Basemaps.UsgsTopo(), 0.6, Basemaps.UsgsTopoAttribution),
-            ("Esri aerial · world · Esri terms", () => Basemaps.EsriWorldImagery(), 0.0, Basemaps.EsriWorldImageryAttribution),
-        };
+        // The basemaps, from the one list every head shares. No disk to cache to in a browser,
+        // so each source is used as the catalogue builds it; what comes from the catalogue is
+        // which basemaps there are, what they are called, what has to be credited and how hard
+        // to shade the ground under each one.
+        var basemaps = BasemapCatalog.All
+            .Select(c => (c.Label, Make: (Func<ITileByteSource>)(() => c.Make(Basemaps.DefaultUserAgent)),
+                          c.Shade, c.Attribution))
+            .ToArray();
         var index = 0;
 
         // Attribution is a licence condition for the default imagery, not decoration, so it is

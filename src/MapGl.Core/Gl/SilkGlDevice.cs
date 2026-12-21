@@ -198,7 +198,9 @@ public sealed class SilkGlDevice : IGlDevice
     {
         var features = new List<GpuFeatureStatus>(4);
 
-        var anisoAsked = Capabilities.SupportsAnisotropy ? $"{_gpu.Anisotropy:0.#}x" : $"{_gpu.Anisotropy:0.#}x";
+        // 1x is what "off" means, so it has to read "off" on both sides: "asked 1x, got off"
+        // counts as a feature the device refused.
+        var anisoAsked = _gpu.Anisotropy > 1f ? $"{_gpu.Anisotropy:0.#}x" : "off";
         features.Add(new GpuFeatureStatus(
             "anisotropy",
             anisoAsked,

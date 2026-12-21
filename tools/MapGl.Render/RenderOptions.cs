@@ -1,6 +1,24 @@
 using System.Globalization;
+using MapGl.Tiles;
 
 namespace MapGl.Render;
+
+/// <summary>Which renderer draws the frames.</summary>
+public enum RenderBackend
+{
+    /// <summary>Desktop OpenGL 3.3 through a hidden window. Works anywhere.</summary>
+    OpenGl,
+
+    /// <summary>
+    /// Vulkan, with no window and no swapchain at all.
+    ///
+    /// Everything the OpenGL backend draws, plus the two things only it can: procedural building
+    /// facades and ray-traced cast shadows. It also sidesteps the compositor entirely, which on
+    /// a machine whose Vulkan or WPF presentation path has gone wrong is the only way to see
+    /// what the renderer is actually drawing.
+    /// </summary>
+    Vulkan,
+}
 
 /// <summary>What to render, read off the command line.</summary>
 public sealed class RenderOptions
@@ -12,15 +30,86 @@ public sealed class RenderOptions
     public int Fps { get; private set; } = 30;
     public double Seconds { get; private set; } = 12;
 
+    public RenderBackend Backend { get; private set; } = RenderBackend.OpenGl;
+
+    /// <summary>
+    /// Turn the Vulkan validation layers on. Off by default, and deliberately.
+    ///
+    /// They need the Vulkan SDK installed, which a machine that only wants to render a video has
+    /// no reason to have — asking for them unconditionally is why the backend comparison tool
+    /// cannot run without it.
+    /// </summary>
+    public bool Validate { get; private set; }
+
     public double Pitch { get; private set; } = 55;
     public double Resolution { get; private set; } = 6;
     public double? Bearing { get; private set; }
 
+    /// <summary>Where to look when there is no path to fly. Longitude and latitude, degrees.</summary>
+    public (double Lon, double Lat)? At { get; private set; }
+
+    /// <summary>Flat and face-on, the way a paper map is drawn, rather than a tilted perspective.</summary>
+    public bool Orthographic { get; private set; }
+
     public bool Terrain { get; private set; } = true;
     public double Exaggeration { get; private set; } = 1.4;
+
+    /// <summary>
+    /// Relief shading strength, 0 to 1. Unset means take whatever suits the basemap.
+    ///
+    /// Aerial photography already carries the sun's own shadows and wants none; the flat-coloured
+    /// basemaps carry no lighting at all and want plenty. The renderer used to set neither, so
+    /// every video came out with the engine's own default regardless of what it was drawing, and
+    /// a view that looked right in the window came out of here shaded differently.
+    /// </summary>
+    public double? Hillshade { get; private set; }
+
+    /// <summary>Fixed light direction, degrees: azimuth clockwise from north, then altitude.</summary>
+    public (double Azimuth, double Altitude)? Light { get; private set; }
+
     public bool Buildings { get; private set; }
     public bool Traffic { get; private set; }
     public bool Shapes { get; private set; } = true;
+
+    /// <summary>Turn the file's Point features into standing pins rather than flat discs.</summary>
+    public bool Markers { get; private set; }
+
+    /// <summary>A baked city's streets, cars and people: a file, or a name under <c>cities/</c>.</summary>
+    public string? City { get; private set; }
+
+    /// <summary>Roads and labels over the basemap, where the chosen basemap has an overlay.</summary>
+    public bool Overlay { get; private set; }
+    public double OverlayOpacity { get; private set; } = 0.85;
+
+    public int Multisampling { get; private set; }
+
+    /// <summary>
+    /// Anisotropic filtering, 1 to 16. Null leaves the engine's own default alone.
+    ///
+    /// Nullable rather than defaulting to 1, because 1 is not "unset" — it is "off", and the
+    /// engine starts at 8. A fixed default of 1 here quietly turned the filtering off on every
+    /// render that did not name it, which on a tilted map is exactly where the ground blurs to
+    /// mush towards the horizon.
+    /// </summary>
+    public double? Anisotropy { get; private set; }
+
+    /// <summary>Procedural windows and floor bands on the buildings, 0 to 1. Vulkan only.</summary>
+    public double Facades { get; private set; }
+
+    /// <summary>Ray-traced cast shadows, 0 to 1. Vulkan with ray query only.</summary>
+    public double Shadows { get; private set; }
+
+    /// <summary>Report the card's own timing of each frame on standard error.</summary>
+    public bool GpuTiming { get; private set; }
+
+    /// <summary>
+    /// Carry on when a requested graphics feature turns out to be unavailable.
+    ///
+    /// Off by default: asking for shadows and silently getting none is four hundred frames of
+    /// wasted render and a video that looks like the feature does nothing. The backends all
+    /// report what they could not do and why, so the default is to say so and stop.
+    /// </summary>
+    public bool BestEffort { get; private set; }
 
     /// <summary>
     /// Render the flight twice and compare, instead of writing anything.
@@ -63,6 +152,10 @@ public sealed class RenderOptions
     public string Basemap { get; private set; } = "sentinel";
     public string UserAgent { get; private set; } = "MapGl-Render/0.1 (+https://github.com/unknown/mapgl)";
 
+    /// <summary>The catalogue entry <see cref="Basemap"/> names.</summary>
+    public BasemapChoice Choice => BasemapCatalog.Find(Basemap)
+        ?? throw new InvalidOperationException($"no basemap \"{Basemap}\"");
+
     public int FrameCount => Math.Max(1, (int)Math.Round(Fps * Seconds));
 
     public static RenderOptions Parse(string[] args)
@@ -74,6 +167,16 @@ public sealed class RenderOptions
                 ? args[++i]
                 : throw new ArgumentException($"{name} needs a value");
             double Number(string name) => double.Parse(Next(name), CultureInfo.InvariantCulture);
+            (double, double) Pair(string name)
+            {
+                var text = Next(name);
+                var parts = text.Split(',', StringSplitOptions.TrimEntries);
+                if (parts.Length != 2
+                    || !double.TryParse(parts[0], CultureInfo.InvariantCulture, out var a)
+                    || !double.TryParse(parts[1], CultureInfo.InvariantCulture, out var b))
+                    throw new ArgumentException($"{name} wants two numbers separated by a comma, as in 315,45; got \"{text}\"");
+                return (a, b);
+            }
 
             switch (args[i])
             {
@@ -83,14 +186,38 @@ public sealed class RenderOptions
                 case "--height": o.Height = (int)Number("--height"); break;
                 case "--fps": o.Fps = (int)Number("--fps"); break;
                 case "--seconds": o.Seconds = Number("--seconds"); break;
+                case "--backend":
+                    o.Backend = Next("--backend").ToLowerInvariant() switch
+                    {
+                        "opengl" or "gl" => RenderBackend.OpenGl,
+                        "vulkan" or "vk" => RenderBackend.Vulkan,
+                        var other => throw new ArgumentException($"--backend wants opengl or vulkan; got \"{other}\""),
+                    };
+                    break;
+                case "--validate": o.Validate = true; break;
                 case "--pitch": o.Pitch = Number("--pitch"); break;
                 case "--resolution": o.Resolution = Number("--resolution"); break;
                 case "--bearing": o.Bearing = Number("--bearing"); break;
+                case "--at": o.At = Pair("--at"); break;
+                case "--2d": o.Orthographic = true; o.Pitch = 0; break;
                 case "--spin": o.SpinDegreesPerSecond = Number("--spin"); break;
                 case "--exaggeration": o.Exaggeration = Number("--exaggeration"); break;
+                case "--hillshade": o.Hillshade = Number("--hillshade"); break;
+                case "--light": o.Light = Pair("--light"); break;
                 case "--no-terrain": o.Terrain = false; break;
                 case "--buildings": o.Buildings = true; break;
                 case "--traffic": o.Traffic = true; o.Buildings = true; break;
+                case "--city": o.City = Next("--city"); break;
+                case "--markers": o.Markers = true; break;
+                case "--overlay": o.Overlay = true; break;
+                case "--overlay-opacity": o.OverlayOpacity = Number("--overlay-opacity"); break;
+                case "--msaa": o.Multisampling = (int)Number("--msaa"); break;
+                case "--anisotropy": o.Anisotropy = Number("--anisotropy"); break;
+                case "--no-anisotropy": o.Anisotropy = 1; break;
+                case "--facades": o.Facades = Number("--facades"); break;
+                case "--shadows": o.Shadows = Number("--shadows"); break;
+                case "--gpu-time": o.GpuTiming = true; break;
+                case "--best-effort": o.BestEffort = true; break;
                 case "--no-shapes": o.Shapes = false; break;
                 case "--selftest": o.SelfTest = true; break;
                 case "--sun": o.Sun = true; break;
@@ -113,38 +240,86 @@ public sealed class RenderOptions
             throw new ArgumentException($"width and height must both be even; got {o.Width}x{o.Height}");
         if (o.Width < 16 || o.Height < 16) throw new ArgumentException("width and height must be at least 16");
         if (o.Fps < 1) throw new ArgumentException("fps must be at least 1");
+        if (BasemapCatalog.Find(o.Basemap) is null)
+            throw new ArgumentException($"no basemap \"{o.Basemap}\"; the choices are {BasemapCatalog.Keys}");
+        if (o.Multisampling is not (0 or 1 or 2 or 4 or 8 or 16))
+            throw new ArgumentException($"--msaa wants 0, 2, 4, 8 or 16; got {o.Multisampling}");
+        if (o.Facades is < 0 or > 1) throw new ArgumentException("--facades wants 0 to 1");
+        if (o.Shadows is < 0 or > 1) throw new ArgumentException("--shadows wants 0 to 1");
+        if (o.Hillshade is < 0 or > 1) throw new ArgumentException("--hillshade wants 0 to 1");
+        if (o.Anisotropy is < 1 or > 16) throw new ArgumentException("--anisotropy wants 1 to 16");
+        if (o.OverlayOpacity is < 0 or > 1) throw new ArgumentException("--overlay-opacity wants 0 to 1");
+        if (o.At is { } at && (at.Lon is < -180 or > 180 || at.Lat is < -85.05 or > 85.05))
+            throw new ArgumentException("--at wants a longitude in -180..180 and a latitude in -85..85");
+
+        // Caught here rather than by a confusing picture: these two only exist on one backend,
+        // and the backends all report an unavailable feature rather than quietly ignoring it —
+        // but the report goes by on standard error, and a video is long.
+        if (o.Backend != RenderBackend.Vulkan && !o.BestEffort)
+        {
+            if (o.Facades > 0)
+                throw new ArgumentException("--facades needs --backend vulkan (or --best-effort to carry on without them)");
+            if (o.Shadows > 0)
+                throw new ArgumentException("--shadows needs --backend vulkan (or --best-effort to carry on without them)");
+        }
         return o;
     }
 
     public sealed class HelpRequested : Exception;
 
-    public const string Usage = """
+    public static string Usage => $"""
         MapGl.Render - renders the map to a stream of frames, for ffmpeg or anything else.
 
+        What to draw
           --path FILE          a GeoJSON or GPX file; the camera flies along its first line
-          --out -              raw RGBA frames to standard output (the default)
-          --out DIR            numbered PNGs in a directory instead
+          --at LON,LAT         where to look when there is no path
+          --basemap NAME       {BasemapCatalog.Keys}; default sentinel
+          --overlay            roads and labels over it, where that basemap has them
+          --overlay-opacity N  0 to 1, default 0.85
+          --no-terrain         flat ground
+          --exaggeration N     terrain exaggeration, default 1.4
+          --hillshade N        relief shading 0 to 1; the default suits the basemap
+          --light AZ,ALT       fixed light: azimuth clockwise from north, then altitude
+          --buildings          streamed 3D buildings, anywhere in the world
+          --traffic            cars and people on the streamed roads (implies --buildings)
+          --city NAME|FILE     a baked city's streets, cars and people, as the samples ship
+          --markers            the file's Point features as standing pins, not flat discs
+          --no-shapes          do not draw the path file itself on the map
+
+        The camera
           --width N            default 1280, must be even
           --height N           default 720, must be even
           --fps N              default 30
           --seconds N          default 12
           --pitch DEG          camera tilt, default 55
+          --2d                 flat and face-on, the way a paper map is drawn
           --resolution N       map units per pixel, default 6
           --bearing DEG        fixed bearing; the default follows the path's direction
           --spin DEG/S         turn the view as it flies
-          --exaggeration N     terrain exaggeration, default 1.4
-          --no-terrain         flat ground
-          --buildings          streamed 3D buildings
-          --traffic            cars and people on the streamed roads (implies --buildings)
-          --no-shapes          do not draw the path file itself on the map
-          --selftest           render the flight twice and check the two are identical,
-                               instead of writing anything
+
+        The light
           --sun                move the sun with the simulated clock
           --sun-start TIME     when the flight starts, UTC; the default is mid-morning where
                                the camera is, worked out from its longitude
           --sun-speed N        simulated seconds of sun per second of video, default 600
+
+        The graphics card
+          --backend NAME       opengl (default) or vulkan
+          --msaa N             0, 2, 4, 8 or 16 samples per pixel; default 0
+          --anisotropy N       1 to 16; the engine's own default is 8
+          --no-anisotropy      turn it off, which is the same as --anisotropy 1
+          --facades N          windows and floor bands on the buildings, 0 to 1 (Vulkan)
+          --shadows N          ray-traced cast shadows, 0 to 1 (Vulkan with ray query)
+          --gpu-time           report the card's own frame timing
+          --validate           Vulkan validation layers; needs the Vulkan SDK
+          --best-effort        carry on when a feature turns out to be unavailable
+
+        Output
+          --out -              raw RGBA frames to standard output (the default)
+          --out DIR            numbered PNGs in a directory instead
           --settle SECONDS     longest a frame waits for its tiles, default 8
-          --basemap NAME       sentinel, osm, topo, canada or usgs; default sentinel
+          --selftest           render the flight three times and check the last two are
+                               identical, instead of writing anything
           --user-agent TEXT    what to tell the tile servers
 
         Frames go to standard output and everything else to standard error, so this works:

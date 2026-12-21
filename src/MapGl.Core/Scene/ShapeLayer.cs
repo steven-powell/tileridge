@@ -52,7 +52,7 @@ public sealed class ShapeLayer
     /// view outside the elevation source's coverage, a source that is not answering — a single
     /// drawn line would otherwise keep a host redrawing for ever.
     /// </summary>
-    public bool GroundResolved => _groundResolved || _drapeAttempts >= MaxDrapeAttempts;
+    public bool GroundResolved => _shapes.Count == 0 || _groundResolved || _drapeAttempts >= MaxDrapeAttempts;
 
     /// <summary>
     /// True when every drape sample landed on real elevation — the cap above does not count.
@@ -60,8 +60,15 @@ public sealed class ShapeLayer
     /// Unlike <see cref="GroundResolved"/> this cannot be satisfied by giving up, so it is the
     /// honest answer to "is this line sitting on real ground yet". A recorded render waits on it
     /// before taking each frame.
+    ///
+    /// An empty layer is resolved, because there is nothing left to resolve. It used to read
+    /// false: the flag only ever becomes true inside the rebuild, and the engine skips the
+    /// rebuild entirely when there is nothing to draw. Nothing interactive noticed, but the
+    /// video renderer waits on this before recording each frame, so every render of a view with
+    /// no path file waited out its whole patience on every frame and then drew the frame anyway,
+    /// mid-stream — which is exactly the determinism the renderer exists to provide.
     /// </summary>
-    public bool GroundFullyResolved => _groundResolved;
+    public bool GroundFullyResolved => _shapes.Count == 0 || _groundResolved;
 
     /// <summary>How many times a shape re-drapes waiting for elevation before settling for what it has.</summary>
     public int MaxDrapeAttempts { get; set; } = 24;

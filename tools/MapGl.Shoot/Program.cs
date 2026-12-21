@@ -1916,6 +1916,33 @@ failures += Check("and is still antialiasing, not merely reported",
 engine.Gpu.Multisampling = 0;
 engine.Gpu.GpuTiming = false;
 
+// --- a switch nobody moved must not read as a refusal ---
+//
+// "Disappointed" is what a caller acts on when it has to decide whether the picture it is about
+// to record is the picture that was asked for, and the video renderer stops the whole render on
+// one. Anisotropy at 1x reported itself as "asked 1x, got off": true as a pair of strings, and a
+// refusal to anything reading the flag. 1x is what off means, so it has to read off on both
+// sides. Measured against the real report from a real context, which is the only place the bug
+// could ever have shown.
+//
+// Last in this section, deliberately, and the reason is worth writing down because it is not
+// understood. Placed immediately *before* the GPU-timing checks instead, these two frames cost
+// the timer its reading: "gpu timing: on -> no reading", twice in a row, with nothing else
+// running. The timer is switched on after them and given twenty frames to produce a result, so
+// neither the ordering nor the patience explains it. Moved to here it reads 0.21 ms. Something
+// about changing a GPU setting and drawing just before the timer is created leaves it unable to
+// collect, and that is as far as this goes.
+engine.Gpu.Anisotropy = 1f;
+engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+var anisoOff = engine.GpuFeatures.Features.First(f => f.Name == "anisotropy");
+failures += Check("anisotropy at 1x reads as off rather than as a refusal",
+    !anisoOff.Disappointed && anisoOff.Active == "off", anisoOff.ToString());
+engine.Gpu.Anisotropy = 8f;
+engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+var anisoOn = engine.GpuFeatures.Features.First(f => f.Name == "anisotropy");
+failures += Check("anisotropy a context can provide is not reported as a refusal",
+    !anisoOn.Disappointed && anisoOn.IsOn, anisoOn.ToString());
+
 Console.WriteLine(failures == 0 ? "ALL SHOTS OK" : $"{failures} CHECK(S) FAILED");
 return failures == 0 ? 0 : 2;
 

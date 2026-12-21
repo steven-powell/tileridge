@@ -117,6 +117,18 @@ public sealed class GpuOptions
     /// Distinct from hillshading, which only asks which way the ground faces. This asks what is
     /// between the ground and the sun, so a mountain can shade the valley beyond it.
     /// </summary>
+    public float RayTracedShadows
+    {
+        get => _shadows;
+        set
+        {
+            var v = Math.Clamp(value, 0f, 1f);
+            if (Math.Abs(v - _shadows) < 0.001f) return;
+            _shadows = v;
+            Raise();
+        }
+    }
+
     /// <summary>
     /// Procedural detail on building walls and roofs: windows, mullions, floor bands and a
     /// little surface grain, worked out in the fragment shader from where each pixel sits on the
@@ -141,17 +153,6 @@ public sealed class GpuOptions
         }
     }
 
-    public float RayTracedShadows
-    {
-        get => _shadows;
-        set
-        {
-            var v = Math.Clamp(value, 0f, 1f);
-            if (Math.Abs(v - _shadows) < 0.001f) return;
-            _shadows = v;
-            Raise();
-        }
-    }
     private float _shadows;
     private float _facades;
 

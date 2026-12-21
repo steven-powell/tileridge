@@ -11,6 +11,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/MapGl.Core/MapGl.Core.csproj" />
+    <ProjectReference Include="../../tools/MapGl.Render/MapGl.Render.csproj" />
     <ProjectReference Include="../../src/MapGl.Avalonia/MapGl.Avalonia.csproj" />
   </ItemGroup>
   <ItemGroup>

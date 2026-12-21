@@ -101,8 +101,10 @@ public sealed class WebGlDevice : IGlDevice
 
         _report = new GpuFeatureReport(new[]
         {
+            // 1x is what "off" means, so it has to read "off" on both sides: "asked 1x, got
+            // off" counts as a feature the browser refused.
             new GpuFeatureStatus("anisotropy",
-                $"{options.Anisotropy:0.#}x",
+                options.Anisotropy > 1f ? $"{options.Anisotropy:0.#}x" : "off",
                 state.Anisotropy > 1 ? $"{state.Anisotropy:0.#}x" : "off",
                 state.MaxAnisotropy <= 1 ? "browser has no EXT_texture_filter_anisotropic"
                     : options.Anisotropy > state.MaxAnisotropy ? $"browser allows at most {state.MaxAnisotropy:0.#}x" : ""),

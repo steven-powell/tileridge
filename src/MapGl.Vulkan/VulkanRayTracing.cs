@@ -45,6 +45,19 @@ public sealed unsafe partial class VulkanGlDevice
     private bool _shadowsJustEnabled;
 
     /// <summary>
+    /// True when the last frame drew without occluder geometry it wanted, because the per-frame
+    /// build cap stopped it.
+    ///
+    /// Interactive hosts do not need this: the cap exists so switching shadows on spreads a
+    /// hundred structure builds over a few frames instead of stalling one, and the next frame
+    /// picks up where this one left off. A recorder writing frames to a video does need it. It
+    /// draws each frame once and keeps it, so a frame taken mid-backlog is kept forever with
+    /// some of its shadows missing — and the number of frames that happens to depends on how
+    /// fast the tiles arrived, which is how a render stops being reproducible.
+    /// </summary>
+    public bool OccluderBuildsPending { get; private set; }
+
+    /// <summary>
     /// The heights each terrain tile was uploaded with, kept so an occluder can be built later.
     ///
     /// Shadows can be switched on long after the tiles arrived, and by then the heights exist
@@ -105,16 +118,6 @@ public sealed unsafe partial class VulkanGlDevice
     }
 
     /// <summary>
-    /// Bakes a terrain tile's occluder geometry and builds its structure.
-    ///
-    /// The drawn mesh takes its horizontal position from the shared grid and its height from a
-    /// per-tile buffer, which no acceleration structure can read as one stream, so the two are
-    /// interleaved into (u, v, metres) here. Everything that turns that into world space — the
-    /// tile's extent, the vertical scale, the exaggeration — is linear, so it goes into the
-    /// top-level instance transform rather than into the geometry, and the structure survives
-    /// the exaggeration slider untouched.
-    /// </summary>
-    /// <summary>
     /// How many occluders may be built in one frame when shadows are switched on.
     ///
     /// Everything resident at that moment needs one, and building a hundred at once stalled the
@@ -140,7 +143,7 @@ public sealed unsafe partial class VulkanGlDevice
         }
         _shadowsJustEnabled = remaining;
         // On-demand hosts draw nothing unless asked, so the rest would never be built.
-        if (remaining) _needsRedraw = true;
+        if (remaining) { _needsRedraw = true; OccluderBuildsPending = true; }
     }
 
     // ---- buildings as occluders ----------------------------------------------
@@ -249,7 +252,12 @@ public sealed unsafe partial class VulkanGlDevice
             || !_meshBlasRatio.TryGetValue(d.Mesh, out var builtAt)
             || Math.Abs(builtAt - ratio) > 1e-4f)
         {
-            if (_buildingBuildsThisFrame >= MaxOccluderBuildsPerFrame) { _needsRedraw = true; return; }
+            if (_buildingBuildsThisFrame >= MaxOccluderBuildsPerFrame)
+            {
+                _needsRedraw = true;
+                OccluderBuildsPending = true;
+                return;
+            }
             BuildMeshBlas(d.Mesh, ratio);
             _buildingBuildsThisFrame++;
             if (!_meshBlas.TryGetValue(d.Mesh, out blas) || !blas.Valid) return;
@@ -297,6 +305,16 @@ public sealed unsafe partial class VulkanGlDevice
         }
     }
 
+    /// <summary>
+    /// Bakes a terrain tile's occluder geometry and builds its structure.
+    ///
+    /// The drawn mesh takes its horizontal position from the shared grid and its height from a
+    /// per-tile buffer, which no acceleration structure can read as one stream, so the two are
+    /// interleaved into (u, v, metres) here. Everything that turns that into world space — the
+    /// tile's extent, the vertical scale, the exaggeration — is linear, so it goes into the
+    /// top-level instance transform rather than into the geometry, and the structure survives
+    /// the exaggeration slider untouched.
+    /// </summary>
     private void BuildTerrainBlas(uint heightHandle, ReadOnlySpan<float> heights)
     {
         if (!_c.SupportsRayQuery || _grid is null || _asIndexCount == 0) return;
@@ -552,8 +570,15 @@ public sealed unsafe partial class VulkanGlDevice
     private void PrepareShadows()
     {
         _buildingBuildsThisFrame = 0;
+        OccluderBuildsPending = false;
         BuildPendingOccluders();
-        if (_shadowStrength <= 0f || _terrainBlas.Count == 0) return;
+        if (_shadowStrength <= 0f) return;
+        // Not "and there is at least one terrain occluder", which is what this used to say.
+        // Terrain was simply the first kind of occluder there was; buildings cast perfectly well
+        // without it, and with the ground flat they cast onto the ground plane the tile pipeline
+        // draws. As it stood, --no-terrain reported shadows as off with the reason "no occluders
+        // built yet" — true, in that none ever would be, and unhelpful about why.
+        // The capacity below has a floor of 64, so an empty frame costs nothing extra.
         var before = ShadowsActive;
         EnsureTlasCapacity(_terrainBlas.Count);
         ShadowsThisFrame = _tlas.Handle != 0 && _tilePipelineRt.Handle != 0;

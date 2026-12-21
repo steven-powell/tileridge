@@ -1812,7 +1812,92 @@ MapGl.Render --path flight.gpx --out - --width 1280 --height 720 --fps 30 --seco
 ```
 
 **Run that from `cmd`, not PowerShell**, which rewrites bytes going through a pipe and turns the
-video into noise. `D:\Dev\Demo\mapsgui3d_render.cmd` does the whole thing for you.
+video into noise. `D:\Dev\Demo\mapsgui3d_render.cmd` does the whole thing for you, and
+`mapsgui3d_render_vulkan.cmd` does it on the Vulkan backend with facades and shadows on.
+
+### Both backends, and everything the window can do
+
+`--backend vulkan` draws the frames with Vulkan instead of OpenGL. It needs no window, no
+surface and no swapchain: the frame is rendered into the device's own image and copied straight
+back, which is also why it keeps working on a machine whose desktop presentation has gone wrong.
+
+![Midtown Manhattan rendered headless, with procedural facades and ray-traced shadows](docs/render-vulkan.png)
+
+That is `tools/MapGl.Render` alone — no window was opened to make it. It is also the only way to
+record the two things only Vulkan can do:
+
+```
+MapGl.Render --backend vulkan --at -73.982,40.756 --resolution 1.6 --pitch 58 ^
+             --buildings --traffic --sun --facades 1 --shadows 0.9 --msaa 8 --anisotropy 16
+```
+
+Every switch the sample panel offers now has a flag, so a view composed in the window can be
+recorded as it was composed. The settings that have no meaning without a window — detach, hide
+the panel, the pointer readout, the file dialogs — are the only ones left out, along with sizing
+the caches from video memory, which depends on what else is using the card.
+
+**This changes what a video looks like, on the flat-coloured basemaps.** Relief shading travels
+with the basemap and the renderer never set it, so every video came out with the engine's
+default of zero. It now takes the strength that suits the basemap, as the window does: still 0
+for the three aerial ones, so a default `--basemap sentinel` render is unchanged, but 0.5 to 0.7
+for OpenStreetMap, USGS Topo, NRCan and Esri topo. `--hillshade 0` restores the old look.
+
+A near-miss in the same place, caught in review: `--anisotropy` first defaulted to 1, which is
+not "unset" but "off" — the engine starts at 8. Every render that did not name it would have
+quietly lost the filtering that keeps the ground legible towards the horizon, which on a tilted
+map is the whole reason the setting exists. It is now left alone unless given, and the flat-out
+case has its own flag, `--no-anisotropy`. The launcher's log line reads `anisotropy: 8x`.
+
+| In the panel | On the command line |
+|---|---|
+| Basemap list | `--basemap sentinel\|osm\|canada\|topo\|usgs\|esri\|esri-topo` |
+| Roads and labels, road opacity | `--overlay`, `--overlay-opacity` |
+| 3D ground, exaggeration | `--no-terrain`, `--exaggeration` |
+| Hillshade, light direction | `--hillshade`, `--light AZ,ALT` |
+| World buildings, traffic | `--buildings`, `--traffic` |
+| City (cars and people) | `--city amsterdam` |
+| Markers | `--markers` |
+| Perspective, pitch, bearing, zoom | `--2d`, `--pitch`, `--bearing`, `--resolution` |
+| Go to | `--at LON,LAT` |
+| Rotate the view | `--spin DEG/S` |
+| Follow the real sun, time scale | `--sun`, `--sun-start`, `--sun-speed` |
+| Anisotropy, multisampling, GPU timing | `--anisotropy`, `--msaa`, `--gpu-time` |
+| Ray shadows, building facades | `--shadows`, `--facades` (Vulkan) |
+
+One consequence worth knowing: the two web heads offered five of the seven basemaps, under
+their own copy of the list. Reading from the catalogue they now offer all seven, so **USGS
+Imagery and Esri topo have appeared in the browser**, and the index a page passes to
+`SetBasemap` has shifted — index 4 is USGS Imagery where it used to be Esri aerial. All seven
+were driven in Chrome on both web heads: each draws, each carries its own attribution, and the
+hillshade follows the basemap.
+
+`--validate` loads the Vulkan validation layers *and reports what they said*, failing the run
+with exit `5` if they found errors. Without the reporting it only meant "load the layer": the
+messages went to the debug callback and nowhere a caller could see, so a render that broke every
+rule in the specification still exited zero. The all-features Manhattan render above comes back
+**0 errors, 0 warnings**, with every feature on.
+
+Getting that number to mean anything took two goes. The first version counted the layer's
+messages and *then* let the teardown run — and `vkDestroyDevice` is exactly where the layer
+reports objects nobody freed, so it was counting before the interesting part had happened. With
+the teardown moved ahead of the count, the two orders separate cleanly:
+
+```
+old order (no ShutdownGl):  vkDestroyDevice(): VkDevice has 490 leaked objects
+new order:                  0 errors, 0 warnings
+```
+
+The tool never called `ShutdownGl`, which releases the scene, the shapes, the pins, the tile
+textures and the elevation buffers through the device and only then disposes the device. It now
+calls it, in the order the Avalonia control uses.
+
+A feature the card cannot provide stops the render rather than silently producing a video that
+looks like the switch does nothing. `--facades` or `--shadows` without `--backend vulkan` is
+refused on the command line; a feature the device turns down at runtime is reported with its
+reason and exits `4`. `--best-effort` renders anyway.
+
+Attribution goes to standard error at startup. A video carries none of its own and nothing
+downstream of a raw frame stream can add any, so that is the only place it can go.
 
 Two rules hold it together. Frames go to standard output and every word of commentary to
 standard error: one stray `Console.WriteLine` in a raw video stream is a band of magenta across
@@ -1834,17 +1919,90 @@ looked at; without the warm-up the first seconds show a path draped on half-load
 
 `--selftest` renders the flight three times and compares **the two warm passes**, which is the
 claim that can be stood behind: if anything in the renderer read the wall clock, two passes over
-the same cache would differ, because they take different amounts of time. They are identical.
+the same cache would differ, because they take different amounts of time. They are identical —
+on both backends, over Manhattan, with buildings, traffic, the sun, ray-traced shadows, facades,
+4× multisampling, 16× anisotropy and a spinning camera all on at once.
 
-The cold pass genuinely differs — **6 frames of 8** on the test flight. That is streaming, not a
-clock: a terrain mesh is replaced the moment a finer elevation tile lands, and a draped line is
-rebuilt from whatever has landed under it. Pinning the elevation sample to the level the camera
-implies was tried, to make the cold pass reproducible too; it put the line where the ground was
-not, and the drape check fell from 1,850 drawn pixels to 72. It was reverted. **A flight worth
-keeping is worth rendering twice.**
+### What settling actually waits for, and four ways it used not to
 
-Verified end to end: 30 frames in, `ffprobe` reports 30 frames out at 640×360, and the first and
-last differ by a mean luma of 124 of 255.
+Each frame is drawn repeatedly until its tiles have stopped arriving, and only then recorded.
+Four things it was not waiting for, each of which recorded a frame mid-stream and said nothing:
+
+- **An empty shape layer never reported its ground resolved.** The flag is only set inside the
+  rebuild, and the engine skips the rebuild when there is nothing to draw, so a render with no
+  path file waited out its whole patience on *every* frame and then drew the frame anyway. A
+  one-frame view that took 8 seconds now takes 0.2.
+- **Flat ground has no terrain meshes**, so `--no-terrain` could never satisfy a condition
+  counting them. Same symptom: the full budget, every frame.
+- **A flight with `--no-shapes` skipped the warm-up**, because the warm-up was conditional on
+  drawing the path rather than on flying one. Two warm passes then disagreed on every frame.
+- **Ray-traced shadows needed terrain to exist.** The structure was only built when there was at
+  least one terrain occluder, so `--no-terrain --buildings --shadows` reported shadows off with
+  the reason "no occluders built yet" — true, in that none ever would be. Buildings now cast
+  without it, onto the flat ground the tile pipeline draws: 2.9% of the frame changes.
+- **Ray-traced shadows build a few acceleration structures a frame**, so switching them on does
+  not stall. Right for a window, wrong for a recorder: a frame taken mid-backlog keeps its
+  missing shadows forever.
+
+A fifth was written up as a fix and is not one. The overlay is a second quadtree, always behind
+the basemap, and a frame recorded before it arrives carries no lettering — but the engine folds
+the overlay layer's in-flight count into the frame's, so the existing wait already caught it.
+Tried deliberately with a warm basemap and an overlay that is never cached to disk, the frame
+came out fully lettered with the new condition taken out. It is kept as a precaution and for the
+`lettered N/N` line it carries, not as a repair.
+
+The cold pass is now **much** closer to the warm ones, and sometimes equal: 0 frames of 8 on the
+Manhattan view, 2 of 8 on a path flight. It is not a guarantee. A terrain mesh is still replaced
+the moment a finer elevation tile lands, and what a cold pass draws still depends on what had
+arrived. The claim that can be stood behind is the warm-against-warm one, and **a flight worth
+keeping is still worth rendering twice.**
+
+Pinning the elevation sample to the level the camera implies was tried, to make the cold pass
+reproducible too; it put the line where the ground was not, and the drape check fell from 1,850
+drawn pixels to 72. It was reverted.
+
+### One thing `--selftest` fails on, honestly
+
+**`--msaa` on the OpenGL backend is not bit-exact between runs.** Two renders of the same single
+frame over Mount Rainier at 4× differ on **0.35% of pixels, mean 0.004 of 255, none by more than
+20** — hairline variation along edges, invisible in the picture, and enough to break a check that
+compares hashes.
+
+A three-way comparison places it: with a completely still camera and the same tiles, OpenGL at
+4× differs frame to frame *within* one pass; OpenGL with multisampling off is identical; and
+Vulkan at 4× on the same view is identical. So it is the OpenGL multisample path and nothing the
+renderer varies between frames. Whether it is the driver's resolve or this backend's use of it
+has not been established, and is not claimed.
+
+### One more, unexplained
+
+The OpenGL timer query can be left unable to collect. Adding two render-check frames that change
+`Gpu.Anisotropy` immediately before the GPU-timing checks turned `--gpu-time`'s reading into
+"no reading", reproducibly, with nothing else running — even though the timer is switched on
+*after* those frames and then given twenty frames to produce a result. Moving the two checks
+after the timing section restores it: 0.21 ms. The checks were moved and the cause is recorded
+rather than explained. `--gpu-time` itself reads correctly — 0.5 ms on a 1280×720 city frame.
+
+Vulkan's resolve *is* bit-exact: the same flight with `--msaa 4`, `--shadows`, `--facades`,
+`--anisotropy 16`, buildings, traffic, sun and spin all on passes `--selftest` byte for byte.
+So multisampled video that has to be reproducible wants `--backend vulkan`; on OpenGL, leave
+`--msaa` off or accept that two renders will not hash the same.
+
+This is the backend, not the recorder — `--msaa` simply had no flag before, so nothing had ever
+asked the question.
+
+### The spin used to accelerate
+
+`--spin` added its step to the camera's *current* bearing. With a path that is harmless, because
+the path overwrites the bearing at the start of every frame — but `--at` leaves nothing to
+overwrite it, so the offsets compounded: frame n landed at the sum of every step before it. The
+view accelerated through the video, and a second render started wherever the first stopped, so no
+two runs agreed. `--bearing` was read only inside the path branch, so a view aimed with `--at`
+ignored it altogether. The bearing is now a function of the frame number alone
+(`FlightBearing.At`), with unit tests on the rate, the repeatability and the wrap.
+
+Verified end to end: 450 frames in at 1280×720, all 450 settled, `ffprobe` reports 450 frames out
+at 30 fps and 15.0 seconds; and a 24-frame Vulkan render wrote exactly 24 × 640 × 360 × 4 bytes.
 
 ## Limitations
 
@@ -1865,6 +2023,8 @@ These are real and worth knowing before you adopt it:
   shape. See [Drawing on the map](#drawing-on-the-map).
 - **A recorded render is reproducible only from a warm cache.** See
   [Recording a video](#recording-a-video).
+- **The video renderer draws no overlay attribution into the frames.** It prints what has to be
+  credited on standard error at startup; putting it in the picture is on whoever encodes it.
 - **One overlay, sharing the basemap's quadtree.** There is a single overlay slot, not a layer
   stack, and selection runs only against the basemap's schema. Two overlays (roads *and* separate
   place labels) would need a third sampler or a second pass.

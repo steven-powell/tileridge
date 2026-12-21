@@ -587,44 +587,26 @@ public class MainWindow : Window
         roadsCheck.ToolTip = UiText.OverlayTip;
 
         // Factories, not instances: see SwapSource.
-        // Shading strength travels with the basemap: aerial photography already carries the
-        // sun's own shadows, so shading it again double-darkens every slope. The flat-coloured
-        // basemaps carry no lighting at all, and gain the most.
-        var basemaps = new (string Label, Func<ITileByteSource> Make, string Attribution, double Shade,
-            Func<ITileByteSource>? Overlay, string OverlayAttribution, bool OverlayIsFree)[]
-        {
-            // Free sources first, and the default. Each carries its own labels overlay where a
-            // free one exists: NRCan ships Canadian lettering as a separate service on the same
-            // quadtree, which is exactly what the overlay slot wants. Esri stays selectable, but
-            // nothing reaches it unless you pick it.
-            ("Sentinel-2 aerial · world · free",
-                () => Cached(Basemaps.Sentinel2Cloudless(userAgent)),
-                Basemaps.Sentinel2CloudlessAttribution, 0.0,
-                (Func<ITileByteSource>?)(() => Basemaps.EsriWorldTransportation(userAgent)),
-                Basemaps.EsriWorldTransportationAttribution, false),
-            ("OpenStreetMap · world · free",
-                () => Cached(MapsuiInterop.OpenStreetMapSource(userAgent), TimeSpan.FromDays(30)),
-                "(c) OpenStreetMap contributors", 0.7, null, "", false),
-            ("Canada NRCan · Canada · free",
-                () => Cached(Basemaps.CanadaBaseMap(userAgent), TimeSpan.FromDays(30)),
-                Basemaps.CanadaBaseMapAttribution, 0.5,
-                () => Cached(Basemaps.CanadaBaseMapLabels(userAgent), TimeSpan.FromDays(30)),
-                Basemaps.CanadaBaseMapAttribution, true),
-            ("USGS Topo · US, z12 world · free",
-                () => Cached(Basemaps.UsgsTopo(userAgent)),
-                Basemaps.UsgsTopoAttribution, 0.6, null, "", false),
-            ("USGS Imagery · US only · free",
-                () => Cached(Basemaps.UsgsImagery(userAgent)),
-                Basemaps.UsgsImageryAttribution, 0.0,
-                () => Basemaps.EsriWorldTransportation(userAgent),
-                Basemaps.EsriWorldTransportationAttribution, false),
-            ("Esri aerial · world · Esri terms", () => Basemaps.EsriWorldImagery(userAgent), Basemaps.EsriWorldImageryAttribution, 0.0,
-                () => Basemaps.EsriWorldTransportation(userAgent),
-                Basemaps.EsriWorldTransportationAttribution, false),
-            ("Esri topo · world · Esri terms",
-                () => BruTile.Predefined.KnownTileSources.Create(BruTile.Predefined.KnownTileSource.EsriWorldTopo).ToByteSource(userAgent: userAgent),
-                "Esri, and the GIS User Community", 0.6, null, "", false),
-        };
+        // One list, in MapGl.Core, shared by this window, the Avalonia panel, both web heads
+        // and the video renderer. It used to be written out separately in each of them: the
+        // shading strength travels with the basemap, so five copies meant the same view came
+        // out of the renderer shaded differently from the window it was composed in.
+        var basemaps = BasemapCatalog.All.Select(c =>
+        (
+            c.Label,
+            Make: (Func<ITileByteSource>)(() =>
+                c.DiskCacheAllowed ? Cached(c.Make(userAgent), c.CacheExpiry) : c.Make(userAgent)),
+            c.Attribution,
+            c.Shade,
+            // The overlay's own licence, not the basemap's: Sentinel-2 may be cached and the
+            // only lettering available over it is Esri's, which may not.
+            Overlay: c.MakeOverlay is null ? null : (Func<ITileByteSource>)(() =>
+                c.OverlayIsFree ? Cached(c.MakeOverlay(userAgent), c.CacheExpiry)
+                                : c.MakeOverlay(userAgent)),
+            c.OverlayAttribution,
+            c.OverlayIsFree
+        )).ToArray();
+
         var basemapIndex = 0;
 
         panel.Group(UiText.BasemapTitle, UiText.BasemapTip, expanded: false);

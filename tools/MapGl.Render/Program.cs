@@ -6,11 +6,13 @@ using SkiaSharp;
 using MapGl;
 using MapGl.Camera;
 using MapGl.Geo;
+using MapGl.Gl;
 using MapGl.Interop;
 using MapGl.Render;
 using MapGl.Scene;
 using MapGl.Terrain;
 using MapGl.Tiles;
+using MapGl.Vulkan;
 
 // Renders the map to a stream of frames that ffmpeg — or anything else — can turn into a video.
 //
@@ -69,33 +71,163 @@ if (options.PathFile is not null)
       + $"{path.Length / MercatorElevation.UnitsPerMetre(path.At(0.5).Position.Y) / 1000:F1} km");
 }
 
-var windowOptions = WindowOptions.Default with
+// ---- the device ---------------------------------------------------------------------------
+//
+// Two backends, one engine, and one delegate that hands back a frame with its top row first.
+//
+// OpenGL goes through a hidden window because that is how Silk hands out a desktop context, and
+// reads its pixels bottom row first. Vulkan needs no window, no surface and no swapchain at all:
+// it renders into its own image and copies it back top row first, which is also why it is the
+// one backend that still works on a machine whose compositor has stopped presenting anything.
+
+IWindow? window = null;
+GL? gl = null;
+VulkanContext? vulkan = null;
+VulkanGlDevice? vulkanDevice = null;
+Action<byte[]> capture;
+
+var engine = new MapGlEngine();
+
+// One disposable for the whole teardown, in the order it has to happen, covering every way this
+// program can return.
+//
+// ShutdownGl is the part that was missing. It releases the scene, the shapes, the pins, the tile
+// textures and the elevation buffers through the device, and only then disposes the device
+// itself — which is what the Avalonia control does and what this tool never did. Dispose alone
+// calls Forget, which drops the handle maps without freeing anything, so the device's own
+// objects were still alive when the context under them was destroyed. The driver tolerated it
+// and the process exited zero, which is exactly what a validation layer is for.
+using var backend = new ReleaseAtExit(() =>
 {
-    Size = new Vector2D<int>(options.Width, options.Height),
-    IsVisible = false,
-    Title = "MapGl.Render",
-    API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core, ContextFlags.Default, new APIVersion(3, 3)),
-    PreferredDepthBufferBits = 24,
-};
+    engine.ShutdownGl();
+    engine.Dispose();
+    vulkan?.Dispose();
+    window?.Dispose();
+});
 
-using var window = Window.Create(windowOptions);
-window.Initialize();
-if (window.GLContext is null) { Console.Error.WriteLine("MapGl.Render: no OpenGL context"); return 3; }
-window.GLContext.MakeCurrent();
-var gl = GL.GetApi(window.GLContext);
+try
+{
+    if (options.Backend == RenderBackend.Vulkan)
+    {
+        vulkan = VulkanContext.Create(null, null, validate: options.Validate);
+        if (options.Validate && vulkan.ValidationLayerMissing)
+            Log("the validation layer is not installed; carrying on without it");
+        vulkanDevice = new VulkanGlDevice(vulkan, exportable: false);
+        engine.Initialize(vulkanDevice);
+        Log($"Vulkan: {vulkan.DeviceName}");
+        Log($"  ray query {(vulkan.SupportsRayQuery ? "yes" : "no")}"
+          + $", up to {vulkan.MaxSampleCount}x multisampling"
+          + $", up to {vulkan.MaxAnisotropy:0.#}x anisotropy");
+    }
+    else
+    {
+        var windowOptions = WindowOptions.Default with
+        {
+            Size = new Vector2D<int>(options.Width, options.Height),
+            IsVisible = false,
+            Title = "MapGl.Render",
+            API = new GraphicsAPI(ContextAPI.OpenGL, ContextProfile.Core, ContextFlags.Default, new APIVersion(3, 3)),
+            PreferredDepthBufferBits = 24,
+        };
+        window = Window.Create(windowOptions);
+        window.Initialize();
+        if (window.GLContext is null) { Console.Error.WriteLine("MapGl.Render: no OpenGL context"); return 3; }
+        window.GLContext.MakeCurrent();
+        gl = GL.GetApi(window.GLContext);
+        engine.InitializeGl(gl);
+    }
+}
+catch (Exception ex)
+{
+    Console.Error.WriteLine($"MapGl.Render: could not start the {options.Backend} backend: {ex.Message}");
+    return 3;
+}
+Log($"caps: {engine.Capabilities}");
 
-using var engine = new MapGlEngine();
-engine.InitializeGl(gl);
-Log($"GL: {engine.Capabilities}");
+if (vulkanDevice is not null)
+{
+    var device = vulkanDevice;
+    capture = buffer =>
+    {
+        // Already top row first, so no flip. Loud if the target does not match what was asked
+        // for, rather than handing back the last frame again.
+        if (device.Target.Width != options.Width || device.Target.Height != options.Height)
+            throw new InvalidOperationException(
+                $"the render target is {device.Target.Width}x{device.Target.Height}, not {options.Width}x{options.Height}");
+        device.Readback(buffer);
+    };
+}
+else
+{
+    var api = gl!;
+    var bottomUp = new byte[options.Width * options.Height * 4];
+    capture = buffer =>
+    {
+        ReadPixels(api, options.Width, options.Height, bottomUp);
+        // OpenGL reads bottom row first; every consumer of a raw stream expects the top row first.
+        FlipRows(bottomUp, buffer, options.Width, options.Height);
+    };
+}
 
-engine.SetTileSource(Basemap(options.Basemap, options.UserAgent).WithDiskCache());
+// ---- the map ------------------------------------------------------------------------------
+
+var choice = options.Choice;
+engine.SetTileSource(CachedIf(choice.DiskCacheAllowed, choice.Make(options.UserAgent), choice.CacheExpiry));
+if (options.Overlay)
+{
+    if (choice.MakeOverlay is null)
+        Log($"the {choice.Key} basemap has no roads-and-labels overlay; carrying on without one");
+    else
+    {
+        // The overlay's own licence, not the basemap's: Sentinel-2 may be cached and the only
+        // lettering available over it is Esri's, which may not.
+        engine.SetOverlaySource(CachedIf(choice.OverlayIsFree,
+                                         choice.MakeOverlay(options.UserAgent), choice.CacheExpiry));
+        engine.OverlayOpacity = (float)options.OverlayOpacity;
+    }
+}
 engine.SetTerrainSource(TerrainSource.AwsTerrarium(options.UserAgent).WithDiskCache());
 engine.SetTerrainEnabled(options.Terrain);
 engine.TerrainOptions.Exaggeration = options.Exaggeration;
+// The shading that suits this basemap unless a strength was given: photography already carries
+// the sun's own shadows and double-darkens every slope if it is shaded again.
+engine.HillshadeStrength = options.Hillshade ?? choice.Shade;
+if (options.Light is { } light) engine.SetLight(light.Azimuth, light.Altitude);
 engine.Camera.MaxPitch = 85;
-engine.Camera.Projection = ProjectionMode.Perspective;
+engine.Camera.Projection = options.Orthographic ? ProjectionMode.Orthographic : ProjectionMode.Perspective;
 engine.Camera.Pitch = options.Pitch;
 engine.Camera.Resolution = options.Resolution;
+
+engine.Gpu.Multisampling = options.Multisampling;
+if (options.Anisotropy is { } aniso) engine.Gpu.Anisotropy = (float)aniso;
+engine.Gpu.GpuTiming = options.GpuTiming;
+engine.Gpu.BuildingFacades = (float)options.Facades;
+engine.Gpu.RayTracedShadows = (float)options.Shadows;
+
+if (options.City is not null)
+{
+    var cityFile = ResolveCity(options.City);
+    if (cityFile is null)
+    {
+        Console.Error.WriteLine($"MapGl.Render: no such city: {options.City}");
+        Console.Error.WriteLine($"  looked for a file, and for {options.City}.json under "
+                              + Path.Combine(AppContext.BaseDirectory, "cities"));
+        return 2;
+    }
+    engine.Scene = CityScene.TryLoad(cityFile);
+    if (engine.Scene is null)
+    {
+        Console.Error.WriteLine($"MapGl.Render: {cityFile} is not a baked city");
+        return 2;
+    }
+    Log($"{Path.GetFileName(cityFile)}: {engine.Scene.CarCount} cars, {engine.Scene.WalkerCount} people");
+    // The baked city is somewhere specific, and a video of it has to be pointed at it.
+    if (path is null && options.At is null)
+    {
+        engine.Camera.CenterX = engine.Scene.Anchor.X;
+        engine.Camera.CenterY = engine.Scene.Anchor.Y;
+    }
+}
 
 if (options.Buildings)
 {
@@ -105,14 +237,48 @@ if (options.Buildings)
 }
 engine.Traffic.Enabled = options.Traffic && engine.BuildingTiles.HasSource;
 
-if (options.Shapes && shapes.Count > 0) engine.Shapes.AddRange(shapes);
-
-if (path is null)
+if (shapes.Count > 0)
 {
-    // No path: sit still, and let --spin be the only motion.
+    // Points become standing pins when asked, and flat discs otherwise. A pin is a different
+    // draw path, and it is the one the samples' Markers checkbox turns on.
+    //
+    // --no-shapes silences the lines and polygons, not the pins. It means "do not draw the path
+    // I am flying along", and somebody who asked for pins by name has not asked to lose them.
+    var pinned = 0;
+    foreach (var shape in shapes)
+    {
+        if (options.Markers && shape.Kind == ShapeKind.Point && shape.Points.Count > 0)
+        {
+            var p = shape.Points[0];
+            engine.Markers.Add(new MapMarker(p.X, p.Y, shape.Id ?? $"pin{pinned}",
+                                            (1f, 0.25f, 0.2f)));
+            pinned++;
+        }
+        else if (options.Shapes) engine.Shapes.Add(shape);
+    }
+    if (options.Markers)
+    {
+        Log($"{pinned} of {shapes.Count} shapes drawn as standing pins");
+        if (pinned == 0) Log("  --markers was given but the file holds no Point features");
+    }
+}
+
+if (options.At is { } aim)
+{
+    var centre = GeoJson.ToMercator(aim.Lon, aim.Lat);
+    engine.Camera.CenterX = centre.X;
+    engine.Camera.CenterY = centre.Y;
+}
+else if (path is null && options.City is null)
+{
+    // No path and nowhere named: sit still, and let --spin be the only motion.
     engine.Camera.CenterX = 0;
     engine.Camera.CenterY = 6_000_000;
 }
+
+// Required wherever this draws, and a video carries none of it: the only place it can go is
+// here, where whoever runs the render can read it and put it in their credits.
+Log("attribution: " + string.Join("  |  ", Attribution(engine, choice, options)));
 
 // Mid-morning where the flight is, unless a time was given. See RenderOptions.LocalMorningAt.
 var sunStart = options.SunStartGiven || path is null
@@ -130,12 +296,63 @@ if (options.Sun)
     engine.Sun.TimeScale = 0;
 }
 
+// Whether the last frame drew without occluder geometry it wanted. Shadows are built a few
+// structures a frame so that switching them on does not stall, which is right for a window and
+// wrong for a recorder: a frame taken mid-backlog keeps its missing shadows forever, and how
+// many frames that happens to depends on how fast the tiles arrived.
+// True once a frame has drawn roads and labels over the basemap, for the rest of the run.
+//
+// A precaution rather than a fix, and said plainly because it was nearly written up as a fix.
+// The overlay is a second quadtree fetched per drawn tile, so it is always behind the basemap,
+// and a frame recorded before it arrives has no lettering on it at all. That turns out to be
+// already covered: the engine folds the overlay layer's in-flight count into the frame's, so
+// the existing wait caught it. Tried deliberately with a warm basemap and an overlay that is
+// never cached to disk, the frame came out fully lettered with this condition taken out.
+//
+// It stays because it states the requirement instead of inheriting it from how one counter
+// happens to be summed, and because the "lettered N/N" line it carries is worth having. It is
+// remembered rather than simply required, because an overlay can be a regional service: NRCan's
+// lettering stops at the Canadian border, and insisting on it outside would spend the whole
+// settle budget on every frame of the video.
+var overlayHasDrawn = false;
+
+var vkShadows = vulkanDevice;
+Func<bool> occludersPending = vkShadows is null
+    ? static () => false
+    : () => vkShadows.OccluderBuildsPending;
+
 // ---- the frames --------------------------------------------------------------------------
 
 var frameCount = options.FrameCount;
 var frameSeconds = 1.0 / options.Fps;
-var pixels = new byte[options.Width * options.Height * 4];
-var flipped = new byte[pixels.Length];
+
+// ---- where the camera points --------------------------------------------------------------
+//
+// The bearing a given frame is drawn at, worked out from the frame number alone and never from
+// what the last frame left behind.
+//
+// Both of the ways it can go wrong were in here. The spin used to be added to the camera's
+// current bearing: with a path that is harmless, because the path overwrites the bearing every
+// frame, but with nothing to overwrite it the offsets compound — frame n lands at the sum of
+// every step before it, so the view accelerates through the video and a second pass starts
+// wherever the first one stopped. And --bearing was only read inside the path branch, so a
+// render pointed somewhere with --at ignored it altogether.
+var startBearing = options.Bearing ?? engine.Camera.Bearing;
+if (path is null) engine.Camera.Bearing = startBearing;
+
+double BearingAt(int frame)
+{
+    var basis = startBearing;
+    if (path is not null && options.Bearing is null)
+    {
+        var t = frameCount == 1 ? 0 : frame / (double)(frameCount - 1);
+        basis = path.At(t).BearingDegrees;
+    }
+    return FlightBearing.At(frame, basis, options.SpinDegreesPerSecond, frameSeconds);
+}
+
+// One buffer, filled by whichever backend is running, top row first either way.
+var frameBytes = new byte[options.Width * options.Height * 4];
 
 var toStdout = options.Output == "-";
 Stream? stdout = null;
@@ -161,7 +378,11 @@ else
 // path draped on half-loaded ground and the rest of it draped properly — and worse, the result
 // depends on how fast the tiles came, so the same command gives a different video each time.
 // The self test below is what found that; it failed on frame zero.
-if (path is not null && options.Shapes && shapes.Count > 0)
+// Whenever there is a path, not only when the path is being drawn. The warm-up loads the ground
+// the flight passes over, which the camera needs whether or not a line is painted on it: with
+// --no-shapes it was skipped, and the two warm passes of a self test then disagreed on every
+// frame. Flying it costs a few seconds and buys a video that is the same every time.
+if (path is not null)
 {
     var steps = Math.Min(32, Math.Max(8, frameCount / 4));
     Log($"warm-up: flying the path once in {steps} steps to load the ground under it");
@@ -172,14 +393,37 @@ if (path is not null && options.Shapes && shapes.Count > 0)
         // looks, and the first pass loads that ground as it goes — which is exactly what the
         // self test caught: --spin alone made two warm passes differ on six frames of eight.
         var frame = (int)Math.Round(i * (frameCount - 1) / (double)Math.Max(steps - 1, 1));
-        var (position, bearing) = path.At(frameCount == 1 ? 0 : frame / (double)(frameCount - 1));
+        var (position, _) = path.At(frameCount == 1 ? 0 : frame / (double)(frameCount - 1));
         engine.Camera.CenterX = position.X;
         engine.Camera.CenterY = position.Y;
-        engine.Camera.Bearing = options.Bearing ?? bearing;
-        if (options.SpinDegreesPerSecond != 0)
-            engine.Camera.Bearing = (engine.Camera.Bearing
-                                   + options.SpinDegreesPerSecond * frameSeconds * frame) % 360;
-        Settle(engine, options);
+        engine.Camera.Bearing = BearingAt(frame);
+        Settle(engine, options, occludersPending);
+    }
+}
+
+// ---- what the card could actually do -----------------------------------------------------
+//
+// Every backend reports a feature it could not provide, with a reason, rather than quietly
+// ignoring it. Interactively that report is on screen beside the switch. Here it would scroll
+// past on standard error, so a render asked for shadows and given none would be four hundred
+// frames of wasted work and a video that looks like the feature does nothing.
+//
+// After a settle, not after a frame. Ray-traced shadows have nothing to trace against until
+// terrain has arrived and been built into acceleration structures, so one frame in they
+// truthfully report "off: no occluders built yet" — which is a statement about the second that
+// has passed, not about the card. Checked a frame in, every shadowed render stopped.
+
+Settle(engine, options, occludersPending);
+{
+    var disappointed = engine.GpuFeatures.Features.Where(f => f.Disappointed).ToList();
+    foreach (var feature in engine.GpuFeatures.Features.Where(f => f.IsOn || f.Disappointed))
+        Log($"  {feature}");
+    if (disappointed.Count > 0 && !options.BestEffort)
+    {
+        Console.Error.WriteLine("MapGl.Render: the graphics card could not do what was asked:");
+        foreach (var feature in disappointed) Console.Error.WriteLine($"  {feature}");
+        Console.Error.WriteLine("  pass --best-effort to render anyway.");
+        return 4;
     }
 }
 
@@ -199,17 +443,11 @@ for (var frame = 0; frame < frameCount; frame++)
 
     if (path is not null)
     {
-        var (position, bearing) = path.At(t);
+        var (position, _) = path.At(t);
         engine.Camera.CenterX = position.X;
         engine.Camera.CenterY = position.Y;
-        engine.Camera.Bearing = options.Bearing ?? bearing;
     }
-    // Added to whatever the path asked for, not to the previous frame's bearing: the path
-    // overwrites the bearing every frame, so accumulating onto it gave a constant offset and
-    // no spin at all.
-    if (options.SpinDegreesPerSecond != 0)
-        engine.Camera.Bearing = (engine.Camera.Bearing
-                               + options.SpinDegreesPerSecond * frameSeconds * frame) % 360;
+    engine.Camera.Bearing = BearingAt(frame);
     if (options.Sun)
         engine.Sun.SetTime(sunStart + TimeSpan.FromSeconds(frame * frameSeconds * options.SunSpeed));
 
@@ -217,24 +455,29 @@ for (var frame = 0; frame < frameCount; frame++)
     // depends on the network. Simulated time must not advance through any of them, or the
     // traffic runs several times too fast and at a speed that depends on the connection. One
     // step of exactly one frame, taken once the view has settled.
-    var settled = Settle(engine, options);
+    var settled = Settle(engine, options, occludersPending);
     engine.RenderFrame(0, options.Width, options.Height, 1.0, frameSeconds);
     if (settled) settledFrames++; else impatientFrames++;
 
-    ReadPixels(gl, options.Width, options.Height, pixels);
-    // OpenGL reads bottom row first; every consumer of a raw stream expects the top row first.
-    FlipRows(pixels, flipped, options.Width, options.Height);
+    capture(frameBytes);
 
     if (options.SelfTest)
     {
-        hashes.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(flipped))[..16]);
+        hashes.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(frameBytes))[..16]);
     }
-    else if (stdout is not null) stdout.Write(flipped, 0, flipped.Length);
-    else SavePng(flipped, options.Width, options.Height,
+    else if (stdout is not null) stdout.Write(frameBytes, 0, frameBytes.Length);
+    else SavePng(frameBytes, options.Width, options.Height,
                  Path.Combine(options.Output, $"frame{frame:D5}.png"));
 
     if (frame % options.Fps == 0 || frame == frameCount - 1)
-        Log($"frame {frame + 1}/{frameCount}  {engine.LastFrame}  {clock.Elapsed.TotalSeconds:F1}s elapsed");
+    {
+        // How many of the drawn tiles carry lettering, which the frame line does not say: the
+        // count beside "ov" is textures held, and a cache full of overlay tiles that are not
+        // being composited looks exactly the same from there.
+        var lettered = engine.HasOverlay
+            ? $"  lettered {engine.LastFrame.TilesWithOverlay}/{engine.LastFrame.TilesSelected}" : "";
+        Log($"frame {frame + 1}/{frameCount}  {engine.LastFrame}{lettered}  {clock.Elapsed.TotalSeconds:F1}s elapsed");
+    }
 }
 
     if (!options.SelfTest) break;
@@ -305,17 +548,44 @@ if (options.SelfTest)
     if (!same || !moved)
     {
         Console.Error.WriteLine("MapGl.Render: SELF TEST FAILED");
-        return 1;
+        return Finish(1);
     }
     Console.Error.WriteLine("MapGl.Render: self test passed");
-    return 0;
+    return Finish(0);
 }
 
 stdout?.Flush();
 stdout?.Dispose();
 Log($"done: {frameCount} frames in {clock.Elapsed.TotalSeconds:F1}s"
   + $" ({settledFrames} settled, {impatientFrames} drawn before their tiles had all arrived)");
-return 0;
+return Finish(0);
+
+/// <summary>
+/// Reports whatever the Vulkan validation layer said, and fails the run if it found errors.
+///
+/// Without this `--validate` only means "load the layer": its messages go to the debug callback
+/// and nowhere a caller can see, so a render that broke every rule in the specification still
+/// exited zero. A video that comes out looking right on this driver and wrong on another is the
+/// thing the layer exists to catch, and it can only catch it if somebody reads it.
+/// </summary>
+int Finish(int code)
+{
+    // The teardown first, and that ordering is the whole point. Destroying the device is where
+    // the validation layer reports objects that were never freed, so counting its messages
+    // before the teardown runs is counting them before the interesting part has happened —
+    // which is what this did, and what made an earlier "zero either way" comparison of the two
+    // teardown orders worthless. ReleaseAtExit is idempotent, so the `using` that follows every
+    // other way out of this program is harmless after it.
+    backend.Dispose();
+
+    if (vulkan is null || !options.Validate) return code;
+    foreach (var message in vulkan.ValidationMessages.Take(40))
+        Console.Error.WriteLine($"[validation] {message}");
+    if (vulkan.ValidationMessages.Count > 40)
+        Console.Error.WriteLine($"[validation] ... and {vulkan.ValidationMessages.Count - 40} more");
+    Log($"validation: {vulkan.ValidationErrors} errors, {vulkan.ValidationWarnings} warnings");
+    return vulkan.ValidationErrors > 0 ? 5 : code;
+}
 
 // ---- helpers -----------------------------------------------------------------------------
 
@@ -323,11 +593,12 @@ return 0;
 //
 // Every render frame is advanced by the same simulated step whatever happens here, so waiting
 // for tiles changes how long the render takes and never what the video shows.
-static bool Settle(MapGlEngine engine, RenderOptions options)
+bool Settle(MapGlEngine engine, RenderOptions options, Func<bool> occludersPending)
 {
     var clock = Stopwatch.StartNew();
     var quiet = 0;
     var lastHeightVersion = -1L;
+    var lastOverlayCount = -1;
     while (clock.Elapsed.TotalSeconds < options.SettleSeconds)
     {
         // Zero delta: nothing that moves may move while this is waiting.
@@ -338,6 +609,18 @@ static bool Settle(MapGlEngine engine, RenderOptions options)
         // flight. Waiting for it to hold still is what makes two runs agree.
         var heightVersion = engine.Terrain.Version;
         if (heightVersion != lastHeightVersion) { lastHeightVersion = heightVersion; quiet = 0; continue; }
+        // The same argument for the overlay: it arrives tile by tile like everything else, and
+        // a frame drawn while the count is still climbing shows part of the lettering.
+        if (engine.HasOverlay)
+        {
+            if (s.TilesWithOverlay > 0) overlayHasDrawn = true;
+            if (s.TilesWithOverlay != lastOverlayCount)
+            {
+                lastOverlayCount = s.TilesWithOverlay;
+                quiet = 0;
+                continue;
+            }
+        }
         // Everything, not only the imagery. A first pass that drew before the elevation landed
         // put a draped line a few metres from where the second pass put it, and the self test
         // found the two runs differing on frame zero.
@@ -346,13 +629,41 @@ static bool Settle(MapGlEngine engine, RenderOptions options)
             && !engine.BuildingTiles.WorkRemaining
             && engine.Terrain.InFlight == 0
             && engine.Shapes.GroundFullyResolved
-            && engine.TerrainMeshCount >= s.TilesSelected)
+            // Only when there is terrain to mesh. With --no-terrain the ground is one flat
+            // plane and no tile ever gets a mesh, so this could never be satisfied: every frame
+            // of a flat render spent the whole settle budget and was then drawn anyway.
+            && (!engine.TerrainOptions.Enabled || engine.TerrainMeshCount >= s.TilesSelected)
+            // Ray-traced shadows: the structures this frame wanted and did not get.
+            && !occludersPending()
+            && (!engine.HasOverlay || !overlayHasDrawn || s.TilesWithOverlay > 0))
         {
             if (++quiet > 3) return true;
         }
         else quiet = 0;
         Thread.Sleep(4);
     }
+
+    // Which condition ran out of patience, rather than only that one did. "Drawn before its
+    // tiles had arrived" says nothing about whether the network was slow or the renderer is
+    // waiting for something that will never happen, and those want opposite responses.
+    var last = engine.LastFrame;
+    var waitingFor = new List<string>();
+    if (last.TilesInFlight > 0) waitingFor.Add($"{last.TilesInFlight} tiles in flight");
+    if (last.TilesUploaded > 0) waitingFor.Add($"{last.TilesUploaded} tiles still uploading");
+    if (last.TilesSelected == 0) waitingFor.Add("no tiles selected at all");
+    if (last.TilesDrawn < last.TilesSelected)
+        waitingFor.Add($"{last.TilesDrawn} of {last.TilesSelected} tiles drawn");
+    if (engine.BuildingTiles.WorkRemaining) waitingFor.Add("building tiles");
+    if (engine.Terrain.InFlight > 0) waitingFor.Add($"{engine.Terrain.InFlight} elevation tiles in flight");
+    if (!engine.Shapes.GroundFullyResolved) waitingFor.Add("the ground under the drawn shapes");
+    if (engine.TerrainOptions.Enabled && engine.TerrainMeshCount < last.TilesSelected)
+        waitingFor.Add($"{engine.TerrainMeshCount} terrain meshes for {last.TilesSelected} tiles");
+    if (occludersPending()) waitingFor.Add("shadow occluders");
+    if (engine.HasOverlay && overlayHasDrawn && last.TilesWithOverlay == 0)
+        waitingFor.Add("the roads and labels overlay");
+    if (waitingFor.Count > 0)
+        Console.Error.WriteLine($"[render] still waiting for {string.Join(", ", waitingFor)}"
+                              + $" after {options.SettleSeconds:0.#}s");
     return false;
 }
 
@@ -386,11 +697,55 @@ static void SavePng(byte[] rgba, int width, int height, string path)
     finally { handle.Free(); }
 }
 
-static ITileByteSource Basemap(string name, string userAgent) => name.ToLowerInvariant() switch
+/// <summary>
+/// Wraps a source in the disk cache, where its terms of use allow it.
+///
+/// The Esri services reserve caching, so nothing they serve is written to disk; every other
+/// source in the catalogue may be. Which is which is settled in the catalogue rather than here,
+/// because this used to be a separate judgement in each of five places.
+/// </summary>
+static ITileByteSource CachedIf(bool allowed, ITileByteSource source, TimeSpan? expiry) =>
+    allowed ? source.WithDiskCache(expiry: expiry) : source;
+
+/// <summary>A baked city: a path as given, or a name under the <c>cities</c> folder beside this.</summary>
+static string? ResolveCity(string nameOrPath)
 {
-    "osm" => MapsuiInterop.OpenStreetMapSource(userAgent),
-    "topo" => Basemaps.UsgsTopo(userAgent),
-    "canada" => Basemaps.CanadaBaseMap(userAgent),
-    "usgs" => Basemaps.UsgsImagery(userAgent),
-    _ => Basemaps.Sentinel2Cloudless(userAgent),
-};
+    if (File.Exists(nameOrPath)) return nameOrPath;
+    var beside = Path.Combine(AppContext.BaseDirectory, "cities",
+                              Path.HasExtension(nameOrPath) ? nameOrPath : nameOrPath + ".json");
+    return File.Exists(beside) ? beside : null;
+}
+
+/// <summary>
+/// Everything that has to be credited for this render.
+///
+/// A video carries no attribution of its own, and nothing downstream of a raw frame stream can
+/// add any, so the only place it can go is standard error where whoever runs the render sees it.
+/// </summary>
+static List<string> Attribution(MapGlEngine engine, BasemapChoice choice, RenderOptions options)
+{
+    var parts = new List<string> { choice.Attribution };
+    if (options.Overlay && choice.MakeOverlay is not null
+        && choice.OverlayAttribution.Length > 0
+        && choice.OverlayAttribution != choice.Attribution)
+        parts.Add(choice.OverlayAttribution);
+    if (options.Terrain) parts.Add("Elevation: AWS Terrain Tiles");
+    // Required whenever the streamed buildings are on screen: the footprints are
+    // OpenStreetMap's, under ODbL, served by OpenFreeMap.
+    if (engine.BuildingTiles.HasSource) parts.Add(BuildingSources.OpenFreeMapAttribution);
+    return parts;
+}
+
+/// <summary>Runs an action when the scope ends, so declaration order decides teardown order.</summary>
+sealed class ReleaseAtExit(Action release) : IDisposable
+{
+    private bool _released;
+
+    /// <summary>Runs the action once, however many times this is called.</summary>
+    public void Dispose()
+    {
+        if (_released) return;
+        _released = true;
+        release();
+    }
+}

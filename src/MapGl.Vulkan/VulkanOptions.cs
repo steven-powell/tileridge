@@ -128,7 +128,11 @@ public sealed unsafe partial class VulkanGlDevice
         var vram = FreeVideoMemoryMb;
         _report = new GpuFeatureReport(new[]
         {
-            new GpuFeatureStatus("anisotropy", $"{options.Anisotropy:0.#}x",
+            // 1x is what "off" means, so it has to read "off" on both sides. Reported as
+            // "asked 1x, got off" it counts as a feature the device refused, which is what a
+            // caller checking for refusals acts on.
+            new GpuFeatureStatus("anisotropy",
+                options.Anisotropy > 1f ? $"{options.Anisotropy:0.#}x" : "off",
                 _samplerAnisotropy > 1f ? $"{_samplerAnisotropy:0.#}x" : "off",
                 _c.SupportsAnisotropy ? "" : "the device does not support anisotropic filtering"),
             new GpuFeatureStatus("msaa",
@@ -184,7 +188,15 @@ public sealed unsafe partial class VulkanGlDevice
     {
         var w = _target.Width;
         var h = _target.Height;
-        if (w == 0 || h == 0 || rgba.Length < w * h * 4) return;
+        // Loudly, because the alternative is worse than a crash. Returning quietly leaves
+        // whatever the caller's buffer already held, and a frame recorder would write the
+        // previous frame again — a duplicated frame in a video, with nothing anywhere saying so.
+        if (w == 0 || h == 0)
+            throw new InvalidOperationException(
+                $"nothing has been rendered yet: the target is {w}x{h}");
+        if (rgba.Length < w * h * 4)
+            throw new ArgumentException(
+                $"buffer holds {rgba.Length} bytes; a {w}x{h} frame needs {w * h * 4}", nameof(rgba));
 
         // The frame has to have finished before its pixels can be read.
         var fence = _frameFence;
