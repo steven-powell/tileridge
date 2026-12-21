@@ -104,6 +104,23 @@ public sealed class RenderOptions
     /// <summary>How far above the ground the eye is kept, in metres.</summary>
     public double AltitudeClearance { get; private set; } = 60;
 
+    /// <summary>First frame to keep, counted from zero. Null for the beginning.</summary>
+    public int? FromFrame { get; private set; }
+
+    /// <summary>Last frame to keep, counted from zero. Null for the end.</summary>
+    public int? ToFrame { get; private set; }
+
+    /// <summary>Keep only this leg of a tour, counted from one. Null for all of them.</summary>
+    public int? OnlyLeg { get; private set; }
+
+    /// <summary>
+    /// Write one picture holding this many frames of each leg, instead of the frames themselves.
+    ///
+    /// Composing a flight is a loop of aim, render, look, adjust, and looking at a whole video to
+    /// judge one leg's framing is most of the cost of it. Zero for an ordinary render.
+    /// </summary>
+    public int SheetPerLeg { get; private set; }
+
     /// <summary>Turn the file's Point features into standing pins rather than flat discs.</summary>
     public bool Markers { get; private set; }
 
@@ -255,6 +272,10 @@ public sealed class RenderOptions
                 case "--all-lines": o.AllLines = true; break;
                 case "--no-titles": o.Titles = false; break;
                 case "--no-smooth-altitude": o.SmoothAltitude = false; break;
+                case "--from": o.FromFrame = (int)Number("--from"); break;
+                case "--to": o.ToFrame = (int)Number("--to"); break;
+                case "--leg": o.OnlyLeg = (int)Number("--leg"); break;
+                case "--sheet": o.SheetPerLeg = Math.Max(1, (int)Number("--sheet")); break;
                 case "--altitude-smoothing": o.AltitudeSmoothing = Math.Max(0, Number("--altitude-smoothing")); break;
                 case "--altitude-climb": o.AltitudeClimb = Number("--altitude-climb") is var g && g > 0 ? g
                     : throw new ArgumentException("--altitude-climb must be more than zero"); break;
@@ -328,6 +349,11 @@ public sealed class RenderOptions
           --all-lines          fly every line in the file in turn, cutting between them,
                                rather than only the longest one
           --no-titles          do not letter each leg's title across the frame
+
+        Looking at part of a flight
+          --from N, --to N     keep only these frames, counted from zero
+          --leg N              keep only this leg of a tour, counted from one
+          --sheet N            write one picture of N frames per leg instead of the frames
 
         How the camera flies over the ground
           --no-smooth-altitude   sit on the ground, rising and falling with every hollow

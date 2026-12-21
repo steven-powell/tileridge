@@ -454,6 +454,32 @@ public class TourDirectionsTests
     }
 
     [Fact]
+    public void Each_legs_frames_belong_to_that_leg_and_to_no_other()
+    {
+        var tour = CameraTour.AllLines(
+            [West("""{"seconds": 2}"""), East("""{"seconds": 2}"""), West("""{"seconds": 2}""")], secondsWanted: 6);
+        Assert.NotNull(tour);
+        const int frames = 24;
+
+        var seen = new HashSet<int>();
+        for (var leg = 0; leg < tour.LegCount; leg++)
+        {
+            var (first, last) = tour.FrameRangeOf(leg, frames);
+            Assert.True(first <= last, $"leg {leg} has no frames");
+            for (var f = first; f <= last; f++)
+            {
+                // Every frame the range claims really is drawn over that leg, which is what
+                // makes rendering one leg of a tour the same pictures as rendering all of it.
+                var state = tour.StateAt(f / (double)(frames - 1));
+                Assert.Equal(leg, state.LegIndex);
+                Assert.True(seen.Add(f), $"frame {f} was claimed by two legs");
+            }
+        }
+        // Three equal legs of a 24-frame flight: 8 frames each, none left over.
+        Assert.Equal(frames, seen.Count);
+    }
+
+    [Fact]
     public void Walking_a_leg_from_end_to_end_never_steps_into_the_next_one()
     {
         // The end of a leg is the next leg's beginning. Anything that measures a leg by walking

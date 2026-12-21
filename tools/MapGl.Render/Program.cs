@@ -427,9 +427,16 @@ void AimCamera(int frame)
 // One buffer, filled by whichever backend is running, top row first either way.
 var frameBytes = new byte[options.Width * options.Height * 4];
 
-var toStdout = options.Output == "-";
+ContactSheet? sheet = options.SheetPerLeg > 0 ? new ContactSheet() : null;
+var sheetPath = options.Output == "-" ? "sheet.png" : options.Output;
+
+var toStdout = sheet is null && options.Output == "-";
 Stream? stdout = null;
-if (toStdout)
+if (sheet is not null)
+{
+    Log($"writing one sheet to {Path.GetFullPath(sheetPath)}");
+}
+else if (toStdout)
 {
     stdout = Console.OpenStandardOutput();
     Log($"writing {frameCount} raw RGBA frames of {options.Width}x{options.Height} to standard output");
@@ -548,6 +555,73 @@ if (path is not null && options.SmoothAltitude && options.Terrain)
     WarmUp("again, now that it knows what height to fly at");
 }
 
+// ---- which frames are being kept ----------------------------------------------------------
+//
+// The flight is always flown in full. Everything the camera does is worked out from the frame
+// number, so the frames that are skipped cost nothing but the traffic's own clock, which is
+// stepped on so that what is kept shows the cars where they would have been.
+//
+// Addressing by leg is the one that gets used. Composing a flight is a loop of aim, render,
+// look, adjust, and re-rendering a whole tour to judge one place's framing is most of the cost.
+HashSet<int>? keptFrames = null;
+int[]? sheetFrames = null;
+
+if (options.OnlyLeg is { } onlyLeg)
+{
+    if (path is null)
+    {
+        Console.Error.WriteLine("MapGl.Render: --leg needs a --path to take legs from.");
+        return 2;
+    }
+    if (onlyLeg < 1 || onlyLeg > path.LegCount)
+    {
+        Console.Error.WriteLine(
+            $"MapGl.Render: --leg {onlyLeg}: this flight has {path.LegCount} legs.");
+        return 2;
+    }
+    var (first, last) = path.FrameRangeOf(onlyLeg - 1, frameCount);
+    keptFrames = [.. Enumerable.Range(first, last - first + 1)];
+    Log($"--leg {onlyLeg}: frames {first}-{last} of {frameCount}");
+}
+
+if (options.FromFrame is not null || options.ToFrame is not null)
+{
+    var first = Math.Clamp(options.FromFrame ?? 0, 0, frameCount - 1);
+    var last = Math.Clamp(options.ToFrame ?? frameCount - 1, first, frameCount - 1);
+    keptFrames = [.. Enumerable.Range(first, last - first + 1)];
+    Log($"keeping frames {first}-{last} of {frameCount}");
+}
+
+if (options.SheetPerLeg > 0)
+{
+    var legs = path?.LegCount ?? 1;
+    var picks = new List<int>();
+    for (var leg = 0; leg < legs; leg++)
+        for (var i = 0; i < options.SheetPerLeg; i++)
+        {
+            // Just inside each end rather than on it: the first and last frames of a leg are
+            // the least representative ones, and on a tour the very last is a different place.
+            var u = options.SheetPerLeg == 1 ? 0.5 : 0.04 + 0.92 * i / (options.SheetPerLeg - 1);
+            var fraction = path is null ? u : path.FractionOf(leg, u);
+            picks.Add((int)Math.Round(fraction * (frameCount - 1)));
+        }
+    sheetFrames = [.. picks.Distinct().Order()];
+    keptFrames = [.. sheetFrames];
+    Log($"sheet: {sheetFrames.Length} frames, {options.SheetPerLeg} of each of {legs} legs");
+}
+
+// What a kept frame is, and is not, the same as.
+//
+// Everything the camera does comes from the frame number, so a frame drawn on its own is the
+// frame a full render would have drawn — measured, byte for byte, over a leg of the Canada tour.
+// Streamed traffic is the exception: its cars live on whichever roads were resident when the
+// scene was last built, and the flight rebuilds it several times on the way, so skipping the
+// frames in between puts them somewhere else. Measured over Toronto: 7 frames of 13 differ, by
+// 293 pixels of 57,600 and a mean of 0.1 of 255 — the cars, and nothing else.
+if (keptFrames is not null && (options.Traffic || options.City is not null))
+    Log("  note: streamed traffic will not be where a full render would put it; "
+      + "everything else will be");
+
 // ---- what the card could actually do -----------------------------------------------------
 //
 // Every backend reports a feature it could not provide, with a reason, rather than quietly
@@ -602,6 +676,15 @@ for (var i = 0; i < 4; i++)
 
 for (var frame = 0; frame < frameCount; frame++)
 {
+    if (keptFrames is not null && !keptFrames.Contains(frame))
+    {
+        // Not kept, so not drawn — but the traffic's own clock is stepped on, because what is
+        // kept has to show the cars where a full render would have put them.
+        engine.Scene?.Advance(frameSeconds);
+        engine.Traffic.Scene?.Advance(frameSeconds);
+        continue;
+    }
+
     AimCamera(frame);
     if (options.Sun)
         engine.Sun.SetTime(sunStart + TimeSpan.FromSeconds(frame * frameSeconds * options.SunSpeed));
@@ -631,6 +714,7 @@ for (var frame = 0; frame < frameCount; frame++)
     {
         hashes.Add(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(frameBytes))[..16]);
     }
+    else if (sheet is not null) sheet.Add(frameBytes, options.Width, options.Height, $"frame {frame}");
     else if (stdout is not null) stdout.Write(frameBytes, 0, frameBytes.Length);
     else SavePng(frameBytes, options.Width, options.Height,
                  Path.Combine(options.Output, $"frame{frame:D5}.png"));
@@ -721,6 +805,13 @@ if (options.SelfTest)
     }
     Console.Error.WriteLine("MapGl.Render: self test passed");
     return Finish(0);
+}
+
+if (sheet is not null)
+{
+    if (sheet.Save(sheetPath)) Log($"sheet: {sheet.Count} frames in {Path.GetFullPath(sheetPath)}");
+    else Console.Error.WriteLine("MapGl.Render: no frames were kept, so no sheet was written.");
+    sheet.Dispose();
 }
 
 stdout?.Flush();

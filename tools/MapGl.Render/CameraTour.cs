@@ -163,6 +163,21 @@ public sealed class CameraTour
         return (_startSeconds[leg] + into) / TotalSeconds;
     }
 
+    /// <summary>
+    /// Which frames of a flight of <paramref name="frameCount"/> belong to one leg, inclusive.
+    ///
+    /// Rounded inwards at both ends, so no frame is claimed by two legs and the frames returned
+    /// are all genuinely over the place asked for.
+    /// </summary>
+    public (int First, int Last) FrameRangeOf(int leg, int frameCount)
+    {
+        if (frameCount <= 1) return (0, 0);
+        leg = Math.Clamp(leg, 0, _legs.Length - 1);
+        var first = (int)Math.Ceiling(FractionOf(leg, 0) * (frameCount - 1));
+        var last = (int)Math.Floor(FractionOf(leg, 1) * (frameCount - 1));
+        return (first, Math.Max(first, last));
+    }
+
     /// <summary>How far each leg travels on the ground, in real metres. Zero for a hold.</summary>
     public IReadOnlyList<double> LegMetres() =>
         _legs.Select(l => l.Path is null

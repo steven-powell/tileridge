@@ -1899,6 +1899,34 @@ a twenty-one leg tour in which twenty legs stare due north. A Point that says no
 camera is still only a pin: both files put one at each place a line flies over, and `--markers`
 stands them up.
 
+#### Looking at part of a flight
+
+Composing a flight is a loop of aim, render, look, adjust — and most of the cost of that loop is
+the looking. Re-rendering a whole tour to judge one place's framing is minutes for a second of
+video.
+
+```
+MapGl.Render --path world-tour.geojson --all-lines --leg 7 --out frames   one place only
+MapGl.Render --path world-tour.geojson --all-lines --from 900 --to 960    these frames only
+MapGl.Render --path world-tour.geojson --all-lines --sheet 3 --out sheet.png
+```
+
+`--sheet N` writes **one picture of N frames from each leg**, taken just inside each end and
+spread between, each labelled with the frame it came from so you can go straight back to it. The
+Canada tour as a 33-frame sheet at 960×540 takes **21 seconds** against six minutes for the
+video.
+
+The flight is always flown in full: everything the camera does is worked out from the frame
+number, so the frames that are skipped cost nothing. **A frame drawn on its own is the frame a
+full render would have drawn** — measured over a leg of the Canada tour, byte for byte, with the
+buildings streaming.
+
+The exception is streamed traffic. Its cars live on whichever roads were resident when the scene
+was last built, and a flight rebuilds it several times on the way, so skipping the frames in
+between puts them somewhere else. Measured over Toronto: 7 frames of 13 differ, by 293 pixels of
+57,600 and a mean of 0.1 of 255 — the cars, and nothing else. The renderer says so when a range
+and traffic are asked for together.
+
 #### The line the camera flies along
 
 A camera placed on the ground rides every hollow and hummock it passes over. Climbing towards a
