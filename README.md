@@ -1977,6 +1977,32 @@ a twenty-one leg tour in which twenty legs stare due north. A Point that says no
 camera is still only a pin: both files put one at each place a line flies over, and `--markers`
 stands them up.
 
+#### Dissolves, and credits in the picture
+
+`--crossfade S` softens each cut; it is on at 0.4 s, and `--no-crossfade` restores the hard cuts.
+
+Be clear about what it is: **the last frame of the leg being left, held still and faded out over
+the opening of the next one.** A true cross-dissolve would need both legs drawn at once, and the
+two are a continent apart with their own tiles, their own terrain and often their own basemap —
+the renderer can be in one place at a time. Over a third of a second a held frame and a live one
+are not told apart; over two seconds they are, which is why the default is short.
+
+`--credits` writes the attribution into the picture, one source to a line, right-aligned along
+the bottom. Off by default: a video is usually cut into something that carries its credits
+elsewhere, and burning them in is a decision about the finished thing rather than about the
+render. When the frames *are* the finished thing it is the only place they can go, because
+nothing downstream of a raw frame stream can add any.
+
+The credits cover **every basemap any leg asks for**, not only the one the command line named: a
+tour that draws one place on OpenStreetMap owes OpenStreetMap a credit whatever the rest of it is
+on. Four credits joined end to end is a hundred and seventy characters, which fits no preview
+frame at a readable size, so they stack and shrink until the longest fits.
+
+Everything that happens to a frame after the card hands it back happens in one order — dissolve,
+credits, title — and all of it before anything reads the frame, so the hash a self test takes,
+the raw stream and the PNGs all see the same pixels. A self test with both on passes, two warm
+passes identical.
+
 #### Looking at part of a flight
 
 Composing a flight is a loop of aim, render, look, adjust — and most of the cost of that loop is

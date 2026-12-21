@@ -107,4 +107,91 @@ public static class TitleOverlay
 
     /// <summary>The face the lettering will actually be set in, for the log.</summary>
     public static string FaceName => Typeface().FamilyName;
+
+    /// <summary>
+    /// Writes the credits along the bottom of a frame.
+    ///
+    /// Off unless asked for. A video is often cut into something that carries its credits
+    /// elsewhere, and burning them in is a decision about the finished thing rather than about
+    /// the render — but when the frames are the finished thing, the attribution has nowhere else
+    /// to go, because nothing downstream of a raw frame stream can add any.
+    ///
+    /// Sized to fit: a credit line is sixty or eighty characters and a preview frame is three
+    /// hundred pixels wide, so the size comes down until the line fits rather than running off
+    /// both ends.
+    /// </summary>
+    public static void DrawCredits(byte[] rgba, int width, int height, string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || width <= 0 || height <= 0) return;
+
+        var handle = GCHandle.Alloc(rgba, GCHandleType.Pinned);
+        try
+        {
+            var info = new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Unpremul);
+            using var surface = SKSurface.Create(info, handle.AddrOfPinnedObject(), width * 4);
+            if (surface is null) return;
+
+            var margin = Math.Max(4f, height * 0.018f);
+            var room = width - margin * 2;
+            var points = Math.Max(7f, (float)(height * 0.022));
+            using var font = new SKFont(Typeface(), points);
+
+            // One credit to a line. Four sources joined end to end is a hundred and seventy
+            // characters, which does not fit a preview frame at any size worth reading, and
+            // the string already separates them.
+            var lines = text.Split("  |  ", StringSplitOptions.RemoveEmptyEntries)
+                            .Select(l => l.Trim()).Where(l => l.Length > 0).ToArray();
+            if (lines.Length == 0) return;
+            // Then shrink until the longest of them fits, with a floor: smaller than this is not
+            // a credit, it is a smudge.
+            for (var i = 0; i < 16 && font.Size > 6f && lines.Max(l => font.MeasureText(l)) > room; i++)
+                font.Size = Math.Max(6f, font.Size * 0.92f);
+
+            using var shadow = new SKPaint
+            {
+                Color = new SKColor(0, 0, 0, 170), IsAntialias = true,
+                Style = SKPaintStyle.Stroke, StrokeWidth = Math.Max(1.5f, font.Size * 0.3f),
+                StrokeJoin = SKStrokeJoin.Round,
+            };
+            using var ink = new SKPaint { Color = new SKColor(255, 255, 255, 205), IsAntialias = true };
+            var step = font.Spacing;
+            var y = height - margin - font.Metrics.Descent;
+            for (var i = lines.Length - 1; i >= 0; i--)
+            {
+                surface.Canvas.DrawText(lines[i], width - margin, y, SKTextAlign.Right, font, shadow);
+                surface.Canvas.DrawText(lines[i], width - margin, y, SKTextAlign.Right, font, ink);
+                y -= step;
+            }
+            surface.Canvas.Flush();
+        }
+        finally { handle.Free(); }
+    }
+
+    /// <summary>
+    /// Mixes <paramref name="over"/> into <paramref name="frame"/>, for a dissolve between legs.
+    ///
+    /// What this is, exactly: the last frame of the leg being left, held still and faded out over
+    /// the first moments of the next one. A true cross-dissolve would need both legs drawn at
+    /// once, and the two are a continent apart with their own tiles, their own terrain and often
+    /// their own basemap — the renderer can be in one place at a time. Over a third of a second
+    /// a held frame and a live one are not told apart; over two seconds they are, which is why
+    /// the default is short.
+    /// </summary>
+    public static void Dissolve(byte[] frame, byte[] over, double amount)
+    {
+        ArgumentNullException.ThrowIfNull(frame);
+        ArgumentNullException.ThrowIfNull(over);
+        if (over.Length != frame.Length) return;
+        if (amount <= Threshold) return;
+        if (amount >= 1 - Threshold) { over.CopyTo(frame, 0); return; }
+
+        var weight = (int)Math.Round(amount * 256);
+        for (var i = 0; i < frame.Length; i += 4)
+        {
+            frame[i] = (byte)((frame[i] * (256 - weight) + over[i] * weight) >> 8);
+            frame[i + 1] = (byte)((frame[i + 1] * (256 - weight) + over[i + 1] * weight) >> 8);
+            frame[i + 2] = (byte)((frame[i + 2] * (256 - weight) + over[i + 2] * weight) >> 8);
+            // Alpha is left alone: every frame is opaque and must stay so.
+        }
+    }
 }

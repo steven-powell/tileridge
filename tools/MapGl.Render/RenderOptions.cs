@@ -104,6 +104,14 @@ public sealed class RenderOptions
     /// <summary>How far above the ground the eye is kept, in metres.</summary>
     public double AltitudeClearance { get; private set; } = 60;
 
+    /// <summary>
+    /// Seconds of dissolve at the start of each leg after the first. Zero for a hard cut.
+    /// </summary>
+    public double Crossfade { get; private set; } = 0.4;
+
+    /// <summary>Write the credits along the bottom of every frame. Off by default.</summary>
+    public bool Credits { get; private set; }
+
     /// <summary>Stand the models the path file names on the map. On by default.</summary>
     public bool Models { get; private set; } = true;
 
@@ -275,6 +283,9 @@ public sealed class RenderOptions
                 case "--all-lines": o.AllLines = true; break;
                 case "--no-titles": o.Titles = false; break;
                 case "--no-models": o.Models = false; break;
+                case "--no-crossfade": o.Crossfade = 0; break;
+                case "--crossfade": o.Crossfade = Math.Max(0, Number("--crossfade")); break;
+                case "--credits": o.Credits = true; break;
                 case "--no-smooth-altitude": o.SmoothAltitude = false; break;
                 case "--from": o.FromFrame = (int)Number("--from"); break;
                 case "--to": o.ToFrame = (int)Number("--to"); break;
@@ -354,6 +365,9 @@ public sealed class RenderOptions
                                rather than only the longest one
           --no-titles          do not letter each leg's title across the frame
           --no-models          do not stand the models the path file names on the map
+          --crossfade S        seconds of dissolve at each cut; default 0.4
+          --no-crossfade       hard cuts between legs, as before
+          --credits            write the attribution along the bottom of every frame
 
         A model the path file stands on the map
           A Point feature with a model property names a file beside it, and is still only a pin

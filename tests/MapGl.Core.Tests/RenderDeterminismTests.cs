@@ -635,6 +635,64 @@ public class TitleOverlayTests
     }
 
     [Fact]
+    public void A_dissolve_mixes_the_two_pictures_and_keeps_the_frame_opaque()
+    {
+        var frame = Frame(64, 36);                       // (40, 90, 60)
+        var over = Frame(64, 36);
+        for (var i = 0; i < over.Length; i += 4) { over[i] = 240; over[i + 1] = 10; over[i + 2] = 200; }
+
+        TitleOverlay.Dissolve(frame, over, 0.5);
+
+        Assert.InRange(frame[0], 138, 142);              // half way between 40 and 240
+        Assert.InRange(frame[1], 48, 52);
+        Assert.InRange(frame[2], 128, 132);
+        for (var i = 3; i < frame.Length; i += 4) Assert.Equal(255, frame[i]);
+    }
+
+    [Fact]
+    public void A_dissolve_of_nothing_changes_nothing_and_of_everything_replaces_it()
+    {
+        var over = Frame(32, 18);
+        for (var i = 0; i < over.Length; i += 4) { over[i] = 1; over[i + 1] = 2; over[i + 2] = 3; }
+
+        var untouched = Frame(32, 18);
+        var before = untouched.ToArray();
+        TitleOverlay.Dissolve(untouched, over, 0);
+        Assert.Equal(before, untouched);
+
+        var replaced = Frame(32, 18);
+        TitleOverlay.Dissolve(replaced, over, 1);
+        Assert.Equal(over, replaced);
+
+        // A frame of the wrong size is left alone rather than read past its end.
+        var odd = Frame(32, 18);
+        var oddBefore = odd.ToArray();
+        TitleOverlay.Dissolve(odd, Frame(16, 9), 0.5);
+        Assert.Equal(oddBefore, odd);
+    }
+
+    [Fact]
+    public void Credits_are_written_small_and_fit_inside_a_narrow_frame()
+    {
+        const string line = "Source: Esri, Vantor, Earthstar Geographics, and the GIS User "
+                          + "Community  |  Elevation: AWS Terrain Tiles  |  Buildings (c) "
+                          + "OpenStreetMap contributors, OpenMapTiles, OpenFreeMap";
+        var narrow = Frame(320, 180);
+        var before = narrow.ToArray();
+        TitleOverlay.DrawCredits(narrow, 320, 180, line);
+
+        Assert.True(Changed(before, narrow) > 100, "nothing was written");
+        // Nothing in the left or right margin, which is what running off the edge would look like.
+        for (var y = 0; y < 180; y++)
+        {
+            Assert.Equal(before[(y * 320) * 4], narrow[(y * 320) * 4]);
+            Assert.Equal(before[(y * 320 + 319) * 4], narrow[(y * 320 + 319) * 4]);
+        }
+        // And nothing in the top half: credits belong along the bottom.
+        for (var i = 0; i < 320 * 90 * 4; i++) Assert.Equal(before[i], narrow[i]);
+    }
+
+    [Fact]
     public void A_fading_title_marks_fewer_pixels_than_a_solid_one()
     {
         var solid = Frame(480, 270);

@@ -358,7 +358,10 @@ else if (path is null && options.City is null)
 
 // Required wherever this draws, and a video carries none of it: the only place it can go is
 // here, where whoever runs the render can read it and put it in their credits.
-Log("attribution: " + string.Join("  |  ", Attribution(engine, choice, options)));
+var credits = string.Join("  |  ", Attribution(
+    engine, choice, options,
+    path?.Legs.Select(l => l.Directions.Basemap).Where(b => b is not null).Select(b => b!)));
+Log("attribution: " + credits);
 
 // Mid-morning where the flight is, unless a time was given. See RenderOptions.LocalMorningAt.
 var sunStart = options.SunStartGiven || path is null
@@ -485,6 +488,13 @@ void AimCamera(int frame)
 
 // One buffer, filled by whichever backend is running, top row first either way.
 var frameBytes = new byte[options.Width * options.Height * 4];
+
+// Two more for the dissolve at a cut: the frame before this one, and once a cut has been
+// crossed, the last frame of the leg that was left.
+byte[]? previousFrame = null;
+byte[]? heldFrame = null;
+var previousLeg = -1;
+var heldLeg = -1;
 
 ContactSheet? sheet = options.SheetPerLeg > 0 ? new ContactSheet() : null;
 var sheetPath = options.Output == "-" ? "sheet.png" : options.Output;
@@ -653,6 +663,9 @@ if (options.FromFrame is not null || options.ToFrame is not null)
 
 if (options.SheetPerLeg > 0)
 {
+    // A sheet of whatever is already being kept, so --leg 9 --sheet 3 is three frames of that
+    // leg rather than three of each of thirteen.
+    var only = keptFrames;
     var legs = path?.LegCount ?? 1;
     var picks = new List<int>();
     for (var leg = 0; leg < legs; leg++)
@@ -664,6 +677,12 @@ if (options.SheetPerLeg > 0)
             var fraction = path is null ? u : path.FractionOf(leg, u);
             picks.Add((int)Math.Round(fraction * (frameCount - 1)));
         }
+    if (only is not null)
+    {
+        picks.RemoveAll(f => !only.Contains(f));
+        // A leg narrower than the spacing can lose every pick; keep its ends rather than nothing.
+        if (picks.Count == 0) picks.AddRange([only.Min(), only.Max()]);
+    }
     sheetFrames = [.. picks.Distinct().Order()];
     keptFrames = [.. sheetFrames];
     Log($"sheet: {sheetFrames.Length} frames, {options.SheetPerLeg} of each of {legs} legs");
@@ -758,15 +777,42 @@ for (var frame = 0; frame < frameCount; frame++)
 
     capture(frameBytes);
 
-    // Lettered here, after the card has handed the frame back and before anything reads it: the
-    // hash a self test takes, the raw stream and the PNGs all see the same pixels. Drawing it
-    // any later would letter the video and not the self test, which is the one place a mistake
+    // Everything that happens to a frame after the card hands it back, in the order it has to
+    // happen: the dissolve mixes two pictures, the credits and the title are written on top of
+    // whatever came out of that, and all of it is done before anything reads the frame — the
+    // hash a self test takes, the raw stream and the PNGs all see the same pixels. Drawing any
+    // of it later would letter the video and not the self test, which is the one place a mistake
     // in it would be caught.
-    if (options.Titles && path is not null)
+    if (path is not null)
     {
-        var titled = StateAt(frame);
-        TitleOverlay.Draw(frameBytes, options.Width, options.Height,
-                          titled.Title, titled.TitleOpacity, titled.TitleSize);
+        var state = StateAt(frame);
+
+        if (state.LegIndex != previousLeg && previousFrame is not null)
+        {
+            // A cut: the frame before this one was the last of the leg being left.
+            heldFrame = previousFrame;
+            heldLeg = previousLeg;
+            previousFrame = null;
+        }
+
+        if (options.Crossfade > 0 && heldFrame is not null && heldLeg != state.LegIndex)
+        {
+            var amount = 1 - state.SecondsIntoLeg / options.Crossfade;
+            if (amount > 0) TitleOverlay.Dissolve(frameBytes, heldFrame, amount);
+        }
+
+        previousFrame ??= new byte[frameBytes.Length];
+        frameBytes.CopyTo(previousFrame, 0);
+        previousLeg = state.LegIndex;
+
+        if (options.Credits) TitleOverlay.DrawCredits(frameBytes, options.Width, options.Height, credits);
+        if (options.Titles)
+            TitleOverlay.Draw(frameBytes, options.Width, options.Height,
+                              state.Title, state.TitleOpacity, state.TitleSize);
+    }
+    else if (options.Credits)
+    {
+        TitleOverlay.DrawCredits(frameBytes, options.Width, options.Height, credits);
     }
 
     if (options.SelfTest)
@@ -825,6 +871,9 @@ for (var frame = 0; frame < frameCount; frame++)
         engine.Traffic.Invalidate();
         engine.Traffic.Scene?.ResetMovers();
         engine.Scene?.ResetMovers();
+        // And the dissolve forgets what it was holding, or the second pass opens by mixing in
+        // the last frame of the first — which a single render, the thing being tested, does not.
+        previousFrame = null; heldFrame = null; previousLeg = -1; heldLeg = -1;
         pass++;
         Log($"pass {pass} of 3");
         continue;
@@ -1041,9 +1090,16 @@ static string? ResolveCity(string nameOrPath)
 /// A video carries no attribution of its own, and nothing downstream of a raw frame stream can
 /// add any, so the only place it can go is standard error where whoever runs the render sees it.
 /// </summary>
-static List<string> Attribution(MapGlEngine engine, BasemapChoice choice, RenderOptions options)
+static List<string> Attribution(
+    MapGlEngine engine, BasemapChoice choice, RenderOptions options,
+    IEnumerable<string>? alsoUsed = null)
 {
     var parts = new List<string> { choice.Attribution };
+    // Every basemap any leg asks for, not only the one the command line named: a tour that draws
+    // one place on OpenStreetMap owes OpenStreetMap a credit whatever the rest of it is on.
+    foreach (var key in alsoUsed ?? [])
+        if (BasemapCatalog.Find(key) is { } other && !parts.Contains(other.Attribution))
+            parts.Add(other.Attribution);
     if (options.Overlay && choice.MakeOverlay is not null
         && choice.OverlayAttribution.Length > 0
         && choice.OverlayAttribution != choice.Attribution)
