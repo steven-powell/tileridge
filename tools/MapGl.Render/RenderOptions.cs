@@ -71,6 +71,12 @@ public sealed class RenderOptions
     public bool Traffic { get; private set; }
     public bool Shapes { get; private set; } = true;
 
+    /// <summary>
+    /// Fly every line in the file, in file order, with a hard cut between each, instead of only
+    /// the longest one. Each leg gets an equal share of the running time.
+    /// </summary>
+    public bool AllLines { get; private set; }
+
     /// <summary>Turn the file's Point features into standing pins rather than flat discs.</summary>
     public bool Markers { get; private set; }
 
@@ -219,6 +225,7 @@ public sealed class RenderOptions
                 case "--gpu-time": o.GpuTiming = true; break;
                 case "--best-effort": o.BestEffort = true; break;
                 case "--no-shapes": o.Shapes = false; break;
+                case "--all-lines": o.AllLines = true; break;
                 case "--selftest": o.SelfTest = true; break;
                 case "--sun": o.Sun = true; break;
                 case "--sun-start":
@@ -271,7 +278,7 @@ public sealed class RenderOptions
         MapGl.Render - renders the map to a stream of frames, for ffmpeg or anything else.
 
         What to draw
-          --path FILE          a GeoJSON or GPX file; the camera flies along its first line
+          --path FILE          a GeoJSON or GPX file; the camera flies along its longest line
           --at LON,LAT         where to look when there is no path
           --basemap NAME       {BasemapCatalog.Keys}; default sentinel
           --overlay            roads and labels over it, where that basemap has them
@@ -285,6 +292,8 @@ public sealed class RenderOptions
           --city NAME|FILE     a baked city's streets, cars and people, as the samples ship
           --markers            the file's Point features as standing pins, not flat discs
           --no-shapes          do not draw the path file itself on the map
+          --all-lines          fly every line in the file in turn, cutting between them,
+                               rather than only the longest one
 
         The camera
           --width N            default 1280, must be even

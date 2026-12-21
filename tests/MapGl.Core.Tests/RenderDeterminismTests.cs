@@ -2,6 +2,7 @@ using Xunit;
 using Mapsui;
 using MapGl.Scene;
 using MapGl.Tiles;
+using MapGl.Render;
 
 namespace MapGl.Core.Tests;
 
@@ -187,5 +188,120 @@ public class FlightBearingTests
             var bearing = MapGl.Render.FlightBearing.At(frame, 350, rate, 1 / 30.0);
             Assert.InRange(bearing, 0, 360);
         }
+    }
+}
+
+/// <summary>
+/// A tour of several lines, flown with a cut between each.
+///
+/// The temptation is to join the lines end to end into one path, which is wrong twice over: the
+/// camera then spends most of the video crossing the empty space between the places, and the
+/// heading near each join is taken from that crossing rather than from either place.
+/// </summary>
+public class CameraTourTests
+{
+    private static MapShape Line(params (double X, double Y)[] points) => new()
+    {
+        Kind = ShapeKind.Polyline,
+        Points = points.Select(p => new MPoint(p.X, p.Y)).ToList(),
+    };
+
+    private static MapShape Pin(double x, double y) => new()
+    {
+        Kind = ShapeKind.Point,
+        Points = [new MPoint(x, y)],
+    };
+
+    // Two legs a thousand kilometres apart, both running due north. Anything that reads the
+    // heading across the gap reads roughly due east instead, because that is where the next leg
+    // lies.
+    private static readonly MapShape NorthHere = Line((0, 0), (0, 1000));
+    private static readonly MapShape NorthFarEast = Line((1_000_000, 0), (1_000_000, 1000));
+
+    [Fact]
+    public void A_single_line_is_flown_exactly_as_it_was_before()
+    {
+        var shapes = new[] { Line((0, 0), (500, 700), (900, 300), (1500, 1500)) };
+        var path = CameraPath.FromShapes(shapes);
+        var tour = CameraTour.Longest(shapes);
+
+        Assert.NotNull(path);
+        Assert.NotNull(tour);
+        Assert.Equal(1, tour.LegCount);
+        Assert.Equal(path.Length, tour.Length);
+        Assert.Equal(path.PointCount, tour.PointCount);
+
+        // Identical frame for frame: the tour of one leg must not be a new flight.
+        for (var i = 0; i <= 10; i++)
+        {
+            var t = i / 10.0;
+            var (wasPosition, wasBearing) = path.At(t);
+            var (nowPosition, nowBearing) = tour.At(t);
+            Assert.Equal(wasPosition.X, nowPosition.X);
+            Assert.Equal(wasPosition.Y, nowPosition.Y);
+            Assert.Equal(wasBearing, nowBearing);
+        }
+    }
+
+    [Fact]
+    public void No_heading_is_taken_across_a_cut()
+    {
+        var tour = CameraTour.AllLines([NorthHere, NorthFarEast]);
+        Assert.NotNull(tour);
+        Assert.Equal(2, tour.LegCount);
+
+        // Either side of the cut the camera still faces the way its own leg runs.
+        foreach (var t in new[] { 0.0, 0.25, 0.49, 0.51, 0.75, 1.0 })
+        {
+            var bearing = tour.At(t).BearingDegrees;
+            var offNorth = Math.Min(bearing, 360 - bearing);
+            Assert.True(offNorth < 1,
+                $"at {t:F2} the camera faced {bearing:F1} degrees, not north along its own leg");
+        }
+
+        // And this is what joining the lines into one path would have done instead: near the
+        // join the heading swings to the crossing, which is due east.
+        var joined = new CameraPath([
+            new MPoint(0, 0), new MPoint(0, 1000),
+            new MPoint(1_000_000, 0), new MPoint(1_000_000, 1000)]);
+        Assert.True(Math.Abs(joined.At(0.5).BearingDegrees - 90) < 1,
+            "the naive joined path did not read east across the gap, so this test proves nothing");
+    }
+
+    [Fact]
+    public void Every_leg_gets_the_same_share_of_the_running_time()
+    {
+        // A short leg and one a hundred times longer. By distance the short one would be over
+        // in a blink; each place is meant to be on screen as long as the next.
+        var tour = CameraTour.AllLines([Line((0, 0), (0, 100)), Line((1_000_000, 0), (1_000_000, 10_000))]);
+        Assert.NotNull(tour);
+
+        // Halfway through the video is the start of the second leg, wherever that is.
+        Assert.Equal(1_000_000, tour.At(0.5).Position.X);
+        Assert.Equal(0, tour.At(0.5).Position.Y, 6);
+
+        // A quarter of the way through is halfway along the first.
+        Assert.Equal(0, tour.At(0.25).Position.X);
+        Assert.Equal(50, tour.At(0.25).Position.Y, 6);
+
+        // The end is the end of the last leg, not an index past the array.
+        Assert.Equal(10_000, tour.At(1.0).Position.Y, 6);
+    }
+
+    [Fact]
+    public void Markers_alongside_the_lines_are_not_flown()
+    {
+        // A tour file carries a pin per place as well as a line per place. A pin has no length
+        // and must not become a leg, or the camera stops dead on it for a whole leg's worth of
+        // video.
+        var tour = CameraTour.AllLines([Pin(0, 0), NorthHere, Pin(1_000_000, 0), NorthFarEast]);
+        Assert.NotNull(tour);
+        Assert.Equal(2, tour.LegCount);
+    }
+
+    [Fact]
+    public void A_file_of_nothing_but_pins_cannot_be_flown()
+    {
+        Assert.Null(CameraTour.AllLines([Pin(0, 0), Pin(1000, 1000)]));
     }
 }

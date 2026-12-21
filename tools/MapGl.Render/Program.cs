@@ -52,7 +52,7 @@ string[]? coldPass = null;
 // ---- the scene ---------------------------------------------------------------------------
 
 IReadOnlyList<MapShape> shapes = [];
-CameraPath? path = null;
+CameraTour? path = null;
 if (options.PathFile is not null)
 {
     if (!File.Exists(options.PathFile))
@@ -61,13 +61,14 @@ if (options.PathFile is not null)
         return 2;
     }
     shapes = ShapeFile.Load(options.PathFile);
-    path = CameraPath.FromShapes(shapes);
+    path = options.AllLines ? CameraTour.AllLines(shapes) : CameraTour.Longest(shapes);
     if (path is null)
     {
         Console.Error.WriteLine($"MapGl.Render: {options.PathFile} holds no line to fly along.");
         return 2;
     }
-    Log($"{options.PathFile}: {shapes.Count} shapes; flying {path.PointCount} points, "
+    var legs = path.LegCount == 1 ? "1 leg" : $"{path.LegCount} legs, cutting between them";
+    Log($"{options.PathFile}: {shapes.Count} shapes; flying {legs}, {path.PointCount} points, "
       + $"{path.Length / MercatorElevation.UnitsPerMetre(path.At(0.5).Position.Y) / 1000:F1} km");
 }
 

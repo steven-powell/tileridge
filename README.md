@@ -1815,6 +1815,40 @@ MapGl.Render --path flight.gpx --out - --width 1280 --height 720 --fps 30 --seco
 video into noise. `D:\Dev\Demo\mapsgui3d_render.cmd` does the whole thing for you, and
 `mapsgui3d_render_vulkan.cmd` does it on the Vulkan backend with facades and shadows on.
 
+### A tour of several places: `--all-lines`
+
+By default the camera flies the longest line in the file, which is what a drawn path or a
+recorded GPX track holds. `--all-lines` flies **every** line instead, in the order the file
+lists them, with a hard cut between each and an equal share of the running time for each.
+
+`samples/Shared/paths/canada-tour.geojson` is one such file: seven places across Canada, west
+to east, a 2.2 to 2.6 km arc over each. `D:\Dev\Demo\mapsgui3d_canada.cmd` renders it.
+
+![Vancouver from the Canada tour: Esri aerial imagery with the buildings streamed from OpenFreeMap](docs/canada-tour.png)
+
+```
+MapGl.Render --path samples/Shared/paths/canada-tour.geojson --all-lines ^
+             --basemap esri --buildings --no-shapes --resolution 1.8 --pitch 58 ^
+             --width 1280 --height 720 --fps 30 --seconds 56 --out -
+```
+
+**The cuts are not a shortcut, they are the only honest way to do this.** At `--resolution 1.8`
+a 1280-pixel frame is about 1.6 km of ground, and the seven places are 4,260 km end to end.
+Flown as one line over the same 1,680 frames that is 2.5 km a frame — about one and a half frame
+widths — so no two consecutive frames share any ground at all: no tile is ever reused, nothing
+settles, and the result strobes rather than flies. Zooming out far enough to make the hop
+continuous puts the buildings below a pixel, which loses the thing the video is for.
+
+Two consequences of flying by *time* rather than by *distance*. Each leg is on screen as long as
+the next however long its line is, which is what a tour wants and what a single path would not
+do. And a leg's heading is never taken across a cut: the bearing comes from a chord within one
+leg, clamped at that leg's ends, so the frame before a cut faces along the place being left
+rather than swinging towards the next one a thousand kilometres away. A file with one line
+behaves exactly as it did before — same frames, byte for byte.
+
+Shapes with no length are skipped rather than flown, so a tour file can carry a pin per place
+alongside its lines; the Canada file does, and `--markers` stands them up.
+
 ### Both backends, and everything the window can do
 
 `--backend vulkan` draws the frames with Vulkan instead of OpenGL. It needs no window, no
@@ -1859,6 +1893,7 @@ case has its own flag, `--no-anisotropy`. The launcher's log line reads `anisotr
 | Markers | `--markers` |
 | Perspective, pitch, bearing, zoom | `--2d`, `--pitch`, `--bearing`, `--resolution` |
 | Go to | `--at LON,LAT` |
+| (no equivalent) | `--all-lines`, a tour of every line in the file |
 | Rotate the view | `--spin DEG/S` |
 | Follow the real sun, time scale | `--sun`, `--sun-start`, `--sun-speed` |
 | Anisotropy, multisampling, GPU timing | `--anisotropy`, `--msaa`, `--gpu-time` |
