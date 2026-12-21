@@ -1800,6 +1800,75 @@ unhelpful. So "sao paulo" finds São Paulo and "zurich" finds Zürich, in a brow
 
 Rebuild the file with `dotnet run --project tools/MapGl.BakePlaces -- samples/Shared/places/places.bin.gz`.
 
+## Models from files
+
+`MapGl.ModelFiles.ModelImport` reads a model and makes it the size the real thing is, the right
+way up and the right way round to stand on the map.
+
+```csharp
+var pyramid = ModelImport.Load("khufu.glb", new ModelFit { HeightMetres = 138.5 });
+engine.PlacedModels.Add(new MapModelPlacement("khufu", x, y, pyramid, YawDegrees: 45));
+```
+
+| Format | |
+|---|---|
+| `.glb` | glTF 2.0 binary — one file, nothing external. The one to use. |
+| `.gltf` | glTF 2.0 JSON, with its buffers beside it or inline as data URIs |
+| `.obj` | Wavefront OBJ, with its `.mtl` if one is beside it |
+
+**Not FBX or USDZ**, and the error says so: FBX is a proprietary binary that changes between
+versions, USDZ needs USD, and every tool that writes either also writes `.glb`.
+
+Three things have to happen to a file before it is a thing on a map, and **none of them is in
+the file**:
+
+- **Which way is up.** glTF says Y, this engine says Z, OBJ says nothing. The conversion
+  relabels the axes rather than rotating the data, so a model does not come out mirrored.
+- **How big it is.** A file's units mean whatever its author meant. `ModelFit` takes
+  `HeightMetres`, `WidthMetres`, `DepthMetres` or a plain `Scale`; given more than one, the
+  smallest of the scales is used, so the model fits inside all of them rather than bursting out
+  of one.
+- **Where its origin is.** By default it comes out standing on zero with its footprint centred,
+  which is what a placement's position and yaw then mean.
+
+A placement stands on the **highest ground its footprint covers**, not the ground under its
+middle: a hundred-metre model stood on its centre is half buried, with the hillside cutting up
+through its faces in a shape that reads as a fault in the renderer rather than as ground.
+
+**Colours, not textures.** Each material becomes one part with one flat colour, from glTF's
+`baseColorFactor` or OBJ's `Kd`, and a model of five materials is five instances standing in the
+same place. The material's image is not sampled: a scene vertex carries a position, a normal and
+a ground height and nothing else, so a texture would mean a new vertex attribute and a new
+pipeline on each of the three backends. At the scale a map draws a building at, flat material
+colours with the renderer's own lighting read as the shape they are.
+
+Compressed geometry — Draco, meshopt — and sparse accessors are **refused by name** rather than
+drawn as noise, and a `.gltf` that points at a file outside its own folder is refused outright: a
+model is something downloaded from the internet, and the path to its buffer is written inside it.
+
+A path file can stand models on the map without any code. A Point with a `model` property names a
+file beside it, and is still only a pin as far as the camera is concerned:
+
+```json
+{ "type": "Feature", "id": "Khufu",
+  "properties": { "model": "khufu.glb", "modelHeightMetres": 138.5, "modelYaw": 45 },
+  "geometry": { "type": "Point", "coordinates": [31.1342, 29.9792] } }
+```
+
+`modelWidthMetres`, `modelDepthMetres`, `modelScale`, `modelUp` (`y` or `z`) and `modelColour`
+are the rest of it; `--no-models` renders the same flight without any of them.
+
+### What this does not solve: Giza
+
+The pyramids at Giza were two grey cubes because OpenStreetMap maps them as buildings and the
+renderer extrudes building footprints. A model does not fix that, and it turns out nothing needs
+to: **the elevation data already contains the pyramids.** They are 140-metre mounds in the AWS
+terrain tiles, so a model of a pyramid placed there stands inside the one the terrain already
+draws, and only its apex pokes out — which looks exactly like a bug.
+
+What Giza needed was `buildings: false`, which stops the cubes and leaves the real thing. The
+importer is for places where the geometry genuinely is not there.
+
 ## Recording a video
 
 `tools/MapGl.Render` flies the camera along a path file and writes frames for ffmpeg, or numbered

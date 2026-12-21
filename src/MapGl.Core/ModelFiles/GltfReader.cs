@@ -1,0 +1,404 @@
+using System.Buffers.Binary;
+using System.Globalization;
+using System.Numerics;
+using System.Text;
+using System.Text.Json;
+using MapGl.Scene;
+
+namespace MapGl.ModelFiles;
+
+/// <summary>
+/// Reads glTF 2.0, binary (.glb) or JSON (.gltf).
+///
+/// Written here rather than taken from a library because this assembly is compiled to
+/// WebAssembly as well as to the desktop, so it may have no native dependency, and because what
+/// is wanted of a model is a narrow slice of the format: triangles, normals and a base colour
+/// per material. Animation, skins, cameras, lights, morph targets and the texture images are all
+/// read past.
+///
+/// What it will not do, it says so rather than drawing something wrong:
+/// compressed geometry (Draco, meshopt) and sparse accessors are both refused by name.
+/// </summary>
+public static class GltfReader
+{
+    private const uint Magic = 0x46546C67;      // "glTF"
+    private const uint JsonChunk = 0x4E4F534A;  // "JSON"
+    private const uint BinaryChunk = 0x004E4942; // "BIN\0"
+
+    /// <summary>Extensions that change how the geometry itself is stored.</summary>
+    private static readonly string[] GeometryExtensions =
+        ["KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_mesh_quantization"];
+
+    /// <summary>One primitive's triangles, still in the file's own axes and units.</summary>
+    public sealed record RawPart(
+        List<Vector3> Positions, List<Vector3> Normals, List<uint> Indices,
+        ShapeColour Colour, string? MaterialName);
+
+    /// <summary>
+    /// Reads every triangle in the file's default scene.
+    /// </summary>
+    /// <param name="stream">The .glb or .gltf.</param>
+    /// <param name="resolveUri">
+    /// Opens a buffer the file points at by relative path. Null refuses external buffers, which
+    /// is what you want when the only thing you have is the one file.
+    /// </param>
+    public static IReadOnlyList<RawPart> Read(Stream stream, Func<string, byte[]>? resolveUri = null)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        using var memory = new MemoryStream();
+        stream.CopyTo(memory);
+        var bytes = memory.ToArray();
+
+        byte[]? binary = null;
+        JsonDocument document;
+
+        if (bytes.Length >= 12 && BinaryPrimitives.ReadUInt32LittleEndian(bytes) == Magic)
+        {
+            var version = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4));
+            if (version != 2)
+                throw new NotSupportedException($"glTF version {version}: only version 2 is read.");
+            (document, binary) = ReadChunks(bytes);
+        }
+        else
+        {
+            document = JsonDocument.Parse(bytes);
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            Refuse(root);
+            var buffers = ReadBuffers(root, binary, resolveUri);
+            return ReadScene(root, buffers);
+        }
+    }
+
+    private static (JsonDocument Json, byte[]? Binary) ReadChunks(byte[] bytes)
+    {
+        JsonDocument? json = null;
+        byte[]? binary = null;
+        var offset = 12;
+        while (offset + 8 <= bytes.Length)
+        {
+            var length = (int)BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(offset));
+            var kind = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(offset + 4));
+            offset += 8;
+            if (offset + length > bytes.Length)
+                throw new InvalidDataException("the file ends in the middle of a chunk.");
+            if (kind == JsonChunk) json = JsonDocument.Parse(bytes.AsMemory(offset, length));
+            else if (kind == BinaryChunk) binary = bytes.AsSpan(offset, length).ToArray();
+            offset += length;
+            // Chunks are padded to four bytes.
+            offset = (offset + 3) & ~3;
+        }
+        return json is null
+            ? throw new InvalidDataException("the file has no JSON chunk.")
+            : (json, binary);
+    }
+
+    private static void Refuse(JsonElement root)
+    {
+        if (!root.TryGetProperty("extensionsRequired", out var required)) return;
+        foreach (var extension in required.EnumerateArray())
+        {
+            var name = extension.GetString();
+            if (name is null) continue;
+            if (GeometryExtensions.Contains(name))
+                throw new NotSupportedException(
+                    $"the model needs {name}, which compresses or repacks the geometry. "
+                  + "Re-export it without compression, or convert it first.");
+        }
+    }
+
+    private static List<byte[]> ReadBuffers(JsonElement root, byte[]? binary, Func<string, byte[]>? resolveUri)
+    {
+        var buffers = new List<byte[]>();
+        if (!root.TryGetProperty("buffers", out var array)) return buffers;
+        foreach (var buffer in array.EnumerateArray())
+        {
+            if (!buffer.TryGetProperty("uri", out var uri) || uri.ValueKind != JsonValueKind.String)
+            {
+                // No uri means the binary chunk of a .glb.
+                buffers.Add(binary ?? throw new InvalidDataException(
+                    "a buffer has no uri and the file has no binary chunk."));
+                continue;
+            }
+            var text = uri.GetString()!;
+            const string marker = "base64,";
+            var at = text.IndexOf(marker, StringComparison.Ordinal);
+            if (text.StartsWith("data:", StringComparison.Ordinal) && at > 0)
+            {
+                buffers.Add(Convert.FromBase64String(text[(at + marker.Length)..]));
+                continue;
+            }
+            buffers.Add(resolveUri is not null
+                ? resolveUri(Uri.UnescapeDataString(text))
+                : throw new NotSupportedException(
+                    $"the model keeps its geometry in a separate file ({text}). "
+                  + "Use the .glb, which holds everything in one file."));
+        }
+        return buffers;
+    }
+
+    private static List<RawPart> ReadScene(JsonElement root, List<byte[]> buffers)
+    {
+        var parts = new List<RawPart>();
+        var nodes = Array(root, "nodes");
+        var meshes = Array(root, "meshes");
+        var materials = Array(root, "materials");
+
+        // The default scene, or every node if the file names none.
+        var roots = new List<int>();
+        var scenes = Array(root, "scenes");
+        var sceneIndex = root.TryGetProperty("scene", out var s) && s.ValueKind == JsonValueKind.Number
+            ? s.GetInt32() : 0;
+        if (sceneIndex >= 0 && sceneIndex < scenes.Count
+            && scenes[sceneIndex].TryGetProperty("nodes", out var sceneNodes))
+            foreach (var n in sceneNodes.EnumerateArray()) roots.Add(n.GetInt32());
+        else
+            for (var i = 0; i < nodes.Count; i++) roots.Add(i);
+
+        var visited = new HashSet<int>();
+        foreach (var index in roots) Walk(index, Matrix4x4.Identity);
+        return parts;
+
+        void Walk(int index, Matrix4x4 parent)
+        {
+            if (index < 0 || index >= nodes.Count) return;
+            // A cycle is not legal glTF, but a file is a file.
+            if (!visited.Add(index)) return;
+            var node = nodes[index];
+            var local = LocalTransform(node);
+            var world = local * parent;
+
+            if (node.TryGetProperty("mesh", out var meshRef) && meshRef.ValueKind == JsonValueKind.Number)
+            {
+                var mesh = meshRef.GetInt32();
+                if (mesh >= 0 && mesh < meshes.Count)
+                    ReadMesh(meshes[mesh], world);
+            }
+            if (node.TryGetProperty("children", out var children))
+                foreach (var child in children.EnumerateArray()) Walk(child.GetInt32(), world);
+            visited.Remove(index);
+        }
+
+        void ReadMesh(JsonElement mesh, Matrix4x4 world)
+        {
+            if (!mesh.TryGetProperty("primitives", out var primitives)) return;
+            // Normals must be rotated, not translated, and must survive a non-uniform scale.
+            Matrix4x4.Invert(world, out var inverse);
+            var normalMatrix = Matrix4x4.Transpose(inverse);
+
+            foreach (var primitive in primitives.EnumerateArray())
+            {
+                // 4 is TRIANGLES. Strips, fans, lines and points are not what a building is.
+                var mode = primitive.TryGetProperty("mode", out var m) && m.ValueKind == JsonValueKind.Number
+                    ? m.GetInt32() : 4;
+                if (mode != 4) continue;
+                if (!primitive.TryGetProperty("attributes", out var attributes)) continue;
+                if (!attributes.TryGetProperty("POSITION", out var positionRef)) continue;
+
+                var positions = ReadVec3(root, buffers, positionRef.GetInt32());
+                if (positions.Count == 0) continue;
+
+                List<Vector3>? normals = null;
+                if (attributes.TryGetProperty("NORMAL", out var normalRef))
+                    normals = ReadVec3(root, buffers, normalRef.GetInt32());
+
+                var indices = primitive.TryGetProperty("indices", out var indexRef)
+                    ? ReadIndices(root, buffers, indexRef.GetInt32())
+                    : [.. Enumerable.Range(0, positions.Count).Select(i => (uint)i)];
+
+                for (var i = 0; i < positions.Count; i++)
+                    positions[i] = Vector3.Transform(positions[i], world);
+                if (normals is not null)
+                    for (var i = 0; i < normals.Count; i++)
+                    {
+                        var n = Vector3.TransformNormal(normals[i], normalMatrix);
+                        normals[i] = n.LengthSquared() > 1e-20f ? Vector3.Normalize(n) : Vector3.UnitZ;
+                    }
+
+                var (colour, name) = Material(materials, primitive);
+                parts.Add(new RawPart(positions, normals ?? [], indices, colour, name));
+            }
+        }
+    }
+
+    private static (ShapeColour Colour, string? Name) Material(
+        IReadOnlyList<JsonElement> materials, JsonElement primitive)
+    {
+        if (!primitive.TryGetProperty("material", out var reference)
+            || reference.ValueKind != JsonValueKind.Number) return (Default, null);
+        var index = reference.GetInt32();
+        if (index < 0 || index >= materials.Count) return (Default, null);
+        var material = materials[index];
+        var name = material.TryGetProperty("name", out var n) ? n.GetString() : null;
+
+        if (material.TryGetProperty("pbrMetallicRoughness", out var pbr)
+            && pbr.TryGetProperty("baseColorFactor", out var factor)
+            && factor.ValueKind == JsonValueKind.Array)
+        {
+            var values = factor.EnumerateArray().Select(v => (float)v.GetDouble()).ToArray();
+            if (values.Length >= 3)
+                return (new ShapeColour(values[0], values[1], values[2],
+                                        values.Length > 3 ? values[3] : 1f), name);
+        }
+        return (Default, name);
+    }
+
+    /// <summary>glTF's own default when a primitive names no material: white.</summary>
+    private static ShapeColour Default => new(1f, 1f, 1f);
+
+    private static IReadOnlyList<JsonElement> Array(JsonElement root, string name) =>
+        root.TryGetProperty(name, out var array) && array.ValueKind == JsonValueKind.Array
+            ? array.EnumerateArray().ToArray() : [];
+
+    private static Matrix4x4 LocalTransform(JsonElement node)
+    {
+        if (node.TryGetProperty("matrix", out var matrix) && matrix.ValueKind == JsonValueKind.Array)
+        {
+            var m = matrix.EnumerateArray().Select(v => (float)v.GetDouble()).ToArray();
+            if (m.Length == 16)
+                // glTF writes column-major; System.Numerics is row-major, so it transposes.
+                return new Matrix4x4(m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7],
+                                     m[8], m[9], m[10], m[11], m[12], m[13], m[14], m[15]);
+        }
+
+        var scale = Vector3.One;
+        if (node.TryGetProperty("scale", out var s) && s.ValueKind == JsonValueKind.Array)
+        {
+            var v = s.EnumerateArray().Select(x => (float)x.GetDouble()).ToArray();
+            if (v.Length == 3) scale = new Vector3(v[0], v[1], v[2]);
+        }
+        var rotation = Quaternion.Identity;
+        if (node.TryGetProperty("rotation", out var r) && r.ValueKind == JsonValueKind.Array)
+        {
+            var v = r.EnumerateArray().Select(x => (float)x.GetDouble()).ToArray();
+            if (v.Length == 4) rotation = new Quaternion(v[0], v[1], v[2], v[3]);
+        }
+        var translation = Vector3.Zero;
+        if (node.TryGetProperty("translation", out var t) && t.ValueKind == JsonValueKind.Array)
+        {
+            var v = t.EnumerateArray().Select(x => (float)x.GetDouble()).ToArray();
+            if (v.Length == 3) translation = new Vector3(v[0], v[1], v[2]);
+        }
+        return Matrix4x4.CreateScale(scale)
+             * Matrix4x4.CreateFromQuaternion(rotation)
+             * Matrix4x4.CreateTranslation(translation);
+    }
+
+    // ---- accessors ---------------------------------------------------------------------
+
+    private static List<Vector3> ReadVec3(JsonElement root, List<byte[]> buffers, int accessorIndex)
+    {
+        var values = ReadFloats(root, buffers, accessorIndex, components: 3);
+        var list = new List<Vector3>(values.Length / 3);
+        for (var i = 0; i + 2 < values.Length; i += 3)
+            list.Add(new Vector3(values[i], values[i + 1], values[i + 2]));
+        return list;
+    }
+
+    private static List<uint> ReadIndices(JsonElement root, List<byte[]> buffers, int accessorIndex)
+    {
+        var (accessor, view, buffer) = Resolve(root, buffers, accessorIndex);
+        var count = accessor.GetProperty("count").GetInt32();
+        var componentType = accessor.GetProperty("componentType").GetInt32();
+        var size = ComponentSize(componentType);
+        var stride = Stride(view, size);
+        var start = Offset(accessor) + Offset(view, "byteOffset");
+
+        var list = new List<uint>(count);
+        for (var i = 0; i < count; i++)
+        {
+            var at = start + i * stride;
+            if (at + size > buffer.Length)
+                throw new InvalidDataException("an index runs past the end of its buffer.");
+            list.Add(componentType switch
+            {
+                5121 => buffer[at],
+                5123 => BinaryPrimitives.ReadUInt16LittleEndian(buffer.AsSpan(at)),
+                5125 => BinaryPrimitives.ReadUInt32LittleEndian(buffer.AsSpan(at)),
+                _ => throw new NotSupportedException($"index component type {componentType}."),
+            });
+        }
+        return list;
+    }
+
+    private static float[] ReadFloats(JsonElement root, List<byte[]> buffers, int accessorIndex, int components)
+    {
+        var (accessor, view, buffer) = Resolve(root, buffers, accessorIndex);
+        var count = accessor.GetProperty("count").GetInt32();
+        var componentType = accessor.GetProperty("componentType").GetInt32();
+        var normalized = accessor.TryGetProperty("normalized", out var n) && n.ValueKind == JsonValueKind.True;
+        var size = ComponentSize(componentType);
+        var elementSize = size * components;
+        var stride = Stride(view, elementSize);
+        var start = Offset(accessor) + Offset(view, "byteOffset");
+
+        var values = new float[count * components];
+        for (var i = 0; i < count; i++)
+        {
+            var at = start + i * stride;
+            for (var c = 0; c < components; c++)
+            {
+                var o = at + c * size;
+                if (o + size > buffer.Length)
+                    throw new InvalidDataException("an accessor runs past the end of its buffer.");
+                values[i * components + c] = componentType switch
+                {
+                    5126 => BitConverter.ToSingle(buffer, o),
+                    5120 => normalized ? Math.Max((sbyte)buffer[o] / 127f, -1f) : (sbyte)buffer[o],
+                    5121 => normalized ? buffer[o] / 255f : buffer[o],
+                    5122 => Narrow(BinaryPrimitives.ReadInt16LittleEndian(buffer.AsSpan(o)), normalized, 32767f),
+                    5123 => Narrow(BinaryPrimitives.ReadUInt16LittleEndian(buffer.AsSpan(o)), normalized, 65535f),
+                    _ => throw new NotSupportedException($"component type {componentType}."),
+                };
+            }
+        }
+        return values;
+
+        static float Narrow(float raw, bool normalized, float scale) =>
+            normalized ? Math.Max(raw / scale, -1f) : raw;
+    }
+
+    private static (JsonElement Accessor, JsonElement View, byte[] Buffer) Resolve(
+        JsonElement root, List<byte[]> buffers, int accessorIndex)
+    {
+        var accessors = Array(root, "accessors");
+        if (accessorIndex < 0 || accessorIndex >= accessors.Count)
+            throw new InvalidDataException($"accessor {accessorIndex} does not exist.");
+        var accessor = accessors[accessorIndex];
+        if (accessor.TryGetProperty("sparse", out _))
+            throw new NotSupportedException(
+                "the model uses a sparse accessor. Re-export it without one.");
+        if (!accessor.TryGetProperty("bufferView", out var viewRef))
+            throw new NotSupportedException("an accessor with no bufferView is not read.");
+
+        var views = Array(root, "bufferViews");
+        var viewIndex = viewRef.GetInt32();
+        if (viewIndex < 0 || viewIndex >= views.Count)
+            throw new InvalidDataException($"bufferView {viewIndex} does not exist.");
+        var view = views[viewIndex];
+
+        var bufferIndex = view.GetProperty("buffer").GetInt32();
+        if (bufferIndex < 0 || bufferIndex >= buffers.Count)
+            throw new InvalidDataException($"buffer {bufferIndex} does not exist.");
+        return (accessor, view, buffers[bufferIndex]);
+    }
+
+    private static int ComponentSize(int componentType) => componentType switch
+    {
+        5120 or 5121 => 1,
+        5122 or 5123 => 2,
+        5125 or 5126 => 4,
+        _ => throw new NotSupportedException($"component type {componentType}."),
+    };
+
+    private static int Stride(JsonElement view, int tight) =>
+        view.TryGetProperty("byteStride", out var s) && s.ValueKind == JsonValueKind.Number
+            ? s.GetInt32() : tight;
+
+    private static int Offset(JsonElement element, string name = "byteOffset") =>
+        element.TryGetProperty(name, out var o) && o.ValueKind == JsonValueKind.Number
+            ? o.GetInt32() : 0;
+}

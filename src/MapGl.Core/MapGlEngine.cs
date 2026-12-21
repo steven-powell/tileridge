@@ -4,6 +4,7 @@ using Silk.NET.OpenGL;
 using MapGl.Camera;
 using MapGl.Gl;
 using MapGl.Rendering;
+using MapGl.ModelFiles;
 using MapGl.Scene;
 using MapGl.Terrain;
 using MapGl.Sun;
@@ -62,6 +63,10 @@ public sealed class MapGlEngine : IDisposable
     private readonly List<SceneInstance> _markerInstances = new();
     private readonly List<SceneDrawRecord> _markerDraws = new();
     private uint _pinMesh, _pinBuffer;
+    private readonly Dictionary<ModelPart, uint> _modelMeshes = [];
+    private readonly Dictionary<ModelPart, uint> _modelBuffers = [];
+    private readonly Dictionary<ModelPart, List<SceneInstance>> _modelBatches = [];
+    private readonly List<SceneDrawRecord> _modelDraws = [];
     private bool _markerGroundStale = true;
     private int _depthBits = -1;
     private float? _appliedSeaLevelClamp;
@@ -189,6 +194,15 @@ public sealed class MapGlEngine : IDisposable
     /// <see cref="MarkerAt"/> to turn a click into one.
     /// </summary>
     public MarkerLayer Markers { get; } = new();
+
+    /// <summary>
+    /// Models read from files, standing on the map at a real size.
+    ///
+    /// Not the same thing as the streamed buildings, which are extruded footprints with no shape
+    /// above their outline, nor as the markers, which are sized in pixels to stay legible. A
+    /// model here is a thing in the world and gets bigger as you fly towards it.
+    /// </summary>
+    public ModelLayer PlacedModels { get; } = new();
 
     /// <summary>
     /// Lines, rings, circles and rectangles a consumer of the library draws on the map. Empty
@@ -583,6 +597,112 @@ public sealed class MapGlEngine : IDisposable
     /// Nothing in here ever asks for another frame. Markers do not move, and a page with pins on
     /// it must still go quiet.
     /// </summary>
+    /// <summary>
+    /// Draws the models read from files: one call per material, because the scene shader takes a
+    /// colour from the instance and a model's materials are what give it more than one.
+    ///
+    /// Positions are metres from the camera, converted with the stretch at the camera's own
+    /// latitude. That is self-consistent because the conversion and its use are the same frame,
+    /// unlike a district baked at its own anchor, which has to keep the stretch it was baked at.
+    /// </summary>
+    private int DrawPlacedModels(IGlDevice device, float lx, float ly, float lz, double maxGround)
+    {
+        if (PlacedModels.Count == 0) return 0;
+        ResolveModelGround();
+
+        var exaggerationNow = TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0;
+        var units = MercatorElevation.UnitsPerMetre(Camera.CenterY);
+
+        _modelBatches.Clear();
+        foreach (var placement in PlacedModels.Placements)
+        {
+            // Nothing is drawn until the ground under it is known. A model dropped at sea level
+            // under a mountain and corrected a second later is worse than one that waits.
+            if (placement.GroundMetres is not { } ground) continue;
+            var yaw = (float)(placement.YawDegrees * Math.PI / 180);
+            foreach (var part in placement.Mesh.Parts)
+            {
+                if (part.Indices.Length == 0) continue;
+                var colour = placement.Tint ?? part.Colour;
+                if (!_modelBatches.TryGetValue(part, out var instances))
+                    _modelBatches[part] = instances = [];
+                instances.Add(new SceneInstance
+                {
+                    EastMetres = (float)((placement.X - Camera.CenterX) / units),
+                    NorthMetres = (float)((placement.Y - Camera.CenterY) / units),
+                    UpMetres = ground,
+                    YawRadians = yaw,
+                    Scale = 1f,                      // the mesh is already the size of the real thing
+                    Red = colour.R, Green = colour.G, Blue = colour.B,
+                });
+            }
+        }
+        if (_modelBatches.Count == 0) return 0;
+
+        var frame = new SceneFrameUniforms(
+            Camera.GetViewProjection((Camera.CenterX, Camera.CenterY)),
+            AnchorX: 0f, AnchorY: 0f,
+            UnitsPerMetre: (float)units,
+            GroundUnitsPerMetre: (float)(units * exaggerationNow),
+            LightX: lx, LightY: ly, LightZ: lz,
+            FadeStart: (float)(maxGround * 0.65), FadeEnd: (float)maxGround,
+            // No base darkening: that ramp exists to ground an extruded footprint, and a model
+            // has a shape of its own at its base.
+            BaseShadeMetres: 0f,
+            Daylight: Daylight);
+
+        _modelDraws.Clear();
+        foreach (var (part, instances) in _modelBatches)
+        {
+            if (instances.Count == 0) continue;
+            if (!_modelMeshes.TryGetValue(part, out var mesh))
+                _modelMeshes[part] = mesh = device.CreateMesh(part.Vertices, part.Indices);
+
+            var span = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(instances);
+            if (!_modelBuffers.TryGetValue(part, out var buffer))
+                _modelBuffers[part] = buffer = device.CreateInstanceBuffer(span);
+            else device.UpdateInstanceBuffer(buffer, span);
+
+            _modelDraws.Add(new SceneDrawRecord(mesh, buffer, instances.Count));
+        }
+        if (_modelDraws.Count == 0) return 0;
+        return device.DrawScene(frame,
+            System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_modelDraws));
+    }
+
+    /// <summary>
+    /// Puts each model on the ground the tiles drew, once elevation for its spot has arrived.
+    ///
+    /// On the highest ground it covers, not the ground under its middle. A model is a solid with
+    /// one base, and the terrain under a hundred metres of it is not level — stood on its centre
+    /// it is half buried, with the hillside cutting up through its faces in a shape that looks
+    /// like a fault in the renderer rather than like ground. Standing it on the highest point
+    /// leaves a gap under one corner instead, which reads as a thing on a slope.
+    /// </summary>
+    private void ResolveModelGround()
+    {
+        if (!PlacedModels.AwaitingGround) return;
+        foreach (var placement in PlacedModels.Placements)
+        {
+            if (placement.GroundMetres is not null) continue;
+            if (!TerrainOptions.Enabled) { placement.GroundMetres = 0f; continue; }
+
+            var units = MercatorElevation.UnitsPerMetre(placement.Y);
+            var halfX = Math.Abs(placement.Mesh.Size.X) * 0.5 * units;
+            var halfY = Math.Abs(placement.Mesh.Size.Y) * 0.5 * units;
+            float? highest = null;
+            for (var dx = -1; dx <= 1; dx++)
+                for (var dy = -1; dy <= 1; dy++)
+                {
+                    var sample = _terrainProvider.SampleHeightMetres(
+                        placement.X + dx * halfX, placement.Y + dy * halfY);
+                    if (sample is { } metres && (highest is null || metres > highest))
+                        highest = metres;
+                }
+            if (highest is not null) placement.GroundMetres = highest;
+        }
+    }
+
     private int DrawMarkers(IGlDevice device, float lx, float ly, float lz, double maxGround)
     {
         if (Markers.Count == 0) return 0;
@@ -743,6 +863,7 @@ public sealed class MapGlEngine : IDisposable
     {
         // The handles are gone with the context; zero them so the next frame remakes them.
         _pinMesh = 0; _pinBuffer = 0;
+        _modelMeshes.Clear(); _modelBuffers.Clear();
         BuildingTiles.Forget();
         Scene?.Forget();
         Traffic.Scene?.Forget();
@@ -768,9 +889,12 @@ public sealed class MapGlEngine : IDisposable
             Shapes.ReleaseResources(_device);
             if (_pinMesh != 0) _device.DeleteMesh(_pinMesh);
             if (_pinBuffer != 0) _device.DeleteInstanceBuffer(_pinBuffer);
+            foreach (var mesh in _modelMeshes.Values) _device.DeleteMesh(mesh);
+            foreach (var buffer in _modelBuffers.Values) _device.DeleteInstanceBuffer(buffer);
             BuildingTiles.ShutdownGl();
         }
         _pinMesh = 0; _pinBuffer = 0;
+        _modelMeshes.Clear(); _modelBuffers.Clear();
         _base.ShutdownGl();
         _overlay.ShutdownGl();
         _heights?.Dispose();
@@ -1163,6 +1287,7 @@ public sealed class MapGlEngine : IDisposable
         var sceneInstances = DrawSceneIfVisible(device, deltaSeconds, lx, ly, lz, maxGround);
         sceneInstances += DrawBuildingTiles(device, lx, ly, lz, maxGround);
         sceneInstances += DrawShapes(device, lx, ly, lz, maxGround);
+        sceneInstances += DrawPlacedModels(device, lx, ly, lz, maxGround);
         var markersDrawn = DrawMarkers(device, lx, ly, lz, maxGround);
         var sceneMs = phase.Elapsed.TotalMilliseconds;
 

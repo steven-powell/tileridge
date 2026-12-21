@@ -104,6 +104,9 @@ public sealed class RenderOptions
     /// <summary>How far above the ground the eye is kept, in metres.</summary>
     public double AltitudeClearance { get; private set; } = 60;
 
+    /// <summary>Stand the models the path file names on the map. On by default.</summary>
+    public bool Models { get; private set; } = true;
+
     /// <summary>First frame to keep, counted from zero. Null for the beginning.</summary>
     public int? FromFrame { get; private set; }
 
@@ -271,6 +274,7 @@ public sealed class RenderOptions
                 case "--no-shapes": o.Shapes = false; break;
                 case "--all-lines": o.AllLines = true; break;
                 case "--no-titles": o.Titles = false; break;
+                case "--no-models": o.Models = false; break;
                 case "--no-smooth-altitude": o.SmoothAltitude = false; break;
                 case "--from": o.FromFrame = (int)Number("--from"); break;
                 case "--to": o.ToFrame = (int)Number("--to"); break;
@@ -349,6 +353,18 @@ public sealed class RenderOptions
           --all-lines          fly every line in the file in turn, cutting between them,
                                rather than only the longest one
           --no-titles          do not letter each leg's title across the frame
+          --no-models          do not stand the models the path file names on the map
+
+        A model the path file stands on the map
+          A Point feature with a model property names a file beside it, and is still only a pin
+          as far as the camera is concerned. Nothing in a model file says how big the thing it
+          depicts is, so one of the sizes below is required. Reads .glb, .gltf and .obj.
+
+          model                the file, relative to the path file
+          modelHeightMetres    how tall the real thing is; or modelWidth/modelDepth/modelScale
+          modelYaw             which way it faces, clockwise from north
+          modelUp              y (default, what glTF says) or z
+          modelColour          a hex colour for all of it, instead of its own materials
 
         Looking at part of a flight
           --from N, --to N     keep only these frames, counted from zero

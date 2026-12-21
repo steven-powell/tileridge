@@ -295,6 +295,28 @@ if (options.Buildings)
 }
 engine.Traffic.Enabled = options.Traffic && engine.BuildingTiles.HasSource;
 
+// ---- models the file asks to be stood on the map -------------------------------------------
+if (shapes.Count > 0 && options.Models && options.PathFile is not null)
+{
+    try
+    {
+        var folder = Path.GetDirectoryName(Path.GetFullPath(options.PathFile)) ?? ".";
+        var requests = ModelPlacements.Find(shapes, folder);
+        if (requests.Count > 0)
+        {
+            Log($"models: {requests.Count} to stand on the map");
+            engine.PlacedModels.AddRange(ModelPlacements.Load(requests, Log));
+        }
+    }
+    catch (Exception ex) when (ex is FileNotFoundException or ArgumentException
+                                  or NotSupportedException or InvalidDataException
+                                  or UnauthorizedAccessException)
+    {
+        Console.Error.WriteLine($"MapGl.Render: {ex.Message}");
+        return 2;
+    }
+}
+
 if (shapes.Count > 0)
 {
     // Points become standing pins when asked, and flat discs otherwise. A pin is a different
