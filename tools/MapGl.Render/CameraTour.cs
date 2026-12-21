@@ -142,6 +142,33 @@ public sealed class CameraTour
     /// <summary>The legs, for logging what each one was understood to ask for.</summary>
     public IReadOnlyList<TourLeg> Legs => _legs;
 
+    /// <summary>
+    /// How far through the whole flight a point of one leg is.
+    ///
+    /// The answer always lands inside the leg that was asked about. The instant a leg ends is
+    /// the next leg's first instant, so the end of a leg would otherwise be answered from the
+    /// place after it — which in a tour is a continent away. Anything that measures a leg by
+    /// walking it from 0 to 1 then reads one sample from somewhere else entirely, and a single
+    /// such sample is enough to ruin what is built from them: it put the whole Vancouver leg of
+    /// the Canada tour at the height of Mount Robson, three thousand metres above the sea it
+    /// stands on, and the frames came out empty.
+    /// </summary>
+    public double FractionOf(int leg, double u)
+    {
+        if (TotalSeconds <= 0) return 0;
+        leg = Math.Clamp(leg, 0, _legs.Length - 1);
+        var seconds = _legs[leg].Seconds;
+        var into = Math.Clamp(u, 0, 1) * seconds;
+        if (leg < _legs.Length - 1) into = Math.Min(into, seconds * (1 - 1e-9));
+        return (_startSeconds[leg] + into) / TotalSeconds;
+    }
+
+    /// <summary>How far each leg travels on the ground, in real metres. Zero for a hold.</summary>
+    public IReadOnlyList<double> LegMetres() =>
+        _legs.Select(l => l.Path is null
+            ? 0
+            : l.Path.Length / MercatorElevation.UnitsPerMetre(l.Start.Y)).ToArray();
+
     /// <summary>Where the camera is, and which way it is heading, a fraction of the way through.</summary>
     public (MPoint Position, double BearingDegrees) At(double fraction)
     {

@@ -87,6 +87,23 @@ public sealed class RenderOptions
     /// </summary>
     public bool Titles { get; private set; } = true;
 
+    /// <summary>
+    /// Fly a smooth line over the ground rather than sitting on it.
+    ///
+    /// On, because a camera on the ground pumps up and down over every hollow it passes, which
+    /// nothing that actually flies does. Off restores the old behaviour exactly.
+    /// </summary>
+    public bool SmoothAltitude { get; private set; } = true;
+
+    /// <summary>How far the altitude smoothing reaches along the ground, in metres.</summary>
+    public double AltitudeSmoothing { get; private set; } = 1200;
+
+    /// <summary>The most the camera may rise or fall, in metres per metre travelled.</summary>
+    public double AltitudeClimb { get; private set; } = 0.2;
+
+    /// <summary>How far above the ground the eye is kept, in metres.</summary>
+    public double AltitudeClearance { get; private set; } = 60;
+
     /// <summary>Turn the file's Point features into standing pins rather than flat discs.</summary>
     public bool Markers { get; private set; }
 
@@ -237,6 +254,11 @@ public sealed class RenderOptions
                 case "--no-shapes": o.Shapes = false; break;
                 case "--all-lines": o.AllLines = true; break;
                 case "--no-titles": o.Titles = false; break;
+                case "--no-smooth-altitude": o.SmoothAltitude = false; break;
+                case "--altitude-smoothing": o.AltitudeSmoothing = Math.Max(0, Number("--altitude-smoothing")); break;
+                case "--altitude-climb": o.AltitudeClimb = Number("--altitude-climb") is var g && g > 0 ? g
+                    : throw new ArgumentException("--altitude-climb must be more than zero"); break;
+                case "--altitude-clearance": o.AltitudeClearance = Math.Max(0, Number("--altitude-clearance")); break;
                 case "--selftest": o.SelfTest = true; break;
                 case "--sun": o.Sun = true; break;
                 case "--sun-start":
@@ -306,6 +328,12 @@ public sealed class RenderOptions
           --all-lines          fly every line in the file in turn, cutting between them,
                                rather than only the longest one
           --no-titles          do not letter each leg's title across the frame
+
+        How the camera flies over the ground
+          --no-smooth-altitude   sit on the ground, rising and falling with every hollow
+          --altitude-smoothing M how far the smoothing reaches along the ground; default 1200
+          --altitude-climb G     most the camera may rise or fall per metre flown; default 0.2
+          --altitude-clearance M how far above the ground the eye is kept; default 60
 
         A tour file's own camera directions
           Any line --all-lines flies, and any Point that carries one of these, may set them in

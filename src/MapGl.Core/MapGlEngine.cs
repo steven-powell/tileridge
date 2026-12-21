@@ -1239,6 +1239,21 @@ public sealed class MapGlEngine : IDisposable
         var level = Math.Clamp(ApproximateLevel() - TerrainOptions.LevelOffset, 0, TerrainOptions.MaxLevel);
         _terrainProvider.RequestAt(Camera.CenterX, Camera.CenterY, level);
 
+        // Told what height to look at, the camera is not put on the ground at all.
+        //
+        // The elevation above is still requested, because the terrain under the view has to be
+        // loaded whether or not the camera is riding on it. What is skipped is the easing below,
+        // which is a running average over however many frames have been drawn — fine for a
+        // window, where the ground arrives tile by tile and a hard jump reads as the world
+        // twitching, and wrong for anything that wants the same answer every time it asks.
+        if (CameraTargetHeightMetres is { } told)
+        {
+            _groundHeightMetres = told;
+            _hasGroundHeight = true;
+            SetGroundAndRelief();
+            return;
+        }
+
         var sample = _terrainProvider.SampleHeightMetres(Camera.CenterX, Camera.CenterY);
         if (sample is { } metres)
         {
@@ -1259,6 +1274,23 @@ public sealed class MapGlEngine : IDisposable
             _hasGroundHeight = true;
         }
 
+        SetGroundAndRelief();
+    }
+
+    /// <summary>
+    /// When set, the height in metres the camera looks at, instead of the terrain under it.
+    ///
+    /// A camera that sits on the ground rises and falls with every hollow and hummock it passes
+    /// over, which is not how anything actually flies. Something that wants a steadier line —
+    /// the video renderer builds one for a whole flight before it records it — puts the height
+    /// here and the terrain stops driving the camera.
+    ///
+    /// Null, which is the default and what every window uses, leaves the camera on the ground.
+    /// </summary>
+    public double? CameraTargetHeightMetres { get; set; }
+
+    private void SetGroundAndRelief()
+    {
         var units = MercatorElevation.UnitsPerMetre(Camera.CenterY) * TerrainOptions.Exaggeration;
         Camera.GroundHeight = _groundHeightMetres * units;
 

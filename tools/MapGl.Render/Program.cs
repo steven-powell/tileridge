@@ -408,10 +408,14 @@ TourState StateAt(int frame) =>
 // was loading ground the recording never looked at — and a tour that changes its tilt or its
 // scale from leg to leg makes it worse: the warm-up would load what a 55-degree view of a city
 // needs and the recording would then ask for a near-vertical view of a glacier.
+AltitudeProfile? altitude = null;
+
 void AimCamera(int frame)
 {
     if (path is null) { engine.Camera.Bearing = BearingAt(frame); return; }
     var state = StateAt(frame);
+    engine.CameraTargetHeightMetres = altitude?.At(
+        frameCount == 1 ? 0 : frame / (double)(frameCount - 1));
     engine.Camera.CenterX = state.Position.X;
     engine.Camera.CenterY = state.Position.Y;
     engine.Camera.Bearing = FlightBearing.At(
@@ -451,10 +455,11 @@ else
 // the flight passes over, which the camera needs whether or not a line is painted on it: with
 // --no-shapes it was skipped, and the two warm passes of a self test then disagreed on every
 // frame. Flying it costs a few seconds and buys a video that is the same every time.
-if (path is not null)
+void WarmUp(string why)
 {
+    if (path is null) return;
     var steps = Math.Min(32, Math.Max(8, frameCount / 4));
-    Log($"warm-up: flying the path once in {steps} steps to load the ground under it");
+    Log($"warm-up: flying the path in {steps} steps {why}");
     for (var i = 0; i < steps; i++)
     {
         // The same frames the recording will take, sampled. Flying the path with its own
@@ -465,6 +470,82 @@ if (path is not null)
         AimCamera(frame);
         Settle(engine, options, occludersPending);
     }
+}
+
+WarmUp("to load the ground under it");
+
+// ---- the line the camera flies along ------------------------------------------------------
+//
+// Worked out once, here, from elevation the warm-up has already loaded, and then never
+// recomputed. It has to be a function of how far through the flight we are and nothing else:
+// built frame by frame as the recording went, it would depend on how much elevation had arrived
+// by each frame, and two runs of the same command would not agree.
+if (path is not null && options.SmoothAltitude && options.Terrain)
+{
+    AltitudeProfile.Demand SampleDemand(int leg, double u)
+    {
+        var state = path.StateAt(path.FractionOf(leg, u));
+        // Put the camera where it will be, so its distance from the ground and the place its
+        // eye sits — which on a tilted view is a long way behind the point it looks at — are
+        // the ones the recording will actually use.
+        engine.Camera.CenterX = state.Position.X;
+        engine.Camera.CenterY = state.Position.Y;
+        engine.Camera.Bearing = state.BearingDegrees;
+        if (state.PitchDegrees is { } pitch) engine.Camera.Pitch = pitch;
+        if (state.ResolutionUnits is { } resolution) engine.Camera.Resolution = resolution;
+
+        var (eyeX, eyeY, _) = engine.Camera.Eye;
+        var lookAt = engine.Terrain.SampleHeightMetres(state.Position.X, state.Position.Y) ?? 0;
+        var underEye = engine.Terrain.SampleHeightMetres(eyeX, eyeY) ?? lookAt;
+        var units = MercatorElevation.UnitsPerMetre(state.Position.Y) * options.Exaggeration;
+        var above = engine.Camera.Distance * Math.Cos(engine.Camera.Pitch * Math.PI / 180) / units;
+        return new AltitudeProfile.Demand(lookAt, underEye, above);
+    }
+
+    altitude = AltitudeProfile.Build(
+        path, path.LegMetres(), SampleDemand,
+        climbGradient: options.AltitudeClimb,
+        smoothingMetres: options.AltitudeSmoothing,
+        clearanceMetres: options.AltitudeClearance);
+
+    Log($"altitude: a smoothed line with {options.AltitudeClearance:F0} m of clearance, "
+      + $"rising at most {options.AltitudeClimb:F2} m a metre, smoothed over {options.AltitudeSmoothing:F0} m");
+    for (var i = 0; i < path.LegCount; i++)
+    {
+        const int steps = 120;
+        var onTheGround = new double[steps + 1];
+        var flown = new double[steps + 1];
+        for (var s = 0; s <= steps; s++)
+        {
+            var u = s / (double)steps;
+            onTheGround[s] = AltitudeProfile.Lowest(SampleDemand(i, u), options.AltitudeClearance);
+            flown[s] = altitude.At(path.FractionOf(i, u));
+        }
+        // How often the height stops rising and starts falling, or the other way about. That is
+        // the complaint this answers: a camera on the ground goes up, down a little, up again,
+        // and the whole view pumps with it.
+        Log($"  leg {i + 1}: flown at {flown.Min():F0}-{flown.Max():F0} m over ground "
+          + $"{onTheGround.Min():F0}-{onTheGround.Max():F0} m; "
+          + $"the ground changes direction {Reversals(onTheGround)} times, the line {Reversals(flown)}");
+    }
+
+    static int Reversals(double[] values)
+    {
+        var count = 0; var sign = 0;
+        for (var i = 1; i < values.Length; i++)
+        {
+            var step = values[i] - values[i - 1];
+            if (Math.Abs(step) < 1e-6) continue;
+            var now = Math.Sign(step);
+            if (sign != 0 && now != sign) count++;
+            sign = now;
+        }
+        return count;
+    }
+
+    // Flown again, because the first pass loaded the ground for a camera that was sitting on it
+    // and the recording's camera is somewhere else.
+    WarmUp("again, now that it knows what height to fly at");
 }
 
 // ---- what the card could actually do -----------------------------------------------------

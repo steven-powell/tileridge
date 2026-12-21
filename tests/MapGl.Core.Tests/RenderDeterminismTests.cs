@@ -454,6 +454,30 @@ public class TourDirectionsTests
     }
 
     [Fact]
+    public void Walking_a_leg_from_end_to_end_never_steps_into_the_next_one()
+    {
+        // The end of a leg is the next leg's beginning. Anything that measures a leg by walking
+        // it from 0 to 1 would take its last reading from the place after it, a continent away.
+        // That one sample put the whole Vancouver leg of the Canada tour at the height of Mount
+        // Robson, and its frames came out empty.
+        var tour = CameraTour.AllLines(
+            [West("""{"seconds": 4}"""), East("""{"seconds": 4}""")], secondsWanted: 8);
+        Assert.NotNull(tour);
+
+        foreach (var u in new[] { 0.0, 0.5, 0.999, 1.0 })
+        {
+            Assert.Equal(0, tour.StateAt(tour.FractionOf(0, u)).LegIndex);
+            Assert.Equal(1, tour.StateAt(tour.FractionOf(1, u)).LegIndex);
+        }
+
+        // And the far end of the first leg really is its far end, not merely inside it.
+        var far = tour.StateAt(tour.FractionOf(0, 1.0)).Position;
+        var end = tour.Legs[0].Path!.At(1).Position;
+        Assert.Equal(end.X, far.X, 3);
+        Assert.Equal(end.Y, far.Y, 3);
+    }
+
+    [Fact]
     public void A_pin_that_says_nothing_about_the_camera_is_still_only_a_pin()
     {
         // A title is not a camera direction. Pins drawn in a map editor carry one as a matter of
@@ -605,5 +629,113 @@ public class TitleOverlayTests
         Assert.True(faintDistance > 0, "a title at 0.15 was not drawn at all");
         Assert.True(faintDistance < solidDistance / 3,
             $"a title at 0.15 moved the picture {faintDistance} against {solidDistance} at full strength");
+    }
+}
+
+/// <summary>
+/// The line the camera flies along: above the ground, and smooth enough to look flown rather
+/// than driven.
+/// </summary>
+public class AltitudeProfileTests
+{
+    private static MapShape Line(string? json, params (double X, double Y)[] points) => new()
+    {
+        Kind = ShapeKind.Polyline,
+        Points = points.Select(p => new MPoint(p.X, p.Y)).ToList(),
+        Properties = json is null ? null : JsonDocument.Parse(json).RootElement
+            .EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value.Clone()),
+    };
+
+    [Fact]
+    public void A_cone_dragged_along_the_ground_never_dips_below_it()
+    {
+        double[] ground = [0, 0, 100, 0, 0, 0, 0, 0];
+        var cone = AltitudeProfile.Dilate(ground, 10);
+
+        for (var i = 0; i < ground.Length; i++)
+            Assert.True(cone[i] >= ground[i], $"the cone dipped below the ground at {i}");
+        // It rises towards the peak and falls away from it at the stated gradient.
+        Assert.Equal(80, cone[0], 6);
+        Assert.Equal(90, cone[1], 6);
+        Assert.Equal(100, cone[2], 6);
+        Assert.Equal(90, cone[3], 6);
+    }
+
+    [Fact]
+    public void Small_dips_are_flown_straight_over_rather_than_followed()
+    {
+        // The complaint this exists to answer: a camera on the ground goes up, down a little,
+        // up again. A gradient of 1 in 10 cannot descend into a hollow 2 wide and 50 deep.
+        double[] ground = [100, 100, 50, 100, 100, 100];
+        var cone = AltitudeProfile.Dilate(ground, 10);
+
+        Assert.All(cone, h => Assert.True(h >= 90, $"the line dropped to {h} into the hollow"));
+        for (var i = 1; i < cone.Length; i++)
+            Assert.True(Math.Abs(cone[i] - cone[i - 1]) <= 10 + 1e-9, "the line changed too fast");
+    }
+
+    [Fact]
+    public void Smoothing_cannot_pull_the_line_back_down_through_the_ground()
+    {
+        // The guarantee the headroom buys. A sawtooth is the worst case for a running average.
+        var ground = new double[200];
+        for (var i = 0; i < ground.Length; i++) ground[i] = (i % 20 < 10) ? 0 : 400;
+
+        var line = AltitudeProfile.Envelope(ground, risePerSample: 8, window: 21);
+
+        for (var i = 0; i < ground.Length; i++)
+            Assert.True(line[i] >= ground[i] - 1e-9,
+                $"the smoothed line is {line[i]:F1} where the ground is {ground[i]:F1}");
+    }
+
+    [Fact]
+    public void A_leg_that_holds_in_one_place_flies_at_one_height()
+    {
+        // Nothing moves, so nothing may change: the height has to clear everything the camera
+        // turns to face, which is the highest demand anywhere on the leg.
+        double[] ground = [10, 90, 30];
+        var held = AltitudeProfile.Envelope(ground, risePerSample: 0, window: 0);
+
+        Assert.Equal(3, held.Length);
+        Assert.All(held, h => Assert.Equal(90, h, 6));
+    }
+
+    [Fact]
+    public void One_legs_mountains_do_not_decide_the_height_over_the_next_ones()
+    {
+        // A tour cuts between places thousands of kilometres apart. Without a line of its own per
+        // leg, a flight that opens at sea level over a city would open at the height of the peak
+        // it visits next.
+        var sea = Line("""{"seconds": 4}""", (0, 0), (0, 2000));
+        var alps = Line("""{"seconds": 4}""", (1_000_000, 0), (1_000_000, 2000));
+        var tour = CameraTour.AllLines([sea, alps], secondsWanted: 8);
+        Assert.NotNull(tour);
+
+        var profile = AltitudeProfile.Build(
+            tour, [2000.0, 2000.0],
+            (leg, _) => new AltitudeProfile.Demand(leg == 0 ? 0 : 3000, leg == 0 ? 0 : 3000, 500),
+            samplesPerLeg: 32, climbGradient: 0.2, smoothingMetres: 200, clearanceMetres: 50);
+
+        Assert.InRange(profile.At(0.0), -500, 300);
+        Assert.InRange(profile.At(0.45), -500, 300);
+        Assert.InRange(profile.At(0.55), 2400, 3600);
+        Assert.InRange(profile.At(1.0), 2400, 3600);
+    }
+
+    [Fact]
+    public void The_eye_is_kept_above_the_ground_it_is_actually_over()
+    {
+        // On a tilted view the eye sits a long way behind the point it looks at, so the hill it
+        // flies into is not the one under the crosshair. Four legs of two tours ended inside a
+        // cliff before this was measured under the eye as well.
+        var onCrosshair = new AltitudeProfile.Demand(
+            LookAtMetres: 0, EyeMetres: 0, EyeAboveLookAtMetres: 200);
+        var cliffBehind = new AltitudeProfile.Demand(
+            LookAtMetres: 0, EyeMetres: 1000, EyeAboveLookAtMetres: 200);
+
+        Assert.Equal(0, AltitudeProfile.Lowest(onCrosshair, clearanceMetres: 60), 6);
+        // 1000 m of cliff under an eye that sits 200 m above its target: the target must rise to
+        // 860 for the eye to clear the cliff by 60.
+        Assert.Equal(860, AltitudeProfile.Lowest(cliffBehind, clearanceMetres: 60), 6);
     }
 }

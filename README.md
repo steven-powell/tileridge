@@ -1858,9 +1858,9 @@ than swinging towards the next one a thousand kilometres away.
 #### What the file tells the camera
 
 Each leg's GeoJSON `properties` may say what the camera does over it. A file that sets none of
-them is aimed and paced exactly as it was before any of this existed: on an unchanged path file,
-15 of 16 frames come out byte-identical to the commit before. The sixteenth is frame zero, and
-it changed on purpose — see [Every pass starts from the same view](#every-pass-starts-from-the-same-view).
+them is aimed and paced exactly as it was before any of this existed — where it is *flown* has
+since changed, deliberately: see [The line the camera flies along](#the-line-the-camera-flies-along)
+and [Every pass starts from the same view](#every-pass-starts-from-the-same-view).
 
 | Property | What it does |
 |---|---|
@@ -1899,6 +1899,55 @@ a twenty-one leg tour in which twenty legs stare due north. A Point that says no
 camera is still only a pin: both files put one at each place a line flies over, and `--markers`
 stands them up.
 
+#### The line the camera flies along
+
+A camera placed on the ground rides every hollow and hummock it passes over. Climbing towards a
+summit it goes up, then down a little into a bowl, then up again — and because the eye sits a
+fixed distance behind and above the point it is looking at, the whole view pumps with it. Nothing
+that actually flies does that. A drone climbing a mountain rises steadily and clears the ridge;
+it does not dip into the dimples on the way.
+
+So the camera is given a line instead of the ground. The line is the ground's upper envelope: the
+lowest curve that stays above everything the camera must clear and never rises or falls faster
+than a stated gradient. It is a cone dilation — drag a cone of that gradient along the ground and
+keep the top — followed by a smoothing pass, with enough headroom added first that the smoothing
+cannot pull it back down through the ground, and the unused part of that headroom given back
+afterwards so the line hugs the ground as closely as its own smoothness allows.
+
+Measured over the Canada tour, per leg: **the ground changes direction 20 to 43 times, the line
+0 to 6.**
+
+```
+[render]   leg 1: flown at 11-37 m over ground 0-35 m; the ground changes direction 30 times, the line 2
+[render]   leg 5: flown at 1912-1946 m over ground 1886-1935 m; the ground changes direction 43 times, the line 3
+```
+
+Two things fall out of it. The flight stops pumping, which is what it is for. And **the camera
+stops flying into hillsides**: the ground is measured under the eye as well as under the point it
+looks at, which on a tilted view is a different place entirely, and which is what used to put a
+leg inside a cliff at its far end.
+
+Every leg has its own line. A tour cuts between places thousands of kilometres apart, and one
+dragged across a cut would have one place's mountains deciding the height over the next one's.
+That is not hypothetical: a sample taken at the very end of a leg lands on the *next* leg, and
+one such sample put the whole Vancouver leg at the height of Mount Robson — three thousand metres
+above the sea Vancouver stands on, with every frame of it empty.
+
+| Flag | |
+|---|---|
+| `--no-smooth-altitude` | sit on the ground, as before |
+| `--altitude-smoothing M` | how far the smoothing reaches along the ground; default 1200 |
+| `--altitude-climb G` | the most the camera may rise or fall per metre flown; default 0.2 |
+| `--altitude-clearance M` | how far above the ground the eye is kept; default 60 |
+
+The line is built once, before the first frame, from elevation the warm-up has already loaded,
+and then never recomputed — it has to be a function of how far through the flight we are and
+nothing else, or two runs of the same command would not agree. The path is then flown a second
+time, because the first warm-up loaded the ground for a camera that was sitting on it.
+
+**This changes every video that flies a path.** `--no-smooth-altitude` restores the old flight
+exactly.
+
 #### Every pass starts from the same view
 
 Frame zero does not follow nothing. It follows the warm-up on the first pass, and the last frame
@@ -1910,9 +1959,9 @@ the pass ended — which is why a 1,680-frame tour self-tested clean while a 16-
 It reproduces on the commit before this was fixed.
 
 The renderer now settles at frame zero's view, four frames thrown away, before each pass starts.
-That is the one frame of an unchanged render that is not byte-identical to before: measured on a
-16-frame flight it moved by a mean of 1.4 of 255, against 26.3 for one frame of motion — the
-same view, drawn from more of its tiles.
+Measured on a 16-frame flight when that was the only change, frame zero moved by a mean of 1.4 of
+255 against 26.3 for one frame of motion — the same view, drawn from more of its tiles, and every
+other frame byte-identical.
 
 #### Lettering
 
@@ -1973,7 +2022,7 @@ case has its own flag, `--no-anisotropy`. The launcher's log line reads `anisotr
 | Markers | `--markers` |
 | Perspective, pitch, bearing, zoom | `--2d`, `--pitch`, `--bearing`, `--resolution` |
 | Go to | `--at LON,LAT` |
-| (no equivalent) | `--all-lines`, a tour of every line in the file, with its own tilt, scale, pacing and lettering per leg; `--no-titles` |
+| (no equivalent) | `--all-lines`, a tour of every line in the file, with its own tilt, scale, pacing and lettering per leg; `--no-titles`; `--no-smooth-altitude` and the three flags that shape the line it flies |
 | Rotate the view | `--spin DEG/S` |
 | Follow the real sun, time scale | `--sun`, `--sun-start`, `--sun-speed` |
 | Anisotropy, multisampling, GPU timing | `--anisotropy`, `--msaa`, `--gpu-time` |
