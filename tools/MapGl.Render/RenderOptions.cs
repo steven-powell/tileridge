@@ -375,6 +375,8 @@ public sealed class RenderOptions
           spin                 degrees a second added to the heading, from this leg's own start
           bearing              a fixed heading, instead of the direction the line runs in
           ease                 linear (default), in, out or in-out: how the leg is paced
+          basemap              draw this leg on another basemap, by its catalogue key
+          buildings            false stops the streamed buildings being drawn over this leg
 
           A Point that sets a bearing, a spin, a pitch or a scale becomes a leg that holds over
           that spot, which is how a tour orbits a peak rather than crossing it. A title alone

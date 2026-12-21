@@ -20,6 +20,16 @@ namespace MapGl.Scene;
 /// </summary>
 public sealed class BuildingTileLayer : IDisposable
 {
+    /// <summary>
+    /// Whether the buildings are drawn at all.
+    ///
+    /// Separate from having a source, and deliberately so: clearing the source throws away every
+    /// mesh that has streamed in, and anything that wants the buildings back a moment later —
+    /// one leg of a flight, a switch in a window — would pay for all of it again. This hides
+    /// them and keeps them.
+    /// </summary>
+    public bool Visible { get; set; } = true;
+
     /// <summary>A tile's worth of buildings, decoded and ready to become a mesh.</summary>
     private sealed class Decoded
     {

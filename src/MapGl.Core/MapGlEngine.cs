@@ -478,6 +478,9 @@ public sealed class MapGlEngine : IDisposable
         // every tile resident and still drawn after the source was cleared.
         BuildingTiles.Build(device);
         if (!BuildingTiles.HasSource) return 0;
+        // Hidden rather than unloaded: the tiles go on streaming and the meshes stay built, so
+        // turning them back on costs a frame rather than a minute of fetching.
+        if (!BuildingTiles.Visible) return 0;
 
         var visible = Camera.GetVisibleExtent(maxGround);
         BuildingTiles.Request(new MRectLike(visible.MinX, visible.MinY, visible.MaxX, visible.MaxY));

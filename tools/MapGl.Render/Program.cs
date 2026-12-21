@@ -105,6 +105,18 @@ if (options.PathFile is not null)
             if (d.Bearing is not null) parts.Add($"bearing {d.Bearing:F0}");
             if (d.Spin != 0) parts.Add($"spin {d.Spin:F1}deg/s");
             if (d.Ease != Easing.Linear) parts.Add($"ease {d.Ease.ToString().ToLowerInvariant()}");
+            if (d.Basemap is not null)
+            {
+                if (BasemapCatalog.Find(d.Basemap) is null)
+                {
+                    Console.Error.WriteLine(
+                        $"MapGl.Render: {options.PathFile}: leg {i + 1} asks for the '{d.Basemap}' "
+                      + $"basemap, which is not one of: {BasemapCatalog.Keys}");
+                    return 2;
+                }
+                parts.Add($"basemap {d.Basemap}");
+            }
+            if (d.Buildings is { } wants) parts.Add(wants ? "buildings on" : "buildings off");
             if (d.Title is not null && options.Titles) parts.Add($"title \"{d.Title}\" {d.TitleSeconds:F1}s");
             else if (d.Title is not null) parts.Add("title suppressed");
             Log($"  leg {i + 1}: {leg.Label ?? "(unnamed)"} - {string.Join(", ", parts)}");
@@ -409,11 +421,36 @@ TourState StateAt(int frame) =>
 // scale from leg to leg makes it worse: the warm-up would load what a 55-degree view of a city
 // needs and the recording would then ask for a near-vertical view of a glacier.
 AltitudeProfile? altitude = null;
+var basemapNow = options.Basemap;
+
+// What a leg asks for that belongs to the map rather than to the camera.
+//
+// Applied when the flight reaches the leg, not when the file is read, and only when it differs
+// from what is already set: swapping a tile source throws away every texture, and doing that on
+// a frame that did not need it is a second of blank map for nothing.
+void ApplyLegLook(LegDirections directions)
+{
+    var wantBuildings = directions.Buildings ?? options.Buildings;
+    engine.BuildingTiles.Visible = wantBuildings;
+    engine.Traffic.Enabled = options.Traffic && engine.BuildingTiles.HasSource && wantBuildings;
+
+    var want = directions.Basemap ?? options.Basemap;
+    if (string.Equals(want, basemapNow, StringComparison.OrdinalIgnoreCase)) return;
+    if (BasemapCatalog.Find(want) is not { } next) return;
+
+    engine.SetTileSource(CachedIf(next.DiskCacheAllowed, next.Make(options.UserAgent), next.CacheExpiry));
+    if (options.Overlay && next.MakeOverlay is not null)
+        engine.SetOverlaySource(CachedIf(next.OverlayIsFree,
+                                         next.MakeOverlay(options.UserAgent), next.CacheExpiry));
+    engine.HillshadeStrength = options.Hillshade ?? next.Shade;
+    basemapNow = want;
+}
 
 void AimCamera(int frame)
 {
     if (path is null) { engine.Camera.Bearing = BearingAt(frame); return; }
     var state = StateAt(frame);
+    ApplyLegLook(path.Legs[state.LegIndex].Directions);
     engine.CameraTargetHeightMetres = altitude?.At(
         frameCount == 1 ? 0 : frame / (double)(frameCount - 1));
     engine.Camera.CenterX = state.Position.X;

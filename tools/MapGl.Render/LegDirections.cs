@@ -72,9 +72,22 @@ public sealed record LegDirections
     /// <summary>How the camera is paced from one end of the leg to the other.</summary>
     public Easing Ease { get; init; } = Easing.Linear;
 
+    /// <summary>Which basemap to draw this leg on, instead of the one the command line chose.</summary>
+    public string? Basemap { get; init; }
+
+    /// <summary>
+    /// Whether the streamed buildings are drawn over this leg.
+    ///
+    /// Off is the useful one. OpenStreetMap maps some monuments as buildings, so a leg that
+    /// wants to show the thing itself — a model of it, or the photography — has to stop the
+    /// extruded footprint standing in the same place.
+    /// </summary>
+    public bool? Buildings { get; init; }
+
     /// <summary>True when the file asked for nothing at all, so the leg flies as it always did.</summary>
     public bool IsEmpty =>
-        Title is null && Seconds is null && Ease == Easing.Linear && !AimsTheCamera;
+        Title is null && Seconds is null && Ease == Easing.Linear
+        && Basemap is null && Buildings is null && !AimsTheCamera;
 
     /// <summary>
     /// True when the file says where the camera should point or how far above the ground it
@@ -119,6 +132,8 @@ public sealed record LegDirections
             Spin = Number(wanted, "spin") ?? 0,
             Bearing = Number(wanted, "bearing"),
             Ease = EaseOf(Text(wanted, "ease")),
+            Basemap = Text(wanted, "basemap"),
+            Buildings = Flag(wanted, "buildings"),
         };
     }
 
@@ -137,6 +152,28 @@ public sealed record LegDirections
         _ => throw new ArgumentException(
             $"ease: '{name}' is not one of linear, in, out, in-out"),
     };
+
+    private static bool? Flag(Dictionary<string, object?> p, string key)
+    {
+        if (!p.TryGetValue(key, out var raw) || raw is null) return null;
+        return raw switch
+        {
+            bool b => b,
+            JsonElement { ValueKind: JsonValueKind.True } => true,
+            JsonElement { ValueKind: JsonValueKind.False } => false,
+            JsonElement { ValueKind: JsonValueKind.String } e => Parse(e.GetString(), key),
+            string s => Parse(s, key),
+            _ => null,
+        };
+
+        static bool? Parse(string? text, string key) => text?.Trim().ToLowerInvariant() switch
+        {
+            null or "" => null,
+            "true" or "yes" or "on" => true,
+            "false" or "no" or "off" => false,
+            _ => throw new ArgumentException($"{key}: expected true or false, not '{text}'"),
+        };
+    }
 
     private static string? Text(Dictionary<string, object?> p, string key)
     {

@@ -1873,6 +1873,15 @@ and [Every pass starts from the same view](#every-pass-starts-from-the-same-view
 | `spin` | degrees a second added to the heading, counted from this leg's own start |
 | `bearing` | a fixed heading, instead of the direction the line runs in |
 | `ease` | `linear` (default), `in`, `out` or `in-out`: how the leg is paced |
+| `basemap` | draw this leg on another basemap, by its catalogue key |
+| `buildings` | `false` stops the streamed buildings being drawn over this leg |
+
+`buildings: false` hides them rather than unloading them — the tiles go on streaming and the
+meshes stay built, so a leg that wants them back costs a frame rather than a minute of fetching.
+It exists because OpenStreetMap maps some monuments as buildings: a leg that wants to show the
+thing itself has to stop the extruded footprint standing in the same place. A `basemap` swap does
+throw away the textures, which is why it only happens when a leg actually asks for a different
+one; `--selftest` across a swap passes, two warm passes identical.
 
 Keys are matched with the punctuation and the case taken out, and an American spelling of metre
 works, so `metresPerPixel`, `meters_per_pixel` and `Metres-Per-Pixel` are one key. A value that
