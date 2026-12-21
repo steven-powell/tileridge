@@ -454,12 +454,19 @@ public class TourDirectionsTests
     }
 
     [Fact]
-    public void A_pin_that_carries_nothing_is_still_only_a_pin()
+    public void A_pin_that_says_nothing_about_the_camera_is_still_only_a_pin()
     {
-        var tour = CameraTour.AllLines([West(null), Pin(500_000, 250_000, """{"name": "Here"}""")]);
-
-        Assert.NotNull(tour);
-        Assert.Equal(1, tour.LegCount);
+        // A title is not a camera direction. Pins drawn in a map editor carry one as a matter of
+        // course, so counting it would turn a file of labelled pins beside one line into a tour
+        // in which most of the legs stare due north from wherever the camera was last left.
+        foreach (var properties in new[]
+                 { """{"name": "Here"}""", """{"title": "Here"}""",
+                   """{"title": "Here", "titleSeconds": 2, "seconds": 4}""" })
+        {
+            var tour = CameraTour.AllLines([West(null), Pin(500_000, 250_000, properties)]);
+            Assert.NotNull(tour);
+            Assert.Equal(1, tour.LegCount);
+        }
     }
 
     [Fact]

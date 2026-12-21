@@ -13,6 +13,7 @@ namespace MapGl.Render;
 /// <param name="SecondsIntoLeg">How far into that leg, in seconds of video.</param>
 /// <param name="Title">Words for the middle of the frame, or null.</param>
 /// <param name="TitleOpacity">How solid they are, 0 to 1, from the fade.</param>
+/// <param name="TitleSize">How big they are, as a multiple of the usual size.</param>
 public readonly record struct TourState(
     MPoint Position,
     double BearingDegrees,
@@ -21,7 +22,8 @@ public readonly record struct TourState(
     int LegIndex,
     double SecondsIntoLeg,
     string? Title,
-    double TitleOpacity);
+    double TitleOpacity,
+    double TitleSize);
 
 /// <summary>One leg of a tour: a line to fly, or a place to hold over.</summary>
 public sealed class TourLeg
@@ -205,7 +207,7 @@ public sealed class CameraTour
 
         return new TourState(
             position, bearing, pitch, resolution, index, into,
-            leg.Directions.Title, TitleOpacity(into, titleSeconds));
+            leg.Directions.Title, TitleOpacity(into, titleSeconds), leg.Directions.TitleSize);
     }
 
     /// <summary>
@@ -262,9 +264,10 @@ public sealed class CameraTour
     /// Every line in a set of shapes, in the order the file lists them.
     ///
     /// A line with no length is not a leg and is skipped, so a tour file may carry pins alongside
-    /// its lines — unless a pin carries camera directions of its own, in which case it becomes a
-    /// leg that holds over that one spot, which is how a tour orbits a peak rather than crossing
-    /// it.
+    /// its lines — unless a pin says where the camera should point or how far above the ground it
+    /// should be, in which case it becomes a leg that holds over that one spot, which is how a
+    /// tour orbits a peak rather than crossing it. A title alone is not enough: pins drawn in a
+    /// map editor carry one as a matter of course.
     /// </summary>
     public static CameraTour? AllLines(
         IEnumerable<MapShape> shapes, double secondsWanted = 0,
@@ -284,7 +287,7 @@ public sealed class CameraTour
                     Label = shape.Id,
                 });
             }
-            else if (points.Count >= 1 && !directions.IsEmpty)
+            else if (points.Count >= 1 && directions.AimsTheCamera)
             {
                 legs.Add(new TourLeg
                 {

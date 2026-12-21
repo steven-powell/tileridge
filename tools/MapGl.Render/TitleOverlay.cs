@@ -31,11 +31,14 @@ public static class TitleOverlay
     /// <param name="height">Frame height in pixels.</param>
     /// <param name="text">What to write.</param>
     /// <param name="opacity">0 for nothing, 1 for solid.</param>
-    public static void Draw(byte[] rgba, int width, int height, string? text, double opacity)
+    /// <param name="size">A multiple of the usual lettering size.</param>
+    public static void Draw(
+        byte[] rgba, int width, int height, string? text, double opacity, double size = 1)
     {
         if (string.IsNullOrWhiteSpace(text) || opacity <= Threshold) return;
         if (width <= 0 || height <= 0) return;
         opacity = Math.Clamp(opacity, 0, 1);
+        size = Math.Clamp(size, 0.25, 4);
 
         var handle = GCHandle.Alloc(rgba, GCHandleType.Pinned);
         try
@@ -48,8 +51,8 @@ public static class TitleOverlay
 
             // Sized from the frame rather than fixed, so the same tour file reads the same at
             // 720p and at 4K instead of shrinking to nothing.
-            var size = Math.Max(16f, (float)(height * 0.082));
-            using var font = new SKFont(Typeface(), size);
+            var points = Math.Max(14f, (float)(height * 0.11 * size));
+            using var font = new SKFont(Typeface(), points);
             var x = width / 2f;
             // Centred on the middle of the lettering itself. Text sits on its baseline, so
             // putting the baseline at the middle of the frame hangs the words slightly low.
@@ -63,7 +66,7 @@ public static class TitleOverlay
                 Color = new SKColor(0, 0, 0, (byte)Math.Round(165 * opacity)),
                 IsAntialias = true,
                 Style = SKPaintStyle.Stroke,
-                StrokeWidth = Math.Max(2f, size * 0.075f),
+                StrokeWidth = Math.Max(2f, points * 0.07f),
                 StrokeJoin = SKStrokeJoin.Round,
             };
             using var fill = new SKPaint

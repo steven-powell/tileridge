@@ -542,7 +542,8 @@ for (var frame = 0; frame < frameCount; frame++)
     if (options.Titles && path is not null)
     {
         var titled = StateAt(frame);
-        TitleOverlay.Draw(frameBytes, options.Width, options.Height, titled.Title, titled.TitleOpacity);
+        TitleOverlay.Draw(frameBytes, options.Width, options.Height,
+                          titled.Title, titled.TitleOpacity, titled.TitleSize);
     }
 
     if (options.SelfTest)

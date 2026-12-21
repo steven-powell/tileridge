@@ -38,6 +38,9 @@ public sealed record LegDirections
     /// <summary>How long the title is on screen, fade in and fade out included.</summary>
     public double TitleSeconds { get; init; } = 3.5;
 
+    /// <summary>How big the lettering is, as a multiple of its usual size.</summary>
+    public double TitleSize { get; init; } = 1;
+
     /// <summary>How long this leg lasts. Unset, it shares what is left of --seconds.</summary>
     public double? Seconds { get; init; }
 
@@ -71,9 +74,20 @@ public sealed record LegDirections
 
     /// <summary>True when the file asked for nothing at all, so the leg flies as it always did.</summary>
     public bool IsEmpty =>
-        Title is null && Seconds is null && Pitch is null && PitchTo is null
-        && MetresPerPixel is null && MetresPerPixelTo is null && Spin == 0
-        && Bearing is null && Ease == Easing.Linear;
+        Title is null && Seconds is null && Ease == Easing.Linear && !AimsTheCamera;
+
+    /// <summary>
+    /// True when the file says where the camera should point or how far above the ground it
+    /// should be — which is what makes a Point worth holding over.
+    ///
+    /// A title is not enough, and neither is a length. Pins drawn in a map editor routinely
+    /// carry a <c>title</c>, and a file of twenty labelled pins beside one line would otherwise
+    /// turn into a twenty-one leg tour in which twenty of the legs stare due north from
+    /// wherever the command line last left the camera.
+    /// </summary>
+    public bool AimsTheCamera =>
+        Pitch is not null || PitchTo is not null || MetresPerPixel is not null
+        || MetresPerPixelTo is not null || Spin != 0 || Bearing is not null;
 
     public static LegDirections From(MapShape shape) => From(shape.Properties);
 
@@ -89,10 +103,14 @@ public sealed record LegDirections
         foreach (var kv in properties) wanted[Normalise(kv.Key)] = kv.Value;
 
         var titleSeconds = Number(wanted, "titleseconds");
+        var titleSize = Number(wanted, "titlesize");
         return new LegDirections
         {
             Title = Text(wanted, "title"),
             TitleSeconds = titleSeconds is > 0 ? titleSeconds.Value : 3.5,
+            // Clamped rather than refused: a title four times its usual size is already wider
+            // than the frame, and there is nothing useful on the other side of that.
+            TitleSize = titleSize is null ? 1 : Math.Clamp(titleSize.Value, 0.25, 4),
             Seconds = Positive(wanted, "seconds"),
             Pitch = Number(wanted, "pitch"),
             PitchTo = Number(wanted, "pitchto"),

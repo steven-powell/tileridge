@@ -1854,7 +1854,9 @@ than swinging towards the next one a thousand kilometres away.
 #### What the file tells the camera
 
 Each leg's GeoJSON `properties` may say what the camera does over it. A file that sets none of
-them flies exactly as it always did — same frames, byte for byte.
+them is aimed and paced exactly as it was before any of this existed: on an unchanged path file,
+15 of 16 frames come out byte-identical to the commit before. The sixteenth is frame zero, and
+it changed on purpose — see [Every pass starts from the same view](#every-pass-starts-from-the-same-view).
 
 | Property | What it does |
 |---|---|
@@ -1863,6 +1865,7 @@ them flies exactly as it always did — same frames, byte for byte.
 | `seconds` | how long this leg lasts; legs that give none share what is left of `--seconds` |
 | `pitch`, `pitchTo` | camera tilt at the leg's start and end, eased between |
 | `metresPerPixel`, `metresPerPixelTo` | how much ground a pixel covers, eased between, so the view zooms |
+| `titleSize` | how big the lettering is, as a multiple of its usual size; clamped to 0.25–4 |
 | `spin` | degrees a second added to the heading, counted from this leg's own start |
 | `bearing` | a fixed heading, instead of the direction the line runs in |
 | `ease` | `linear` (default), `in`, `out` or `in-out`: how the leg is paced |
@@ -1883,10 +1886,29 @@ by 1/cos(latitude): nothing within one city, a factor of two across a world tour
 number would otherwise frame Singapore and Venice at visibly different scales, and a file
 written while looking at one of them would be wrong for the other.
 
-**A Point that carries any of these becomes a leg that holds over that one spot**, which is how
-a tour orbits a peak rather than crossing it. Mount Robson, Iguazu Falls and the Pyramids of
-Giza are all Points with a `bearing` and a `spin`. A Point that carries none of them is still
-only a pin: both files put one at each place a line flies over, and `--markers` stands them up.
+**A Point that says where the camera should point, or how far above the ground it should be,
+becomes a leg that holds over that one spot** — which is how a tour orbits a peak rather than
+crossing it. Mount Robson, Iguazu Falls and Santorini are all Points with a `bearing` and a
+`spin`. A `title` alone is not enough, and deliberately so: pins drawn in a map editor carry one
+as a matter of course, and a file of twenty labelled pins beside one line would otherwise become
+a twenty-one leg tour in which twenty legs stare due north. A Point that says nothing about the
+camera is still only a pin: both files put one at each place a line flies over, and `--markers`
+stands them up.
+
+#### Every pass starts from the same view
+
+Frame zero does not follow nothing. It follows the warm-up on the first pass, and the last frame
+of the pass before on the others, and those are different places; streaming takes a few frames
+to catch up with a jump that big. Measured, two warm `--selftest` passes of a short render used
+to disagree on exactly their first three frames and agree on everything after, and the
+disagreement went away as soon as the render was long enough for the cache to converge before
+the pass ended — which is why a 1,680-frame tour self-tested clean while a 16-frame one did not.
+It reproduces on the commit before this was fixed.
+
+The renderer now settles at frame zero's view, four frames thrown away, before each pass starts.
+That is the one frame of an unchanged render that is not byte-identical to before: measured on a
+16-frame flight it moved by a mean of 1.4 of 255, against 26.3 for one frame of motion — the
+same view, drawn from more of its tiles.
 
 #### Lettering
 
@@ -1894,8 +1916,9 @@ only a pin: both files put one at each place a line flies over, and `--markers` 
 by the renderer. Both backends therefore letter a frame identically and neither needs a font
 atlas, a glyph shader or a second pipeline — and a title belongs to the video rather than to the
 map, so it must not tilt with the ground or scale with the zoom. It is sized from the frame
-height, outlined so it reads over snow as well as over water, and faded in and out within the
-time the file gave it. `--no-titles` renders the same flight with none of it.
+height — a little over a tenth of it, `titleSize` either way — outlined so it reads over snow as
+well as over water, and faded in and out within the time the file gave it, never outliving its
+own leg. `--no-titles` renders the same flight with none of it.
 
 The face is the first of Segoe UI Semibold, Segoe UI, Arial or DejaVu Sans that is actually
 installed — checked by name, because a family that is missing does not come back empty, it comes
