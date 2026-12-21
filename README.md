@@ -1862,10 +1862,10 @@ it changed on purpose — see [Every pass starts from the same view](#every-pass
 |---|---|
 | `title` | words lettered across the middle of the frame as the leg opens |
 | `titleSeconds` | how long they stay, fades included; default 3.5, never longer than the leg |
+| `titleSize` | how big the lettering is, as a multiple of its usual size; clamped to 0.25–4 |
 | `seconds` | how long this leg lasts; legs that give none share what is left of `--seconds` |
 | `pitch`, `pitchTo` | camera tilt at the leg's start and end, eased between |
 | `metresPerPixel`, `metresPerPixelTo` | how much ground a pixel covers, eased between, so the view zooms |
-| `titleSize` | how big the lettering is, as a multiple of its usual size; clamped to 0.25–4 |
 | `spin` | degrees a second added to the heading, counted from this leg's own start |
 | `bearing` | a fixed heading, instead of the direction the line runs in |
 | `ease` | `linear` (default), `in`, `out` or `in-out`: how the leg is paced |

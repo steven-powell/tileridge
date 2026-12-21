@@ -313,6 +313,7 @@ public sealed class RenderOptions
 
           title                words across the middle of the frame as the leg opens
           titleSeconds         how long they stay, fades included; default 3.5
+          titleSize            how big they are, as a multiple of the usual size
           seconds              how long this leg lasts; the rest share what is left of --seconds
           pitch, pitchTo       camera tilt at the leg's start and end, eased between
           metresPerPixel       ground each pixel covers, in real metres, at the leg's start
@@ -321,8 +322,9 @@ public sealed class RenderOptions
           bearing              a fixed heading, instead of the direction the line runs in
           ease                 linear (default), in, out or in-out: how the leg is paced
 
-          A Point with any of these becomes a leg that holds over that spot, which is how a tour
-          orbits a peak rather than crossing it.
+          A Point that sets a bearing, a spin, a pitch or a scale becomes a leg that holds over
+          that spot, which is how a tour orbits a peak rather than crossing it. A title alone
+          does not: pins drawn in a map editor carry one as a matter of course.
 
         The camera
           --width N            default 1280, must be even
