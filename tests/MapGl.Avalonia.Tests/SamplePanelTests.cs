@@ -2,7 +2,9 @@ using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
 using Avalonia.LogicalTree;
+using MapGl.Geo;
 using MapGl.Samples;
+using MapGl.Scene;
 using Xunit;
 
 namespace MapGl.Avalonia.Tests;
@@ -146,6 +148,39 @@ public class SamplePanelTests
 
     private static void RaiseClick(Button b) =>
         b.RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+
+    [AvaloniaFact]
+    public void Recording_the_view_writes_a_leg_the_renderer_can_fly()
+    {
+        // Composing a flight by typing coordinates is the slow way round: the window already has
+        // a camera pointed at something, and the thing that is hard to write down is exactly what
+        // it knows. What this checks is that the button records what the camera is actually
+        // doing, rather than a default or a stale value.
+        var (root, map) = Build();
+        map.Engine.Camera.Width = 800;
+        map.Engine.Camera.Height = 600;
+        map.Engine.Camera.CenterX = 1_234_567;
+        map.Engine.Camera.CenterY = 6_300_000;
+        map.Engine.Camera.Bearing = 213.4;
+        map.Engine.Camera.Pitch = 57.5;
+        map.Engine.Camera.Resolution = 2.4;
+
+        var record = Walk(root).OfType<Button>()
+            .First(b => (b.Content as string)?.Contains("Record") == true);
+        RaiseClick(record);
+
+        var leg = Assert.Single(map.Engine.Shapes.Shapes);
+        Assert.Equal(ShapeKind.Point, leg.Kind);
+        Assert.Equal(1_234_567, leg.Points[0].X, 3);
+        Assert.NotNull(leg.Properties);
+        Assert.Equal(213.4, Convert.ToDouble(leg.Properties![TourRecorder.BearingKey]), 1);
+        Assert.Equal(57.5, Convert.ToDouble(leg.Properties[TourRecorder.PitchKey]), 1);
+
+        // A second click records a second leg rather than replacing the first.
+        RaiseClick(record);
+        Assert.Equal(2, map.Engine.Shapes.Shapes.Count);
+        Assert.NotEqual(map.Engine.Shapes.Shapes[0].Id, map.Engine.Shapes.Shapes[1].Id);
+    }
 
     [AvaloniaFact]
     public void The_landmarks_are_in_the_list_rather_than_a_row_of_buttons()

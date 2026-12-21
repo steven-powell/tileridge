@@ -1070,6 +1070,23 @@ public sealed class MapSamplePanel
             RedrawPath();
             drawResult.Text = "";
         });
+        var recorded = 0;
+        DrawButton("Record view", UiText.RecordTip, () =>
+        {
+            recorded++;
+            var name = $"Leg {recorded}";
+            var leg = TourRecorder.Leg(name, _map.Engine.Camera, seconds: 6, title: name);
+            _map.Engine.Shapes.Add(leg);
+            _map.Engine.InvalidateNow();
+            var metres = _map.Engine.Camera.Resolution
+                       / MercatorElevation.UnitsPerMetre(_map.Engine.Camera.CenterY);
+            var (lon, lat) = MapGl.Geo.GeoJson.ToLonLat(
+                _map.Engine.Camera.CenterX, _map.Engine.Camera.CenterY);
+            drawResult.Text = $"Recorded {name}: {lat:F4}, {lon:F4}, "
+                            + $"bearing {_map.Engine.Camera.Bearing:F0}\u00b0, "
+                            + $"pitch {_map.Engine.Camera.Pitch:F0}\u00b0, {metres:F2} m/px. "
+                            + "Save as GeoJSON and render it with --all-lines.";
+        });
         DrawButton("Save GeoJSON", UiText.SaveTip, () => SaveShapes("geojson", drawResult));
         DrawButton("Save GPX", UiText.SaveTip, () => SaveShapes("gpx", drawResult));
         DrawButton("Load…", UiText.LoadTip, () => LoadShapes(drawResult, pathPoints, () =>

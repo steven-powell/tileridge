@@ -1977,6 +1977,28 @@ a twenty-one leg tour in which twenty legs stare due north. A Point that says no
 camera is still only a pin: both files put one at each place a line flies over, and `--markers`
 stands them up.
 
+#### Recording a leg from the window
+
+**Record view** in the samples' Draw section adds the view you are looking at to the path as a
+leg: where the camera is, which way it faces, how far it is tilted and how much ground a pixel
+covers. Save the path as GeoJSON and the renderer flies it with `--all-lines`.
+
+Composing a flight by typing coordinates is the slow way round. The window already has a camera
+pointed at something, and the thing that is hard to write down — a bearing of 213 degrees at 1.6
+metres a pixel over a particular corner of a city — is exactly what it already knows.
+
+A recorded leg is a Point, which the renderer flies as a hold: the camera stays where it was put
+and turns if the file gives it a spin. Two recorded views are the honest way to record the ends
+of a line between them.
+
+The scale is recorded in **real metres**, converted back at the leg's own latitude, so a view
+composed over Oslo frames Nairobi the same way. The property names are `MapGl.Geo.TourRecorder`'s
+constants and the renderer's parser reads the same ones; a test records a camera, writes the
+file, reads it back and flies it, and fails if either side renames a key.
+
+**It is in the two Avalonia samples** — desktop and Vulkan — which share one panel. The WPF
+sample and the two web heads have their own panels and do not have it.
+
 #### Dissolves, and credits in the picture
 
 `--crossfade S` softens each cut; it is on at 0.4 s, and `--no-crossfade` restores the hard cuts.

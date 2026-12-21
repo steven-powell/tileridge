@@ -79,6 +79,12 @@ public static class UiText
     public const string FacadeTip = "Windows, mullions and floor bands on the walls, lit after dark. Vulkan only.";
     public const string DrawModeTip = "While this is on, clicking the map adds a point to the path instead of panning it.";
     public const string SaveTip = "Write the drawn path to a file. The extension chooses the format.";
+
+    public const string RecordTip =
+        "Add the view you are looking at to the path as a leg of a tour: where the camera is, "
+      + "which way it faces, how far it is tilted and how much ground a pixel covers. Save the "
+      + "path and the video renderer will fly it. Composing a flight by typing coordinates is "
+      + "the slow way round.";
     public const string LoadTip = "Read a GeoJSON or GPX file and draw everything in it.";
     public const string ClearTip = "Remove everything drawn on the map.";
     public const string HideTip = "Hide this panel to see the whole map. The small tab at the corner brings it back.";

@@ -1,5 +1,7 @@
 using System.Text.Json;
 using Xunit;
+using MapGl.Camera;
+using MapGl.Geo;
 using Mapsui;
 using MapGl.Scene;
 using MapGl.Tiles;
@@ -451,6 +453,46 @@ public class TourDirectionsTests
         Assert.Equal(early.Position.Y, late.Position.Y, 6);
         // It turns, which is the whole point of holding.
         Assert.NotEqual(early.BearingDegrees, late.BearingDegrees, 3);
+    }
+
+    [Fact]
+    public void A_view_recorded_in_a_window_is_the_view_the_renderer_flies()
+    {
+        // The window writes the leg and the renderer reads it. These are two sets of property
+        // names in two assemblies, and nothing but this stops them drifting apart: a renamed key
+        // on one side is not a compile error, it is a leg that silently ignores half of what it
+        // was told.
+        var camera = new MapCamera
+        {
+            Width = 1280, Height = 720,
+            CenterX = 1_234_567, CenterY = 6_300_000,      // Mercator units, about 49 degrees north
+            Bearing = 213.4, Pitch = 57.5, Resolution = 2.4,
+        };
+
+        var recorded = TourRecorder.Leg("Somewhere", camera, seconds: 9, title: "Somewhere",
+                                        spinDegreesPerSecond: 12);
+        // Through the file format and back, exactly as the renderer gets it.
+        var roundTripped = ShapeFile.Read(ShapeFile.Write([recorded], ShapeFormat.GeoJson));
+        var shape = Assert.Single(roundTripped);
+
+        var tour = CameraTour.AllLines([shape], secondsWanted: 9);
+        Assert.NotNull(tour);
+        Assert.Equal(1, tour.LegCount);
+        Assert.Equal(9, tour.TotalSeconds, 3);
+
+        var state = tour.StateAt(0);
+        Assert.Equal(camera.CenterX, state.Position.X, 3);
+        Assert.Equal(camera.CenterY, state.Position.Y, 3);
+        Assert.Equal(213.4, state.BearingDegrees, 1);
+        Assert.Equal(57.5, state.PitchDegrees!.Value, 1);
+        Assert.Equal("Somewhere", state.Title);
+
+        // The scale is recorded in real metres and converted back at the leg's own latitude, so
+        // what the renderer sets on its camera is what the window had on its own.
+        Assert.Equal(camera.Resolution, state.ResolutionUnits!.Value, 3);
+
+        // And the spin turns it: twelve degrees a second for three seconds is thirty-six.
+        Assert.Equal(213.4 + 36, tour.StateAt(3.0 / 9).BearingDegrees, 1);
     }
 
     [Fact]
