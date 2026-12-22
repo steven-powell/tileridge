@@ -82,6 +82,29 @@ otherwise be lost. A tile the source finds nothing in is remembered as empty and
 again, which is what makes a mostly empty layer cheap and why a change needs
 `RefreshVectorLayer()`.
 
+## Holding the map to one place
+
+A map that is about Toronto should stay in Toronto. Give the control a rectangle and it does:
+
+```csharp
+map.MapBounds = MapBounds.Around(-79.3832, 43.6532, 30);      // 30 km square around a point
+map.MapBounds = new MapBounds(-79.64, 43.58, -79.12, 43.86);  // or west, south, east, north
+map.MapBounds = null;                                          // the whole world again, the default
+```
+
+The view cannot be panned or zoomed to look outside it, and no tile outside it is fetched, so
+past the edge is background rather than more map. Two things worth knowing: what is held inside
+is the view as it would be face-on, so at a tilt the ground runs towards the horizon and some of
+it lies beyond the edge; and a tile straddling the boundary is kept whole rather than leaving a
+gap, so the drawn map reaches up to a tenth of the rectangle past the line you asked for. For a
+city that is a street or two. For a single site, pick the rectangle generously.
+
+The samples take it on the command line:
+
+```
+tileridge_avalonia.cmd --bounds -79.3832,43.6532,30
+```
+
 ## Perspectives
 
 `MapPerspective` presets: `TopDown2D` (orthographic), `TopDownPerspective`, `Tilted30`,

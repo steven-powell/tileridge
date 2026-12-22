@@ -16,7 +16,7 @@ public class MainWindow : Window
 {
     private readonly TileRidgeControl _map = new();
 
-    public MainWindow(string? start, string? basemap, string? shade)
+    public MainWindow(string? start, string? basemap, string? shade, string? bounds = null)
     {
         Title = "TileRidge — Avalonia (OpenGL over Mapsui/BruTile)";
         Width = 1100;
@@ -24,7 +24,7 @@ public class MainWindow : Window
         Background = Brushes.Black;
 
         var panel = new MapSamplePanel(_map);
-        Content = panel.Build(start, basemap, shade);
+        Content = panel.Build(start, basemap, shade, bounds: bounds);
 
         _map.Engine.Initialized += caps =>
             global::Avalonia.Threading.Dispatcher.UIThread.Post(() =>

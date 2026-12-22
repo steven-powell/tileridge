@@ -251,8 +251,35 @@ public sealed class MapSamplePanel
     /// <param name="shade">Optional relief shading strength, overriding the basemap's own default.</param>
     /// <param name="extraSections">Sections only one host has, added before the readouts.</param>
     public Control Build(string? start = null, string? basemap = null, string? shade = null,
-                         IEnumerable<Control>? extraSections = null)
+                         IEnumerable<Control>? extraSections = null, string? bounds = null)
     {
+        // --bounds lon,lat,km holds the map to a square around a place, or
+        // --bounds west,south,east,north to give the rectangle outright.
+        if (bounds is not null)
+        {
+            var b = bounds.Split(',');
+            var ci = System.Globalization.CultureInfo.InvariantCulture;
+            if (b.Length == 3
+                && double.TryParse(b[0], ci, out var blon) && double.TryParse(b[1], ci, out var blat)
+                && double.TryParse(b[2], ci, out var bkm))
+            {
+                _map.Engine.Camera.Bounds = MapBounds.Around(blon, blat, bkm);
+            }
+            else if (b.Length == 4
+                && double.TryParse(b[0], ci, out var w) && double.TryParse(b[1], ci, out var so)
+                && double.TryParse(b[2], ci, out var e) && double.TryParse(b[3], ci, out var no))
+            {
+                _map.Engine.Camera.Bounds = new MapBounds(w, so, e, no);
+            }
+            // Open in the middle of it, or the opening view is clamped to a corner.
+            if (_map.Engine.Camera.Bounds is { } set)
+            {
+                var (x0, y0, x1, y1) = set.ToProjected();
+                _map.Camera.CenterX = (x0 + x1) / 2;
+                _map.Camera.CenterY = (y0 + y1) / 2;
+                _map.Camera.Resolution = Math.Max((x1 - x0) / Math.Max(_map.Camera.Width, 1), 1);
+            }
+        }
         // Made first because the detach button and the key handler both need it, long before
         // its children exist.
         var root = new Grid();

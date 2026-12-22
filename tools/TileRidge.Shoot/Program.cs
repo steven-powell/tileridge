@@ -2105,6 +2105,51 @@ engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
     SettleFully();
 }
 
+// --- holding the map inside one rectangle ---
+//
+// The camera clamp is covered by unit tests. What they cannot see is the picture: at a tilt the
+// ground runs to the horizon, so the question is what the far edge of a bounded map looks like
+// once the tiles beyond it are refused. This renders it and counts how much of the frame is
+// background, which is the honest way to say whether the edge reads as an edge.
+{
+    var boundsWas = engine.Camera.Bounds;
+    var camWas = (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution, engine.Camera.Pitch);
+
+    var toronto = TileRidge.Camera.MapBounds.Around(-79.3832, 43.6532, 12);
+    var (bx0, by0, bx1, by1) = toronto.ToProjected();
+    engine.Camera.Bounds = toronto;
+    engine.Camera.Pitch = 60;
+    engine.Camera.CenterX = (bx0 + bx1) / 2;
+    engine.Camera.CenterY = (by0 + by1) / 2;
+    engine.Camera.Resolution = 8;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+
+    // Pushed north until the clamp holds it, so the north edge of the rectangle is in view.
+    for (var i = 0; i < 60; i++) engine.Drag((width / 2.0, height / 2.0), (width / 2.0, height / 2.0 - 200));
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var edgePath = RenderTo("bounds-edge-pitch60");
+
+    var selected = engine.SelectedTiles;
+    var outside = selected.Count(t => !toronto.Intersects(t.Extent.MinX, t.Extent.MinY, t.Extent.MaxX, t.Extent.MaxY));
+    Console.WriteLine($"   bounded to 12 km around Toronto at pitch 60: {selected.Count} tiles selected,"
+        + $" {outside} outside the rectangle");
+    failures += Check("a bounded map selects no tile outside its rectangle, even at a tilt",
+        outside == 0 && selected.Count > 0, $"{outside} of {selected.Count} outside");
+
+    // Within the rectangle the map still draws: a bounded map that refuses everything would
+    // pass the check above and show nothing at all.
+    Console.WriteLine($"   and still draws: {engine.LastFrame}");
+    failures += Check("and still draws the ground inside it",
+        engine.LastFrame.TilesDrawn > 10, $"{engine.LastFrame.TilesDrawn} tiles drawn");
+
+    engine.Camera.Bounds = boundsWas;
+    (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution, engine.Camera.Pitch) = camWas;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+}
+
 // --- losing and regaining the context while multisampling is on ---
 //
 // The host can take the context away: Avalonia does it on a tab change, and the sample's R key

@@ -26,18 +26,70 @@ public sealed class MapCamera
     private double _fieldOfView = 45;
 
     /// <summary>Centre of the view on the ground, in projected metres (the camera's look-at point).</summary>
-    public double CenterX { get; set; }
-    public double CenterY { get; set; }
+    public double CenterX { get => _centerX; set { _centerX = value; HoldInsideBounds(); } }
+    public double CenterY { get => _centerY; set { _centerY = value; HoldInsideBounds(); } }
+    private double _centerX, _centerY;
 
     /// <summary>Projected metres per device-independent pixel at the centre of the view.</summary>
-    public double Resolution { get; set; } = 156543.033928;
+    public double Resolution { get => _resolution; set { _resolution = value; HoldInsideBounds(); } }
+    private double _resolution = 156543.033928;
+
+    /// <summary>
+    /// A rectangle the map is held inside — one city, one region — or null for the whole world.
+    ///
+    /// Two things follow from setting it. The view cannot be panned or zoomed so that it looks
+    /// outside the rectangle, and no tile outside it is selected or requested, so past the edge
+    /// is empty rather than more map.
+    ///
+    /// <para>What is held inside is the view as it would be face-on: the rectangle covered at
+    /// this resolution by the width and height of the viewport. At a tilt the ground runs away
+    /// towards the horizon and some of it lies beyond the edge, drawn as background. Holding the
+    /// whole tilted footprint inside instead would mean barely being able to move at 60 degrees,
+    /// where the far edge of the view is kilometres past the near one.</para>
+    ///
+    /// <para>Clamping happens here rather than at the places that pan and zoom, because there
+    /// are a dozen of those — the drag, the wheel, the animator, the search, the perspective
+    /// presets and every sample — and a limit enforced anywhere else has a way of being walked
+    /// around. The pitch limit in this class was defeated exactly once that way.</para>
+    /// </summary>
+    public MapBounds? Bounds
+    {
+        get => _bounds;
+        set { _bounds = value; HoldInsideBounds(); }
+    }
+    private MapBounds? _bounds;
+
+    /// <summary>
+    /// Pulls the centre and the resolution back inside <see cref="Bounds"/>.
+    ///
+    /// Run from every setter that can move the view, including Width and Height: the viewport
+    /// size decides how much ground the view covers, and the renderer sets it every frame, so a
+    /// resolution that was legal in a small window is not in a large one.
+    /// </summary>
+    private void HoldInsideBounds()
+    {
+        if (_bounds is not { } b) return;
+        var (minX, minY, maxX, maxY) = b.ToProjected();
+        var spanX = Math.Max(maxX - minX, 1e-6);
+        var spanY = Math.Max(maxY - minY, 1e-6);
+
+        // Zoomed out far enough to see past the rectangle is the same thing as being outside it.
+        var fit = Math.Min(spanX / Math.Max(Width, 1), spanY / Math.Max(Height, 1));
+        if (_resolution > fit) _resolution = fit;
+
+        var halfX = Math.Min(_resolution * Width / 2, spanX / 2);
+        var halfY = Math.Min(_resolution * Height / 2, spanY / 2);
+        _centerX = Math.Clamp(_centerX, minX + halfX, maxX - halfX);
+        _centerY = Math.Clamp(_centerY, minY + halfY, maxY - halfY);
+    }
 
     /// <summary>Map rotation (bearing) in degrees, clockwise. Matches Mapsui's <c>Viewport.Rotation</c>.</summary>
     public double Bearing { get; set; }
 
     /// <summary>Viewport size in device-independent pixels.</summary>
-    public double Width { get; set; } = 1;
-    public double Height { get; set; } = 1;
+    public double Width { get => _width; set { _width = value; HoldInsideBounds(); } }
+    public double Height { get => _height; set { _height = value; HoldInsideBounds(); } }
+    private double _width = 1, _height = 1;
 
     public ProjectionMode Projection { get; set; } = ProjectionMode.Perspective;
 

@@ -106,6 +106,26 @@ public class TileRidgeVulkanControl : Control, ICustomHitTest, IDisposable, ITil
     public bool HitTest(Point point) => new Rect(Bounds.Size).Contains(point);
 
     /// <summary>
+    /// Hold the map inside one rectangle of the world — a city, a region, a site — or null for
+    /// the whole world, which is the default.
+    ///
+    /// <code>
+    /// map.MapBounds = MapBounds.Around(-79.3832, 43.6532, 30);   // 30 km around Toronto
+    /// map.MapBounds = new MapBounds(-79.64, 43.58, -79.12, 43.86);
+    /// </code>
+    ///
+    /// The view cannot be panned or zoomed to look outside it, and no tile outside it is
+    /// fetched. At a tilt the ground runs to the horizon, so some of what is past the edge is
+    /// drawn as background rather than hidden.
+    /// </summary>
+    public MapBounds? MapBounds
+    {
+        get => _engine.Camera.Bounds;
+        set => _engine.Camera.Bounds = value;
+    }
+
+
+    /// <summary>
     /// Have the graphics-card settings chosen to suit whatever device this control ends up on,
     /// as soon as it has one. <see cref="GpuPreset.Off"/> by default, which changes nothing.
     ///

@@ -120,6 +120,38 @@ internal static partial class Program
         if (_view is not null) _view.Engine.Gpu.GpuTiming = on;
     }
 
+    /// <summary>
+    /// Hold the map inside one rectangle of the world, in degrees. Pass all four as NaN to
+    /// clear it and give the whole world back.
+    ///
+    /// The view cannot then be panned or zoomed to look outside it, and no tile outside it is
+    /// fetched. Useful for a page that is about one city and should stay there.
+    /// </summary>
+    [JSExport]
+    internal static void SetBounds(double west, double south, double east, double north)
+    {
+        if (_view is null) return;
+        if (double.IsNaN(west) || double.IsNaN(south) || double.IsNaN(east) || double.IsNaN(north))
+        {
+            _view.Engine.Camera.Bounds = null;
+            return;
+        }
+        var bounds = new MapBounds(west, south, east, north);
+        _view.Engine.Camera.Bounds = bounds;
+        var (x0, y0, x1, y1) = bounds.ToProjected();
+        _view.Engine.Camera.CenterX = (x0 + x1) / 2;
+        _view.Engine.Camera.CenterY = (y0 + y1) / 2;
+        _view.Engine.Camera.Resolution = Math.Max((x1 - x0) / Math.Max(_view.Engine.Camera.Width, 1), 0.1);
+    }
+
+    /// <summary>A square of the given width in kilometres around a point, instead of a rectangle.</summary>
+    [JSExport]
+    internal static void SetBoundsAround(double longitude, double latitude, double kilometres)
+    {
+        var b = MapBounds.Around(longitude, latitude, kilometres);
+        SetBounds(b.MinLongitude, b.MinLatitude, b.MaxLongitude, b.MaxLatitude);
+    }
+
     /// <summary>What multisampling is set to now, so the page can show what a preset chose.</summary>
     [JSExport]
     internal static int Multisampling() => _view?.Engine.Gpu.Multisampling ?? 0;

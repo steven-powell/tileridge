@@ -49,6 +49,12 @@ public static class TilePyramid
         {
             if (!TryGetExtent(schema, key, out var extent)) return;
             if (!Intersects(extent, schemaExtent)) return;
+            // Nothing outside the camera's bounds is selected, so nothing outside it is ever
+            // requested either: every fetch in this renderer starts from a selected tile. The
+            // camera clamp alone would still draw a band of the next city past the edge at a
+            // tilt, because the tilted footprint reaches well beyond the face-on view.
+            if (camera.Bounds is { } limit
+                && !limit.Intersects(extent.MinX, extent.MinY, extent.MaxX, extent.MaxY)) return;
             if (!footprint.IntersectsRect(extent.MinX, extent.MinY, extent.MaxX, extent.MaxY)) return;
 
             var (requiredRes, screenDist, anyVisible) = Measure(projector, camera.Width, camera.Height, camera.Resolution, extent);
