@@ -1,4 +1,4 @@
-namespace MapGl.Samples;
+namespace TileRidge.Samples;
 
 /// <summary>
 /// The words the demos put on screen: group titles, and the tooltip under each one.

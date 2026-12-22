@@ -1,4 +1,4 @@
-# MapGl
+# TileRidge
 
 An OpenGL map renderer for **Avalonia** and **WPF**, built on **Mapsui**'s map model and
 **BruTile**'s tile sources, supporting multiple viewing perspectives — classic 2D, or tilted
@@ -13,7 +13,7 @@ pitch field, and `IMapRenderer.Render` is built around that viewport, so a tilte
 expressed through it. Implementing `IMapRenderer` in OpenGL would also mean reimplementing every
 style and widget renderer Mapsui has.
 
-MapGl therefore keeps Mapsui as the **model and tile pipeline** — `Map`, `TileLayer`, projections,
+TileRidge therefore keeps Mapsui as the **model and tile pipeline** — `Map`, `TileLayer`, projections,
 `MPoint`/`MRect`, BruTile schemas and sources — and supplies its **own camera and GL renderer**.
 2D is not a separate path: it is simply `Pitch = 0`, and unit tests hold it to Mapsui's own
 `ScreenToWorld`/`WorldToScreen` to sub-pixel tolerance.
@@ -111,7 +111,7 @@ Imagery and Esri World Transportation**; treat anything else as untested.
 
 ## Basemaps and overlays
 
-`MapGl.Tiles.Basemaps` has keyless sources, all 256-pixel EPSG:3857 quadtrees in OSM row order:
+`TileRidge.Tiles.Basemaps` has keyless sources, all 256-pixel EPSG:3857 quadtrees in OSM row order:
 
 ```csharp
 engine.SetTileSource(Basemaps.Sentinel2Cloudless(userAgent));          // free aerial, CC BY 4.0
@@ -160,13 +160,13 @@ before, so a stale entry costs nothing.
 
 ## On the web
 
-The same engine runs in a browser. Nothing is ported to JavaScript: `MapGl.Core` is compiled to
+The same engine runs in a browser. Nothing is ported to JavaScript: `TileRidge.Core` is compiled to
 WebAssembly and draws through WebGL2, which is GLES 3.0, so the shaders are the ones the desktop
 already uses under ANGLE.
 
 ```bash
-dotnet publish samples/MapGl.Sample.Web -c Release          # the embeddable control
-dotnet publish samples/MapGl.Sample.Avalonia.Web -c Release # Avalonia, in the browser
+dotnet publish samples/TileRidge.Sample.Web -c Release          # the embeddable control
+dotnet publish samples/TileRidge.Sample.Avalonia.Web -c Release # Avalonia, in the browser
 ```
 
 Serve the resulting `bin/Release/net10.0-browser/publish/wwwroot` from any static web server that
@@ -177,17 +177,17 @@ sends `application/wasm` for `.wasm`. Requires the `wasm-tools` workload.
 The integration surface is one canvas:
 
 ```html
-<canvas id="mapgl" style="width:100%; height:100%"></canvas>
+<canvas id="tileridge" style="width:100%; height:100%"></canvas>
 <script type="module" src="main.js"></script>
 ```
 
 Copy the published `wwwroot` into your site — a Razor Page, an MVC view or a plain HTML file — and
-the map attaches itself. `_content/MapGl.Web/` carries the two JavaScript modules; module paths
+the map attaches itself. `_content/TileRidge.Web/` carries the two JavaScript modules; module paths
 resolve relative to the application base, so mounting the app under `/maps/` works unchanged.
 There is no server-side .NET requirement: the output is static files.
 
 ```csharp
-var view = await MapGlView.CreateAsync("mapgl");   // null when the browser has no WebGL2
+var view = await TileRidgeView.CreateAsync("tileridge");   // null when the browser has no WebGL2
 view.UseDefaultSources();
 view.GoTo(centerX: -13554253, centerY: 5912730, resolution: 24, pitch: 55);
 ```
@@ -217,7 +217,7 @@ view.GoTo(centerX: -13554253, centerY: 5912730, resolution: 24, pitch: 55);
 verified with a laid-out, visible control and WebGL2 confirmed active on Avalonia's own canvas
 (docs/web-spikes.md). So the map keeps its own `<canvas>` and Avalonia renders its UI beside it,
 in the same page and the same WebAssembly module. Avalonia controls drive the map through the
-same `MapGlView` API.
+same `TileRidgeView` API.
 
 One consequence worth knowing: because they are two separate canvases, Avalonia controls cannot
 overlap the map. Panels sit beside it, not floating on top of it.
@@ -226,7 +226,7 @@ overlap the map. Panels sit beside it, not floating on top of it.
 
 ```csharp
 // Avalonia
-var map = new MapGl.Avalonia.MapGlControl();
+var map = new TileRidge.Avalonia.TileRidgeControl();
 map.SetTileSource(MapsuiInterop.OpenStreetMapSource("MyApp/1.0 (+https://example.com)"));
 map.Camera.CenterX = 544000;      // EPSG:3857 metres
 map.Camera.CenterY = 6868000;
@@ -236,7 +236,7 @@ map.SetPerspective(MapPerspective.Tilted45);
 
 ```csharp
 // WPF — same engine, same behaviour
-var map = new MapGl.Wpf.MapGlControl();
+var map = new TileRidge.Wpf.TileRidgeControl();
 map.SetTileSource(MapsuiInterop.OpenStreetMapSource("MyApp/1.0 (+https://example.com)"));
 map.SetPerspective(MapPerspective.Tilted45);
 ```
@@ -263,7 +263,7 @@ the tile count diverges.
 ## Architecture
 
 ```
-MapGl.Core                     no UI dependency; fully testable
+TileRidge.Core                     no UI dependency; fully testable
 ├── Camera/MapCamera           centre, resolution, bearing + pitch; view/projection matrices
 ├── Camera/CameraGeometry      screen↔ground rays, ground footprint, per-point resolution
 ├── Camera/CameraAnimator      eased transitions between perspectives
@@ -274,10 +274,10 @@ MapGl.Core                     no UI dependency; fully testable
 ├── Gl/GlProcLoader            one Silk.NET GL for both hosts (Avalonia proc table, or WGL)
 └── Interop/MapsuiInterop      Viewport ↔ camera, Mapsui/BruTile sources
 
-MapGl.Avalonia   OpenGlControlBase shell   │  MapGl.Wpf   GLWpfControl shell
+TileRidge.Avalonia   OpenGlControlBase shell   │  TileRidge.Wpf   GLWpfControl shell
 ```
 
-Both controls are thin: all behaviour lives in `MapGlEngine`, so the two hosts render identically.
+Both controls are thin: all behaviour lives in `TileRidgeEngine`, so the two hosts render identically.
 
 ### Per-tile level of detail
 
@@ -460,12 +460,12 @@ which the eye clears at every zoom worth using.
 
 ### Where the data comes from
 
-`tools/MapGl.BakeCity` queries [Overpass](https://overpass-api.de/) once and writes a compact
+`tools/TileRidge.BakeCity` queries [Overpass](https://overpass-api.de/) once and writes a compact
 file. It is a **build-time** tool: Overpass takes 35–60 seconds for a few blocks, which is fine
 once and unusable at run time, so nothing fetches it while the map is running.
 
 ```
-dotnet run --project tools/MapGl.BakeCity -- Amsterdam 52.3655 4.8920 52.3710 4.9010 \
+dotnet run --project tools/TileRidge.BakeCity -- Amsterdam 52.3655 4.8920 52.3710 4.9010 \
     samples/Shared/cities/amsterdam.json
 ```
 
@@ -507,7 +507,7 @@ engine.ShowMovers = false;                                   // buildings only
 engine.MinModelPixels = 1.5;                                 // below this, models stop drawing
 ```
 
-In the browser, `MapGlView.LoadCityAsync("cities/amsterdam.json")` fetches it instead.
+In the browser, `TileRidgeView.LoadCityAsync("cities/amsterdam.json")` fetches it instead.
 
 ### What to know before relying on it
 
@@ -622,7 +622,7 @@ engine.MarkerClicked += marker => Console.WriteLine(marker.Id);
 From a web page, with no .NET on the page at all:
 
 ```js
-mapgl.AddMarkerLonLat('empire-state', -73.9857, 40.7484, '#28a745');
+tileridge.AddMarkerLonLat('empire-state', -73.9857, 40.7484, '#28a745');
 // and the page is told what was clicked, by id
 ```
 
@@ -868,7 +868,7 @@ really did send bytes that will not decode and the tile is given up on as before
   naming the source, so two sources sharing a folder would silently serve each other's tiles. The
   folder is named from the source's `Name` plus a hash of it; pass `cacheKey` if two of your
   sources might share a name.
-- **There is no size limit.** Caches live under `%LOCALAPPDATA%\MapGl\tiles` (and the equivalent
+- **There is no size limit.** Caches live under `%LOCALAPPDATA%\TileRidge\tiles` (and the equivalent
   elsewhere); `DiskTileCache.SizeBytes()` measures one and `Clear()` empties it. Panning a city at
   high zoom will happily fill a gigabyte.
 - **Tiles do not expire unless you say so**, and the default — indefinite — is wrong for a source
@@ -947,23 +947,23 @@ drawing a correct window is the tell.
 pointer event past the control to whatever is behind it. Keyboard input keeps working and the map
 keeps rendering, so it looks like "only the mouse is broken".
 
-`MapGlControl` fixes this by implementing `ICustomHitTest`:
+`TileRidgeControl` fixes this by implementing `ICustomHitTest`:
 
 ```csharp
-public class MapGlControl : OpenGlControlBase, ICustomHitTest
+public class TileRidgeControl : OpenGlControlBase, ICustomHitTest
 {
     public bool HitTest(Point point) => new Rect(Bounds.Size).Contains(point);
 }
 ```
 
-`tests/MapGl.Avalonia.Tests` guards it by driving the control through Avalonia's real input stack
+`tests/TileRidge.Avalonia.Tests` guards it by driving the control through Avalonia's real input stack
 headlessly. Removing the interface fails all eight of those tests.
 
 ## Running the samples
 
 ```bash
-dotnet run --project samples/MapGl.Sample.Avalonia
-dotnet run --project samples/MapGl.Sample.Wpf
+dotnet run --project samples/TileRidge.Sample.Avalonia
+dotnet run --project samples/TileRidge.Sample.Wpf
 ```
 
 Drag to pan · wheel to zoom at the cursor · right-drag to tilt and rotate. Everything else is
@@ -978,7 +978,7 @@ takes the left button
 away from panning, so the map went dead to the mouse with nothing on screen to say why. The map
 controls themselves no longer handle keys either: a control that swallows letters, digits and
 the arrow keys fights its host's text fields and focus traversal.
-`tests/MapGl.Avalonia.Tests/TypingInTheSearchBoxTests.cs` types the whole alphabet into the box,
+`tests/TileRidge.Avalonia.Tests/TypingInTheSearchBoxTests.cs` types the whole alphabet into the box,
 on both the OpenGL and the Vulkan control, and fails if anything on the map moves.
 
 ### The control panel
@@ -1011,7 +1011,7 @@ Both desktop samples take `--at x,y,resolution[,pitch]` in EPSG:3857, `--basemap
 `--shade 0..1`, so a launcher can open either one on a chosen view without anybody clicking:
 
 ```
-mapsgui3d_wpf.cmd --at 545076,6866986,0.8,55          # straight to the 3D city
+dotnet run --project samples/TileRidge.Sample.Wpf -- --at 545076,6866986,0.8,55
 ```
 
 **Spin** rotates the view at a set number of degrees per second. It is a property on the engine
@@ -1026,9 +1026,9 @@ sea without saying anything about it.
 Both samples open on Mount Rainier with the free Sentinel-2 aerial and no labels overlay.
 
 ```bash
-dotnet run --project samples/MapGl.Sample.Avalonia -- --at -8237550,4970400,1.2,55   # Manhattan
-dotnet run --project samples/MapGl.Sample.Avalonia -- --basemap 1 --shade 0.8        # OSM, shaded
-dotnet run --project samples/MapGl.Sample.Avalonia -- --basemap 2 --at -8426574,5688124,12,45   # Ottawa, NRCan
+dotnet run --project samples/TileRidge.Sample.Avalonia -- --at -8237550,4970400,1.2,55   # Manhattan
+dotnet run --project samples/TileRidge.Sample.Avalonia -- --basemap 1 --shade 0.8        # OSM, shaded
+dotnet run --project samples/TileRidge.Sample.Avalonia -- --basemap 2 --at -8426574,5688124,12,45   # Ottawa, NRCan
 ```
 
 `--basemap` indexes the list below; `--shade` takes 0..1 and overrides that basemap's own default.
@@ -1053,7 +1053,7 @@ no `S` shortcut — the list is the control there.
 
 Choosing a basemap and then looking somewhere it does not cover *at the depth you are viewing*
 produces one `404` per tile.
-Nothing in MapGl logs these — not `TileLoader`, not `BruTileByteSource`, not the samples or the
+Nothing in TileRidge logs these — not `TileLoader`, not `BruTileByteSource`, not the samples or the
 browser host. What you see is Visual Studio reporting a first-chance `HttpRequestException`, or
 Chrome's console and network panel, each of which prints a line per response however gracefully
 it is handled.
@@ -1132,20 +1132,20 @@ and why the checkbox disables itself for basemaps that already carry their own l
 ### Tests
 
 ```bash
-dotnet test MapGl.sln
+dotnet test TileRidge.sln
 ```
 
-`MapGl.Core.Tests` covers the camera (including parity with Mapsui at pitch 0), tile selection and
-budgets, and the loader's retry behaviour. `MapGl.Avalonia.Tests` uses `Avalonia.Headless` to drive
+`TileRidge.Core.Tests` covers the camera (including parity with Mapsui at pitch 0), tile selection and
+budgets, and the loader's retry behaviour. `TileRidge.Avalonia.Tests` uses `Avalonia.Headless` to drive
 real pointer input — pan, wheel zoom, right-drag tilt — with no window on screen.
 
 ### Offscreen render checks
 
-`tools/MapGl.Shoot` renders the map headlessly at each perspective and writes PNGs, so rendering
+`tools/TileRidge.Shoot` renders the map headlessly at each perspective and writes PNGs, so rendering
 changes can be reviewed as images rather than inferred from a passing build:
 
 ```bash
-dotnet run --project tools/MapGl.Shoot -- shots
+dotnet run --project tools/TileRidge.Shoot -- shots
 ```
 
 It fails with a non-zero exit code if a frame comes back mostly empty, and it asserts what a clean
@@ -1472,7 +1472,7 @@ nothing inside the polar circles in winter, where the sample says so instead of 
 
 ### Checked against OpenGL, not only against itself
 
-`tools/MapGl.VulkanCheck` renders the same view with both backends and compares them pixel for
+`tools/TileRidge.VulkanCheck` renders the same view with both backends and compares them pixel for
 pixel. It takes `--overlay`, `--2d`, `--markers` and `--scene`, because a counter saying a thing
 was drawn and zero validation messages are not the same as the right picture.
 
@@ -1538,8 +1538,8 @@ whole day passes without the picture changing except at dawn and dusk. The panel
 
 ## Vulkan
 
-`src/MapGl.Vulkan` is a third implementation of `IGlDevice`, beside the desktop OpenGL one and
-the browser's, and `samples/MapGl.Sample.Avalonia.Vulkan` is an Avalonia map rendered with it.
+`src/TileRidge.Vulkan` is a third implementation of `IGlDevice`, beside the desktop OpenGL one and
+the browser's, and `samples/TileRidge.Sample.Avalonia.Vulkan` is an Avalonia map rendered with it.
 
 Built without a window on purpose. The device draws into images it owns, so the same code serves
 the offscreen comparison below, an Avalonia control that presents the finished image through the
@@ -1547,8 +1547,14 @@ compositor, and — through `VulkanGlDevice.Readback` — anything that wants th
 
 ### Checked against OpenGL, which is the oracle
 
-`tools/MapGl.VulkanCheck` renders the same view with both backends and compares them pixel by
-pixel, with the validation layer on. `mapsgui3d_vulkan_check.cmd` runs it.
+`tools/TileRidge.VulkanCheck` renders the same view with both backends and compares them pixel by
+pixel, with the validation layer on:
+
+```
+dotnet run --project tools/TileRidge.VulkanCheck -c Release
+```
+
+It needs the Vulkan SDK's validation layer; without it the tool says so and stops.
 
 | | mean channel difference | pixels differing by more than 8 |
 |---|---|---|
@@ -1597,7 +1603,7 @@ it cannot start rather than leaving a blank rectangle. In the default mode a Vul
 be handed over as a D3D11 texture; it would have to be a D3D11 texture from the start, imported
 into Vulkan, with a keyed mutex — a second graphics API in the mix for no gain.
 
-**`tools/MapGl.VulkanProbe` is the plumbing on its own**, kept because it is the smallest thing
+**`tools/TileRidge.VulkanProbe` is the plumbing on its own**, kept because it is the smallest thing
 that can be run when the present path is in doubt: it clears a shared image to a colour that
 changes every frame, so a frozen first frame cannot pass for a working one.
 
@@ -1671,7 +1677,7 @@ turned off entirely.
   shadowing itself, would darken the picture without the shadows ever moving.
 - Forcing the pipeline that does not trace takes both to **0.0% and 0 pixels**.
 - Panning with shadows on, under the validation layer, raises no message.
-- `MAPGL_VK_NO_RAYQUERY=1` makes the device behave as though it had no ray tracing, so that
+- `TILERIDGE_VK_NO_RAYQUERY=1` makes the device behave as though it had no ray tracing, so that
   path is exercised rather than assumed: full parity, no validation messages.
 
 Switching it on has to build a structure for everything already resident. All at once that
@@ -1798,11 +1804,11 @@ has enough and "Paris" is the French one before it is the Texan one.
 browser runtime is routinely built without it — where it throws rather than returning something
 unhelpful. So "sao paulo" finds São Paulo and "zurich" finds Zürich, in a browser too.
 
-Rebuild the file with `dotnet run --project tools/MapGl.BakePlaces -- samples/Shared/places/places.bin.gz`.
+Rebuild the file with `dotnet run --project tools/TileRidge.BakePlaces -- samples/Shared/places/places.bin.gz`.
 
 ## Models from files
 
-`MapGl.ModelFiles.ModelImport` reads a model and makes it the size the real thing is, the right
+`TileRidge.ModelFiles.ModelImport` reads a model and makes it the size the real thing is, the right
 way up and the right way round to stand on the map.
 
 ```csharp
@@ -1871,18 +1877,17 @@ importer is for places where the geometry genuinely is not there.
 
 ## Recording a video
 
-`tools/MapGl.Render` flies the camera along a path file and writes frames for ffmpeg, or numbered
+`tools/TileRidge.Render` flies the camera along a path file and writes frames for ffmpeg, or numbered
 PNGs.
 
 ```
-MapGl.Render --path flight.gpx --out - --width 1280 --height 720 --fps 30 --seconds 15 --sun ^
+TileRidge.Render --path flight.gpx --out - --width 1280 --height 720 --fps 30 --seconds 15 --sun ^
   | ffmpeg -f rawvideo -pixel_format rgba -video_size 1280x720 -framerate 30 -i - ^
            -c:v libx264 -pix_fmt yuv420p flight.mp4
 ```
 
 **Run that from `cmd`, not PowerShell**, which rewrites bytes going through a pipe and turns the
-video into noise. `D:\Dev\Demo\mapsgui3d_render.cmd` does the whole thing for you, and
-`mapsgui3d_render_vulkan.cmd` does it on the Vulkan backend with facades and shadows on.
+video into noise.
 
 ### A tour of several places: `--all-lines`
 
@@ -1890,8 +1895,7 @@ By default the camera flies the longest line in the file, which is what a drawn 
 recorded GPX track holds. `--all-lines` flies **every** line instead, in the order the file
 lists them, with a hard cut between each.
 
-Two tour files ship with the repo, and `D:\Dev\Demo\mapsgui3d_canada.cmd` and
-`mapsgui3d_world.cmd` render them:
+Two tour files ship with the repo:
 
 | File | Legs | Length |
 |---|---|---|
@@ -1905,7 +1909,7 @@ so the camera holds over the peak and swings a quarter of the way round it; the 
 into the frame after the card has handed it back, which is why both backends letter identically.*
 
 ```
-MapGl.Render --path samples/Shared/paths/canada-tour.geojson --all-lines ^
+TileRidge.Render --path samples/Shared/paths/canada-tour.geojson --all-lines ^
              --basemap esri --buildings --no-shapes ^
              --width 1280 --height 720 --fps 30 --out -
 ```
@@ -1992,7 +1996,7 @@ and turns if the file gives it a spin. Two recorded views are the honest way to 
 of a line between them.
 
 The scale is recorded in **real metres**, converted back at the leg's own latitude, so a view
-composed over Oslo frames Nairobi the same way. The property names are `MapGl.Geo.TourRecorder`'s
+composed over Oslo frames Nairobi the same way. The property names are `TileRidge.Geo.TourRecorder`'s
 constants and the renderer's parser reads the same ones; a test records a camera, writes the
 file, reads it back and flies it, and fails if either side renames a key.
 
@@ -2032,9 +2036,9 @@ the looking. Re-rendering a whole tour to judge one place's framing is minutes f
 video.
 
 ```
-MapGl.Render --path world-tour.geojson --all-lines --leg 7 --out frames   one place only
-MapGl.Render --path world-tour.geojson --all-lines --from 900 --to 960    these frames only
-MapGl.Render --path world-tour.geojson --all-lines --sheet 3 --out sheet.png
+TileRidge.Render --path world-tour.geojson --all-lines --leg 7 --out frames   one place only
+TileRidge.Render --path world-tour.geojson --all-lines --from 900 --to 960    these frames only
+TileRidge.Render --path world-tour.geojson --all-lines --sheet 3 --out sheet.png
 ```
 
 `--sheet N` writes **one picture of N frames from each leg**, taken just inside each end and
@@ -2140,11 +2144,11 @@ back, which is also why it keeps working on a machine whose desktop presentation
 
 ![Midtown Manhattan rendered headless, with procedural facades and ray-traced shadows](docs/render-vulkan.png)
 
-That is `tools/MapGl.Render` alone — no window was opened to make it. It is also the only way to
+That is `tools/TileRidge.Render` alone — no window was opened to make it. It is also the only way to
 record the two things only Vulkan can do:
 
 ```
-MapGl.Render --backend vulkan --at -73.982,40.756 --resolution 1.6 --pitch 58 ^
+TileRidge.Render --backend vulkan --at -73.982,40.756 --resolution 1.6 --pitch 58 ^
              --buildings --traffic --sun --facades 1 --shadows 0.9 --msaa 8 --anisotropy 16
 ```
 
@@ -2389,7 +2393,7 @@ running. On a completely still view it waits for one.
 
 ## Licence
 
-MapGl's source is MIT — see [LICENSE](LICENSE).
+TileRidge's source is MIT — see [LICENSE](LICENSE).
 
 That does not cover everything here. The baked city data under `samples/Shared/cities` is derived
 from OpenStreetMap and carries the **Open Database Licence**, not MIT, and the tile services the
@@ -2410,7 +2414,7 @@ samples fetch from are licensed by their providers rather than by this project.
 - Streamed 3D buildings from [OpenFreeMap](https://openfreemap.org/), whose tiles are built with
   [OpenMapTiles](https://openmaptiles.org/) from OpenStreetMap data under the same licence. The
   required string is `BuildingSources.OpenFreeMapAttribution`; display it wherever the buildings
-  are shown. The test fixture `tests/MapGl.Core.Tests/assets/openfreemap-whitehorse-14-2045-4691.pbf`
+  are shown. The test fixture `tests/TileRidge.Core.Tests/assets/openfreemap-whitehorse-14-2045-4691.pbf`
   is an unmodified tile from that service and carries the same licence.
 - Elevation from [AWS Terrain Tiles](https://registry.opendata.aws/terrain-tiles/), which carries
   data from SRTM, GMTED2010, NED, Natural Earth and others; see the dataset page for the full list

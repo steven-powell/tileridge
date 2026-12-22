@@ -6,20 +6,20 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using MapGl.Avalonia;
+using TileRidge.Avalonia;
 using System.IO;
-using MapGl.Camera;
-using MapGl.Scene;
-using MapGl.Interop;
-using MapGl.Terrain;
-using MapGl.Tiles;
-using MapGl.Geo;
+using TileRidge.Camera;
+using TileRidge.Scene;
+using TileRidge.Interop;
+using TileRidge.Terrain;
+using TileRidge.Tiles;
+using TileRidge.Geo;
 using global::Avalonia.Platform.Storage;
 
-namespace MapGl.Samples;
+namespace TileRidge.Samples;
 
 /// <summary>
-/// The sample's whole control panel, built against <see cref="IMapGlView"/> so that the OpenGL
+/// The sample's whole control panel, built against <see cref="ITileRidgeView"/> so that the OpenGL
 /// and Vulkan samples share one copy of it.
 ///
 /// A second copy would drift. It already has once in this project: the WPF sample's basemap
@@ -28,7 +28,7 @@ namespace MapGl.Samples;
 /// </summary>
 public sealed class MapSamplePanel
 {
-    private readonly IMapGlView _map;
+    private readonly ITileRidgeView _map;
     private bool _loggedDepth;
     private readonly TextBlock _stats = new() { Foreground = Brushes.White, FontFamily = new FontFamily("Consolas"), FontSize = 12 };
     private readonly TextBlock _attribution = new() { Foreground = Brushes.LightGray, FontSize = 10, TextWrapping = TextWrapping.Wrap };
@@ -56,10 +56,10 @@ public sealed class MapSamplePanel
     /// over the network, so loading it at start-up would delay the first frame of the map for a
     /// box most people never type in.
     /// </summary>
-    private MapGl.Places.PlaceIndex? _places;
+    private TileRidge.Places.PlaceIndex? _places;
     private bool _placeLoadTried;
     private string? _placeLoadError;
-    private IReadOnlyList<MapGl.Places.Place>? _searchHits;
+    private IReadOnlyList<TileRidge.Places.Place>? _searchHits;
 
     /// <summary>
     /// Writes everything on the map to a file the user picks.
@@ -164,7 +164,7 @@ public sealed class MapSamplePanel
 
     private readonly Dictionary<string, double> _landmarkResolutions = new(StringComparer.Ordinal);
 
-    private MapGl.Places.PlaceIndex? Places()
+    private TileRidge.Places.PlaceIndex? Places()
     {
         if (_places is not null || _placeLoadTried) return _places;
         _placeLoadTried = true;
@@ -172,10 +172,10 @@ public sealed class MapSamplePanel
         // The landmarks exist whether or not the baked list does, so they are built first and
         // the file merely adds to them. A build shipped without places.bin.gz still has a
         // working "Go to" — and none of these is a settlement, so none of them is in GeoNames.
-        var landmarks = new List<MapGl.Places.Place>();
+        var landmarks = new List<TileRidge.Places.Place>();
         foreach (var l in NotablePlaces.All)
         {
-            landmarks.Add(new MapGl.Places.Place(l.Name, l.Name, "", l.Latitude, l.Longitude, 0));
+            landmarks.Add(new TileRidge.Places.Place(l.Name, l.Name, "", l.Latitude, l.Longitude, 0));
             _landmarkResolutions[l.Name] = l.Resolution;
         }
 
@@ -185,16 +185,16 @@ public sealed class MapSamplePanel
             if (!File.Exists(path))
             {
                 _placeLoadError = "Only the landmarks: no place list shipped with this build.";
-                _places = new MapGl.Places.PlaceIndex(landmarks);
+                _places = new TileRidge.Places.PlaceIndex(landmarks);
                 return _places;
             }
             using var file = File.OpenRead(path);
-            _places = MapGl.Places.PlaceIndex.Load(file).With(landmarks);
+            _places = TileRidge.Places.PlaceIndex.Load(file).With(landmarks);
         }
         catch (Exception ex)
         {
             _placeLoadError = $"Only the landmarks: {ex.Message}";
-            _places = new MapGl.Places.PlaceIndex(landmarks);
+            _places = new TileRidge.Places.PlaceIndex(landmarks);
         }
         return _places;
     }
@@ -239,7 +239,7 @@ public sealed class MapSamplePanel
         return e > 0 ? $"cache {h}h {m}m {w}w {e}!" : $"cache {h}h {m}m {w}w";
     }
 
-    public MapSamplePanel(IMapGlView map) => _map = map;
+    public MapSamplePanel(ITileRidgeView map) => _map = map;
 
     /// <summary>
     /// Builds the panel and lays it over the map. The host supplies the window around it, and
@@ -277,7 +277,7 @@ public sealed class MapSamplePanel
                     _map.Camera.Pitch = Math.Clamp(sp, 0, _map.Camera.MaxPitch);
             }
         }
-        const string userAgent = "MapGl-Sample/0.1 (+https://github.com/unknown/mapgl)";
+        const string userAgent = "TileRidge-Sample/0.1 (+https://github.com/steven-powell/tileridge)";
         // Aerial photography by default — it is what makes the 3D ground read as real terrain.
         _map.SetTileSource(Cached(Basemaps.Sentinel2Cloudless(userAgent)));
         // No overlay by default: the startup basemap is free, and the only global labels
@@ -379,7 +379,7 @@ public sealed class MapSamplePanel
 
         void GoTo(double lat, double lon, double resolution)
         {
-            var p = MapGl.Geo.GeoJson.ToMercator(lon, lat);
+            var p = TileRidge.Geo.GeoJson.ToMercator(lon, lat);
             _map.Camera.CenterX = p.X;
             _map.Camera.CenterY = p.Y;
             _map.Camera.Resolution = resolution;
@@ -544,7 +544,7 @@ public sealed class MapSamplePanel
             engine.Markers.Clear();
             if (markerCheck.IsChecked == true)
             {
-                engine.Markers.AddRange(MapGl.Samples.DemoMarkers.For(engine.Camera));
+                engine.Markers.AddRange(TileRidge.Samples.DemoMarkers.For(engine.Camera));
                 markerLabel.Text = $"{engine.Markers.Count} pins. Click one.";
             }
             else markerLabel.Text = "Off. Pins stand on the terrain; click one.";
@@ -652,7 +652,7 @@ public sealed class MapSamplePanel
         ToolTip.SetTip(roadsCheck, UiText.OverlayTip);
 
         // Factories, not instances: see SwapSource.
-        // One list, in MapGl.Core, shared by this panel, the WPF window, both web heads and the
+        // One list, in TileRidge.Core, shared by this panel, the WPF window, both web heads and the
         // video renderer. It used to be written out separately in each of them: the shading
         // strength travels with the basemap, so five copies meant the same view came out of the
         // renderer shaded differently from the window it was composed in.
@@ -807,7 +807,7 @@ public sealed class MapSamplePanel
             // in the morning: at Rainier in December the sun does not clear the horizon until a
             // quarter to eight, and jumping to six landed in the dark.
             var (lat, lon) = _map.Engine.ViewCentreLatLon;
-            var dawn = MapGl.Sun.SolarPosition.NextCrossing(DateTimeOffset.UtcNow, lat, lon, -0.833, rising: true);
+            var dawn = TileRidge.Sun.SolarPosition.NextCrossing(DateTimeOffset.UtcNow, lat, lon, -0.833, rising: true);
             if (dawn is { } t)
             {
                 // A few minutes before, so the light is visibly on the move.
@@ -1080,7 +1080,7 @@ public sealed class MapSamplePanel
             _map.Engine.InvalidateNow();
             var metres = _map.Engine.Camera.Resolution
                        / MercatorElevation.UnitsPerMetre(_map.Engine.Camera.CenterY);
-            var (lon, lat) = MapGl.Geo.GeoJson.ToLonLat(
+            var (lon, lat) = TileRidge.Geo.GeoJson.ToLonLat(
                 _map.Engine.Camera.CenterX, _map.Engine.Camera.CenterY);
             drawResult.Text = $"Recorded {name}: {lat:F4}, {lon:F4}, "
                             + $"bearing {_map.Engine.Camera.Bearing:F0}\u00b0, "
@@ -1174,7 +1174,7 @@ public sealed class MapSamplePanel
                 _pointerReadout.Text = "past the horizon";
                 return;
             }
-            var (lon, lat) = MapGl.Geo.GeoJson.ToLonLat(ground.X, ground.Y);
+            var (lon, lat) = TileRidge.Geo.GeoJson.ToLonLat(ground.X, ground.Y);
             var metres = _map.Engine.GroundMetresAt(ground.X, ground.Y);
             _pointerReadout.Text = $"{Math.Abs(lat):F5}°{(lat >= 0 ? 'N' : 'S')}"
                                  + $"  {Math.Abs(lon):F5}°{(lon >= 0 ? 'E' : 'W')}"
@@ -1193,9 +1193,9 @@ public sealed class MapSamplePanel
             {
                 _loggedDepth = true;
                 // Terrain depends on depth testing; 0 bits would mean it silently does nothing.
-                Console.WriteLine($"[MapGl] framebuffer depth: {_map.Engine.DepthBits} bits");
+                Console.WriteLine($"[TileRidge] framebuffer depth: {_map.Engine.DepthBits} bits");
                 foreach (var c in _caches)
-                    Console.WriteLine($"[MapGl] tile cache: {c}");
+                    Console.WriteLine($"[TileRidge] tile cache: {c}");
             }
 
             var s = _map.Engine.LastFrame;

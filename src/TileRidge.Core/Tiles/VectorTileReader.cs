@@ -1,0 +1,536 @@
+using System.Buffers.Binary;
+using System.Numerics;
+
+namespace TileRidge.Tiles;
+
+/// <summary>A building footprint read from a vector tile, in tile-local coordinates.</summary>
+public readonly record struct TileBuilding(
+    /// <summary>The outer ring. Holes are not returned; see the remarks on <see cref="VectorTileReader"/>.</summary>
+    Vector2[] Ring,
+    /// <summary>Height in metres, as the source published it.</summary>
+    float HeightMetres,
+    /// <summary>Height of the underside in metres, for a part that starts above the ground.</summary>
+    float MinHeightMetres);
+
+/// <summary>
+/// Just enough of the Mapbox Vector Tile format to read building footprints and their heights.
+///
+/// This is written out rather than taken from a package on purpose. The format needed here is
+/// tiny — a nested protobuf of polygons and a couple of numeric tags — while every .NET vector
+/// tile library brings a geometry stack with it, and the browser build pays for every byte of
+/// that in download size and in startup time on the interpreter. Decoding is also the one part
+/// of the path that runs per tile on the browser's single thread, so it is worth owning.
+///
+/// Two deliberate omissions, both of which would otherwise show as artifacts:
+///
+/// <list type="bullet">
+/// <item><b>Holes are dropped.</b> A polygon's inner rings are a courtyard, and the extruder
+/// measures a ring's winding and flips it, so an inner ring handed to it would be built as a
+/// solid block filling the courtyard. Dropping them leaves a building with its courtyard filled
+/// in, which is wrong but invisible; extruding them would put a block where the gap should be,
+/// which is wrong and obvious.</item>
+/// <item><b>Clipped geometry is not rejoined.</b> Tiles carry a buffer of their neighbours'
+/// geometry, so a building near an edge appears in both tiles. The caller decides which tile owns
+/// it — see <see cref="IsOwnedByTile"/> — rather than this trying to stitch rings together.</item>
+/// </list>
+/// </summary>
+public static class VectorTileReader
+{
+    /// <summary>The layer names the known free sources use for buildings.</summary>
+    private static readonly string[] BuildingLayers = ["building", "buildings"];
+
+    /// <summary>The layer names the known free sources use for roads and paths.</summary>
+    private static readonly string[] TransportLayers = ["transportation", "transport", "road", "roads"];
+
+    /// <summary>
+    /// The road classes worth putting traffic on.
+    ///
+    /// The OpenMapTiles schema puts a great deal in this layer that is not a street a car drives
+    /// along: ferry routes, railways, aerial tramways, pedestrian paths and the service lanes
+    /// behind buildings. Driving a hatchback down a funicular is funnier than it is convincing.
+    /// </summary>
+    private static readonly string[] DrivableClasses =
+        ["motorway", "trunk", "primary", "secondary", "tertiary", "minor", "street", "residential", "unclassified"];
+
+    /// <summary>
+    /// The height tags, in the order they are preferred.
+    ///
+    /// <c>render_height</c> is the OpenMapTiles schema's already-resolved figure: it folds a
+    /// building's levels into metres where no explicit height is tagged, which is why it is
+    /// present on every feature while a raw <c>height</c> is not.
+    /// </summary>
+    private static readonly string[] HeightKeys = ["render_height", "height"];
+
+    private static readonly string[] MinHeightKeys = ["render_min_height", "min_height"];
+
+    /// <summary>Default height for a building with no usable height tag: about three storeys.</summary>
+    public const float FallbackHeightMetres = 9f;
+
+    /// <summary>
+    /// Reads the buildings from one vector tile. Returns an empty list for a tile with no building
+    /// layer, which is an ordinary answer over water or open country.
+    /// </summary>
+    /// <param name="extent">The layer's coordinate extent, normally 4096. Set on return.</param>
+    public static List<TileBuilding> ReadBuildings(ReadOnlySpan<byte> tile, out int extent)
+    {
+        extent = 4096;
+        var result = new List<TileBuilding>();
+        if (tile.Length == 0) return result;
+
+        var reader = new Protobuf(tile);
+        while (reader.Next(out var field, out var wire))
+        {
+            if (field != 3 || wire != WireType.Bytes) { reader.Skip(wire); continue; }
+            var layer = reader.Bytes();
+            ReadLayer(layer, result, ref extent);
+        }
+        return result;
+    }
+
+    /// <summary>
+    /// Reads the roads from one vector tile, in the same tile-local coordinates as the buildings.
+    ///
+    /// Only the classes a car belongs on, and only line geometry: the layer also holds the
+    /// polygons of pedestrian squares and station concourses, which are not streets.
+    /// </summary>
+    public static List<Vector2[]> ReadStreets(ReadOnlySpan<byte> tile, out int extent)
+    {
+        extent = 4096;
+        var result = new List<Vector2[]>();
+        if (tile.Length == 0) return result;
+
+        var reader = new Protobuf(tile);
+        while (reader.Next(out var field, out var wire))
+        {
+            if (field != 3 || wire != WireType.Bytes) { reader.Skip(wire); continue; }
+            var layer = reader.Bytes();
+            if (!LayerNameIsOneOf(layer, TransportLayers)) continue;
+            ReadStreetLayer(layer, result, ref extent);
+        }
+        return result;
+    }
+
+    private static void ReadStreetLayer(ReadOnlySpan<byte> layer, List<Vector2[]> into, ref int extent)
+    {
+        var keys = new List<string>();
+        var values = new List<object?>();
+        var featureSpans = new List<(int Start, int Length)>();
+        var localExtent = 4096;
+
+        var reader = new Protobuf(layer);
+        while (reader.Next(out var field, out var wire))
+        {
+            switch (field, wire)
+            {
+                case (3, WireType.Bytes): keys.Add(reader.String()); break;
+                case (4, WireType.Bytes): values.Add(ReadValue(reader.Bytes())); break;
+                case (5, WireType.Varint): localExtent = (int)reader.Varint(); break;
+                case (2, WireType.Bytes):
+                    reader.BytesRange(out var start, out var length);
+                    if (length > 0) featureSpans.Add((start, length));
+                    break;
+                default: reader.Skip(wire); break;
+            }
+        }
+        extent = localExtent;
+        foreach (var (start, length) in featureSpans)
+            ReadStreetFeature(layer.Slice(start, length), keys, values, into);
+    }
+
+    private static void ReadStreetFeature(
+        ReadOnlySpan<byte> feature, List<string> keys, List<object?> values, List<Vector2[]> into)
+    {
+        var tags = new List<int>();
+        int geometryType = 0, geomStart = -1, geomLength = 0;
+
+        var reader = new Protobuf(feature);
+        while (reader.Next(out var field, out var wire))
+        {
+            switch (field, wire)
+            {
+                case (2, WireType.Bytes):
+                    var packed = new Protobuf(reader.Bytes());
+                    while (packed.HasMore) tags.Add((int)packed.Varint());
+                    break;
+                case (3, WireType.Varint): geometryType = (int)reader.Varint(); break;
+                case (4, WireType.Bytes): reader.BytesRange(out geomStart, out geomLength); break;
+                default: reader.Skip(wire); break;
+            }
+        }
+
+        const int LineGeometry = 2;
+        if (geometryType != LineGeometry || geomStart < 0) return;
+
+        var drivable = false;
+        for (var i = 0; i + 1 < tags.Count; i += 2)
+        {
+            var k = tags[i];
+            var v = tags[i + 1];
+            if (k >= keys.Count || v >= values.Count) continue;
+            if (keys[k] != "class") continue;
+            // A tunnel or a bridge is still a street, so brunnel is deliberately not consulted:
+            // the traffic follows the terrain either way, which is wrong under a mountain and
+            // right nearly everywhere else.
+            drivable = values[v] is string c && Array.IndexOf(DrivableClasses, c) >= 0;
+            break;
+        }
+        if (!drivable) return;
+
+        foreach (var line in ReadLines(feature.Slice(geomStart, geomLength)))
+            if (line.Length >= 2) into.Add(line);
+    }
+
+    /// <summary>Decodes the geometry command stream into open lines rather than closed rings.</summary>
+    private static List<Vector2[]> ReadLines(ReadOnlySpan<byte> geometry)
+    {
+        var lines = new List<Vector2[]>();
+        var current = new List<Vector2>();
+        int x = 0, y = 0;
+
+        var reader = new Protobuf(geometry);
+        while (reader.HasMore)
+        {
+            var header = reader.Varint();
+            var command = (int)(header & 0x7);
+            var count = (int)(header >> 3);
+
+            const int MoveTo = 1, LineTo = 2, ClosePath = 7;
+            switch (command)
+            {
+                case MoveTo:
+                    for (var i = 0; i < count && reader.HasMore; i++)
+                    {
+                        // A MoveTo starts a new line; whatever was being built is finished.
+                        if (current.Count >= 2) lines.Add(current.ToArray());
+                        current.Clear();
+                        x += ZigZag(reader.Varint());
+                        y += ZigZag(reader.Varint());
+                        current.Add(new Vector2(x, y));
+                    }
+                    break;
+                case LineTo:
+                    for (var i = 0; i < count && reader.HasMore; i++)
+                    {
+                        x += ZigZag(reader.Varint());
+                        y += ZigZag(reader.Varint());
+                        current.Add(new Vector2(x, y));
+                    }
+                    break;
+                case ClosePath:
+                    if (current.Count >= 2) { current.Add(current[0]); lines.Add(current.ToArray()); }
+                    current.Clear();
+                    break;
+                default:
+                    if (current.Count >= 2) lines.Add(current.ToArray());
+                    return lines;
+            }
+        }
+        if (current.Count >= 2) lines.Add(current.ToArray());
+        return lines;
+    }
+
+    /// <summary>Reads only the layer's name field, skipping everything else.</summary>
+    private static bool LayerNameIsOneOf(ReadOnlySpan<byte> layer, string[] names)
+    {
+        var reader = new Protobuf(layer);
+        while (reader.Next(out var field, out var wire))
+        {
+            if (field == 1 && wire == WireType.Bytes)
+                return Array.IndexOf(names, reader.String()) >= 0;
+            reader.Skip(wire);
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// Whether a footprint belongs to this tile rather than to a neighbour that also carries it.
+    ///
+    /// Tiles overlap by a buffer, so without this every building near an edge is extruded twice —
+    /// which is not merely wasted work: two coincident surfaces fight in the depth buffer and the
+    /// walls flicker. Ownership goes by the ring's centroid, so exactly one tile claims each one.
+    /// </summary>
+    public static bool IsOwnedByTile(ReadOnlySpan<Vector2> ring, int extent)
+    {
+        if (ring.Length == 0) return false;
+        double cx = 0, cy = 0;
+        foreach (var p in ring) { cx += p.X; cy += p.Y; }
+        cx /= ring.Length; cy /= ring.Length;
+        return cx >= 0 && cx < extent && cy >= 0 && cy < extent;
+    }
+
+    private static void ReadLayer(ReadOnlySpan<byte> layer, List<TileBuilding> into, ref int extent)
+    {
+        // The name first, on its own cheap pass. A planet tile carries sixteen layers and the
+        // buildings are one of them: parsing every layer's key and value dictionary before looking
+        // at its name meant decoding transportation, landcover, water and the rest in full and
+        // throwing them away, and this decode runs on the browser's single thread.
+        if (!IsBuildingLayer(layer)) return;
+
+        // Now the real pass. Keys and values are a per-layer dictionary that features index into,
+        // and nothing promises they come before the features.
+        string? name = null;
+        var keys = new List<string>();
+        var values = new List<object?>();
+        var featureSpans = new List<(int Start, int Length)>();
+        var localExtent = 4096;
+
+        var reader = new Protobuf(layer);
+        while (reader.Next(out var field, out var wire))
+        {
+            switch (field, wire)
+            {
+                case (1, WireType.Bytes): name = reader.String(); break;
+                case (3, WireType.Bytes): keys.Add(reader.String()); break;
+                case (4, WireType.Bytes): values.Add(ReadValue(reader.Bytes())); break;
+                case (5, WireType.Varint): localExtent = (int)reader.Varint(); break;
+                case (2, WireType.Bytes):
+                    reader.BytesRange(out var featureStart, out var featureLength);
+                    if (featureLength > 0) featureSpans.Add((featureStart, featureLength));
+                    break;
+                default: reader.Skip(wire); break;
+            }
+        }
+
+        if (name is null) return;
+        extent = localExtent;
+
+        foreach (var (start, length) in featureSpans)
+            ReadFeature(layer.Slice(start, length), keys, values, into);
+    }
+
+    private static bool IsBuildingLayer(ReadOnlySpan<byte> layer)
+        => LayerNameIsOneOf(layer, BuildingLayers);
+
+    private static void ReadFeature(
+        ReadOnlySpan<byte> feature, List<string> keys, List<object?> values, List<TileBuilding> into)
+    {
+        var tags = new List<int>();
+        int geometryType = 0;
+        int geomStart = -1, geomLength = 0;
+
+        var reader = new Protobuf(feature);
+        while (reader.Next(out var field, out var wire))
+        {
+            switch (field, wire)
+            {
+                case (2, WireType.Bytes):
+                    var packed = new Protobuf(reader.Bytes());
+                    while (packed.HasMore) tags.Add((int)packed.Varint());
+                    break;
+                case (3, WireType.Varint): geometryType = (int)reader.Varint(); break;
+                case (4, WireType.Bytes):
+                    reader.BytesRange(out geomStart, out geomLength);
+                    break;
+                default: reader.Skip(wire); break;
+            }
+        }
+
+        const int Polygon = 3;
+        if (geometryType != Polygon || geomStart < 0) return;
+
+        float height = FallbackHeightMetres, minHeight = 0;
+        bool hide = false;
+        for (int i = 0; i + 1 < tags.Count; i += 2)
+        {
+            var k = tags[i];
+            var v = tags[i + 1];
+            if (k >= keys.Count || v >= values.Count) continue;
+            var key = keys[k];
+            if (Array.IndexOf(HeightKeys, key) >= 0 && AsFloat(values[v]) is { } h) height = h;
+            else if (Array.IndexOf(MinHeightKeys, key) >= 0 && AsFloat(values[v]) is { } mh) minHeight = mh;
+            // The schema's own marker for geometry that should not be extruded.
+            else if (key == "hide_3d" && values[v] is bool b) hide = b;
+        }
+        if (hide) return;
+        if (height <= 0) height = FallbackHeightMetres;
+
+        foreach (var ring in ReadRings(feature.Slice(geomStart, geomLength)))
+            into.Add(new TileBuilding(ring, height, minHeight));
+    }
+
+    /// <summary>
+    /// Decodes the geometry command stream into outer rings. Inner rings — the negative-area ones,
+    /// which are holes — are discarded here.
+    /// </summary>
+    private static List<Vector2[]> ReadRings(ReadOnlySpan<byte> geometry)
+    {
+        var rings = new List<Vector2[]>();
+        var current = new List<Vector2>();
+        int x = 0, y = 0;
+
+        var reader = new Protobuf(geometry);
+        while (reader.HasMore)
+        {
+            var header = reader.Varint();
+            var command = (int)(header & 0x7);
+            var count = (int)(header >> 3);
+
+            const int MoveTo = 1, LineTo = 2, ClosePath = 7;
+            switch (command)
+            {
+                case MoveTo:
+                    for (int i = 0; i < count && reader.HasMore; i++)
+                    {
+                        Close(rings, current);
+                        x += ZigZag(reader.Varint());
+                        y += ZigZag(reader.Varint());
+                        current.Add(new Vector2(x, y));
+                    }
+                    break;
+
+                case LineTo:
+                    for (int i = 0; i < count && reader.HasMore; i++)
+                    {
+                        x += ZigZag(reader.Varint());
+                        y += ZigZag(reader.Varint());
+                        current.Add(new Vector2(x, y));
+                    }
+                    break;
+
+                case ClosePath:
+                    Close(rings, current);
+                    break;
+
+                default:
+                    return rings;          // unknown command: the rest cannot be trusted
+            }
+        }
+        Close(rings, current);
+        return rings;
+
+        static void Close(List<Vector2[]> rings, List<Vector2> current)
+        {
+            if (current.Count >= 3)
+            {
+                // Positive area is an outer ring in the tile's own y-down coordinates; negative is
+                // a hole. See the type's remarks for why holes are dropped rather than extruded.
+                if (Scene.MeshBuilder.SignedArea(current) > 0) rings.Add(current.ToArray());
+            }
+            current.Clear();
+        }
+    }
+
+    private static int ZigZag(ulong v) => (int)((v >> 1) ^ (ulong)(-(long)(v & 1)));
+
+    private static float? AsFloat(object? value) => value switch
+    {
+        float f => f,
+        double d => (float)d,
+        long l => l,
+        ulong u => u,
+        int i => i,
+        _ => null,
+    };
+
+    private static object? ReadValue(ReadOnlySpan<byte> value)
+    {
+        var reader = new Protobuf(value);
+        while (reader.Next(out var field, out var wire))
+        {
+            switch (field, wire)
+            {
+                case (1, WireType.Bytes): return reader.String();
+                case (2, WireType.Fixed32): return reader.Float();
+                case (3, WireType.Fixed64): return reader.Double();
+                case (4, WireType.Varint): return (long)reader.Varint();
+                case (5, WireType.Varint): return reader.Varint();
+                case (6, WireType.Varint): return ZigZag64(reader.Varint());
+                case (7, WireType.Varint): return reader.Varint() != 0;
+                default: reader.Skip(wire); break;
+            }
+        }
+        return null;
+    }
+
+    private static long ZigZag64(ulong v) => (long)(v >> 1) ^ -(long)(v & 1);
+
+    private enum WireType { Varint = 0, Fixed64 = 1, Bytes = 2, Fixed32 = 5 }
+
+    /// <summary>
+    /// A forward-only protobuf reader over a span. Only the four wire types the vector tile format
+    /// uses are handled; anything else makes the tile unreadable rather than silently wrong.
+    /// </summary>
+    private ref struct Protobuf(ReadOnlySpan<byte> data)
+    {
+        private readonly ReadOnlySpan<byte> _data = data;
+        private int _at = 0;
+
+        public readonly bool HasMore => _at < _data.Length;
+        public readonly int Position => _at;
+
+        public bool Next(out int field, out WireType wire)
+        {
+            field = 0; wire = WireType.Varint;
+            if (!HasMore) return false;
+            var key = Varint();
+            field = (int)(key >> 3);
+            wire = (WireType)(int)(key & 0x7);
+            return true;
+        }
+
+        public ulong Varint()
+        {
+            ulong result = 0;
+            int shift = 0;
+            while (_at < _data.Length && shift <= 63)
+            {
+                var b = _data[_at++];
+                result |= (ulong)(b & 0x7F) << shift;
+                if ((b & 0x80) == 0) return result;
+                shift += 7;
+            }
+            return result;
+        }
+
+        public ReadOnlySpan<byte> Bytes()
+        {
+            BytesRange(out var start, out var length);
+            return length == 0 ? default : _data.Slice(start, length);
+        }
+
+        /// <summary>
+        /// Where a length-delimited field's payload starts and how long it is.
+        ///
+        /// Needed because <see cref="Position"/> before a call to <see cref="Bytes"/> points at the
+        /// length prefix, not at the payload — recording that as the start put every nested message
+        /// out by the width of one varint.
+        /// </summary>
+        public void BytesRange(out int start, out int length)
+        {
+            length = (int)Varint();
+            start = _at;
+            if (length < 0 || _at + length > _data.Length) { _at = _data.Length; start = 0; length = 0; return; }
+            _at += length;
+        }
+
+        public string String() => System.Text.Encoding.UTF8.GetString(Bytes());
+
+        public float Float()
+        {
+            if (_at + 4 > _data.Length) { _at = _data.Length; return 0; }
+            var v = BinaryPrimitives.ReadSingleLittleEndian(_data.Slice(_at, 4));
+            _at += 4;
+            return v;
+        }
+
+        public double Double()
+        {
+            if (_at + 8 > _data.Length) { _at = _data.Length; return 0; }
+            var v = BinaryPrimitives.ReadDoubleLittleEndian(_data.Slice(_at, 8));
+            _at += 8;
+            return v;
+        }
+
+        public void Skip(WireType wire)
+        {
+            switch (wire)
+            {
+                case WireType.Varint: Varint(); break;
+                case WireType.Fixed64: _at = Math.Min(_at + 8, _data.Length); break;
+                case WireType.Bytes: Bytes(); break;
+                case WireType.Fixed32: _at = Math.Min(_at + 4, _data.Length); break;
+                default: _at = _data.Length; break;       // unknown: stop rather than guess
+            }
+        }
+    }
+}

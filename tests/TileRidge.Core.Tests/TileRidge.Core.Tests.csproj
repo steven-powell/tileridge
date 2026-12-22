@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" Version="9.0.0" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../../src/TileRidge.Core/TileRidge.Core.csproj" />
+    <ProjectReference Include="../../tools/TileRidge.Render/TileRidge.Render.csproj" />
+    <ProjectReference Include="../../src/TileRidge.Avalonia/TileRidge.Avalonia.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Real bytes from the live service, so the placeholder hash is checked against the thing it
+         is meant to match rather than against itself. -->
+    <Content Include="assets\**" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The baked place list, so the tests check the file that ships. -->
+    <Content Include="..\..\samples\Shared\places\*.gz" Link="places\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

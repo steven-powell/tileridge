@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <RootNamespace>TileRidge</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Silk.NET.OpenGL" Version="$(SilkVersion)" />
+    <PackageReference Include="Mapsui" Version="$(MapsuiVersion)" />
+    <PackageReference Include="Mapsui.Tiling" Version="$(MapsuiVersion)" />
+    <PackageReference Include="BruTile" Version="$(BruTileVersion)" />
+    <PackageReference Include="SkiaSharp" Version="4.151.2" />
+  </ItemGroup>
+</Project>

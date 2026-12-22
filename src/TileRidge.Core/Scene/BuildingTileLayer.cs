@@ -1,0 +1,677 @@
+using System.Numerics;
+using BruTile;
+using TileRidge.Gl;
+using TileRidge.Terrain;
+using TileRidge.Tiles;
+
+namespace TileRidge.Scene;
+
+/// <summary>
+/// 3D buildings streamed as vector tiles, so a district of them exists wherever the source has
+/// data rather than only where somebody baked a file.
+///
+/// The baked <see cref="CityScene"/> it sits beside is still the right thing for the traffic and
+/// the pedestrians: those need streets, routes and a fixed anchor. This needs none of that — it
+/// is footprints and heights, extruded where you happen to be looking.
+///
+/// Reuses <see cref="TileLoader{T}"/> wholesale, so fetching, retry with backoff, permanent-404
+/// handling, cancellation and the disk cache all come for free and behave exactly as they do for
+/// imagery. The only new pieces are decoding the tile and turning footprints into a mesh.
+/// </summary>
+public sealed class BuildingTileLayer : IDisposable
+{
+    /// <summary>
+    /// Whether the buildings are drawn at all.
+    ///
+    /// Separate from having a source, and deliberately so: clearing the source throws away every
+    /// mesh that has streamed in, and anything that wants the buildings back a moment later —
+    /// one leg of a flight, a switch in a window — would pay for all of it again. This hides
+    /// them and keeps them.
+    /// </summary>
+    public bool Visible { get; set; } = true;
+
+    /// <summary>A tile's worth of buildings, decoded and ready to become a mesh.</summary>
+    private sealed class Decoded
+    {
+        public required TileKey Key { get; init; }
+        public required Extent Extent { get; init; }
+        public required float[] Vertices { get; init; }
+        public required uint[] Indices { get; init; }
+        public required int Buildings { get; init; }
+        public required bool NeedsGround { get; init; }
+        /// <summary>Kept only while ground is still missing, so the rebuild needs no refetch.</summary>
+        public List<TileBuilding>? Footprints { get; init; }
+        public int TileExtent { get; init; }
+
+        /// <summary>Roads through this tile, in world Mercator. Null unless streets were asked for.</summary>
+        public List<Mapsui.MPoint[]>? Streets { get; init; }
+    }
+
+    private sealed class Resident
+    {
+        public uint Mesh;
+        public uint InstanceBuffer;
+        public TileKey Key;
+        public Extent Extent;
+        public int Buildings;
+        public long LastUsed;
+        /// <summary>Elevation was not available when this was built, so it will be rebuilt.</summary>
+        public bool Provisional;
+        /// <summary>The terrain version at the last ground attempt. Equal to the current version
+        /// means nothing has changed since, so retrying would produce the same mesh.</summary>
+        public long GroundVersion = -1;
+        /// <summary>How many probe points inside this tile had elevation at the last attempt. A
+        /// retry is only worth its triangulation if more of them resolve than last time.</summary>
+        public int GroundResolved = -1;
+        /// <summary>Held only while provisional; dropped once the tile is built on real ground.</summary>
+        public List<TileBuilding>? Footprints;
+        public int TileExtent;
+        public List<Mapsui.MPoint[]>? Streets;
+    }
+
+    private readonly Action _onReady;
+    private readonly Dictionary<TileKey, Resident> _resident = new();
+    private readonly Queue<Decoded> _pending = new();
+    /// <summary>
+    /// The keys in <see cref="_pending"/>, so a tile waiting to be built is not asked for again.
+    ///
+    /// Build takes more decoded tiles off the loader than it uploads in one frame, and in between
+    /// a tile is in neither the loader's ready set nor <see cref="_resident"/>. Without this it
+    /// looks missing and is refetched — the same hole the loader's own ready set exists to close.
+    /// </summary>
+    private readonly HashSet<TileKey> _queued = new();
+    /// <summary>
+    /// Tiles being re-triangulated on a worker right now.
+    ///
+    /// The rebuild used to run on the GL thread, inside the frame. Measured over a cold pan across
+    /// Manhattan that cost up to 120 ms in a single frame, against 7.5 ms to upload a mesh that was
+    /// triangulated on a worker — the same work, just on the thread that has to finish the frame.
+    /// A dense tile can hold 6,873 footprints and every one of them is ear-clipped and extruded.
+    /// </summary>
+    private readonly HashSet<TileKey> _rebuilding = new();
+    /// <summary>Tiles whose rebuild produced no mesh, for the GL thread to stop reconsidering.</summary>
+    private readonly System.Collections.Concurrent.ConcurrentQueue<TileKey> _rebuiltEmpty = new();
+    /// <summary>Bumped when the source changes, so a rebuild in flight from the old one is dropped.</summary>
+    private int _generation;
+    private readonly object _pendingLock = new();
+    private long _tick;
+
+    private TileLoader<Decoded>? _loader;
+    private ITileSchema? _schema;
+    private IGlDevice? _device;
+    private Func<double, double, float?>? _sampleGround;
+
+    public BuildingTileLayer(Action onReady) => _onReady = onReady;
+
+    /// <summary>
+    /// The level buildings are fetched at. One fixed level, overzoomed when you go closer: the
+    /// free sources publish buildings to 14 and no further, and selecting per-view would mean
+    /// refetching the same footprints at every zoom for no extra detail.
+    /// </summary>
+    public int Level { get; set; } = 14;
+
+    /// <summary>How many tiles of buildings to keep. Each is a mesh, so this is real memory.</summary>
+    public int Capacity { get; set; } = 48;
+
+    /// <summary>Meshes built per frame. Triangulating a dense tile is not free.</summary>
+    public int MaxBuildsPerFrame { get; set; } = 2;
+
+    /// <summary>
+    /// Mesh floats this layer will hand to the driver in one frame, before leaving the rest for the
+    /// next one. One oversized tile is always uploaded anyway, or a tile bigger than the budget
+    /// would never arrive at all.
+    ///
+    /// Counting tiles is the wrong unit. A quiet tile is a few thousand floats and costs nothing;
+    /// a dense one is 2.6 million — about 10 MB — and <c>CreateMesh</c> takes 22 to 30 ms on it,
+    /// measured over central Manhattan. Two of those in a frame is a 60 ms stutter, and two small
+    /// ones are free, so the cap has to be on size rather than on how many.
+    /// </summary>
+    public int MaxMeshFloatsPerFrame { get; set; } = 1_200_000;
+
+    /// <summary>Buildings below this many metres are skipped: at a city view they are noise.</summary>
+    public float MinHeightMetres { get; set; } = 2f;
+
+    /// <summary>
+    /// Whether to read the roads out of each tile as well as the buildings.
+    ///
+    /// Off by default, and deliberately: the transportation layer is one of the biggest in a
+    /// planet tile, and decoding it costs real time on the browser's single thread. Nothing asks
+    /// for it unless traffic is wanted away from the baked district.
+    /// </summary>
+    public bool KeepStreets { get; set; }
+
+    public bool HasSource => _loader is not null;
+    public int ResidentTiles => _resident.Count;
+    public int BuildingCount { get { int n = 0; foreach (var r in _resident.Values) n += r.Buildings; return n; } }
+    public int InFlight => _loader?.InFlightCount ?? 0;
+    public long RequestCount => _loader?.RequestCount ?? 0;
+    public long NotFoundCount => _loader?.NotFoundCount ?? 0;
+
+    /// <summary>
+    /// True while there is building work a further frame would actually advance.
+    ///
+    /// Provisional tiles only count while the elevation under them has moved since their last
+    /// attempt. Counting every provisional tile kept this true forever whenever one of them was
+    /// waiting on ground that was never coming, so the host re-rendered at full rate on a view
+    /// nobody was touching.
+    /// </summary>
+    public bool WorkRemaining
+    {
+        get
+        {
+            lock (_pendingLock) if (_pending.Count > 0 || _rebuilding.Count > 0) return true;
+
+            var version = GroundVersion?.Invoke() ?? long.MinValue;
+            foreach (var r in _resident.Values)
+                if (r.Provisional && r.Footprints is not null && r.GroundVersion != version) return true;
+            return false;
+        }
+    }
+
+    public void SetSource(ITileByteSource? source) => SetSource(source, disposeOld: true);
+
+    private void SetSource(ITileByteSource? source, bool disposeOld)
+    {
+        // Disposing the loader disposes the source with it: the layer is handed ownership and a
+        // source outliving its layer would leak its HttpClient. A reload keeps the same source,
+        // so it must not take that path — doing so left a new loader fetching through a disposed
+        // source, where every request went out and nothing ever came back.
+        if (disposeOld) _loader?.Dispose();
+        _loader = null;
+        _schema = null;
+        lock (_pendingLock)
+        {
+            _pending.Clear();
+            _queued.Clear();
+            _rebuilding.Clear();
+            _generation++;          // anything still triangulating belongs to the old source
+        }
+        _clearPending = true;
+
+        _source = source;
+        if (source is null) return;
+        _schema = source.Schema;
+        _loader = new TileLoader<Decoded>(source, DecodeTile, maxConcurrentRequests: 4);
+        _loader.TileReady += _onReady;
+    }
+
+    /// <summary>
+    /// Throws away every decoded tile and fetches them again, keeping the source.
+    ///
+    /// Needed when <see cref="KeepStreets"/> changes: a tile decoded without its roads cannot
+    /// grow them later, because the bytes they were in are long gone. The tiles themselves are
+    /// in the disk cache, so this costs decoding rather than another round of downloads.
+    /// </summary>
+    public void Reload()
+    {
+        if (_source is not null) SetSource(_source, disposeOld: false);
+    }
+
+    private ITileByteSource? _source;
+
+    private bool _clearPending;
+
+    /// <summary>
+    /// Turns tile bytes into vertices, off the GL thread.
+    ///
+    /// Ground elevation is baked into each vertex here rather than applied as a uniform, because
+    /// the buildings in one tile stand on ground that varies across it. When elevation has not
+    /// arrived the tile is still built and marked provisional, so something is drawn now and the
+    /// right thing is drawn shortly after.
+    /// </summary>
+    private Decoded? DecodeTile(TileKey key, byte[] bytes)
+    {
+        if (bytes.Length == 0 || _schema is null) return null;
+        if (!TilePyramid.TryGetExtent(_schema, key, out var extent)) return null;
+
+        var buildings = VectorTileReader.ReadBuildings(bytes, out var tileExtent);
+        List<Mapsui.MPoint[]>? streets = null;
+        if (KeepStreets)
+        {
+            var local = VectorTileReader.ReadStreets(bytes, out var streetExtent);
+            if (local.Count > 0 && streetExtent > 0)
+                streets = ToWorld(local, extent, streetExtent);
+        }
+        // A tile with roads and no buildings is an ordinary thing outside a city centre, and its
+        // roads are still worth having.
+        if (buildings.Count == 0 && streets is null) return null;
+        if (tileExtent <= 0) tileExtent = 4096;
+        return Build(key, extent, buildings, tileExtent, streets);
+    }
+
+    /// <summary>
+    /// Turns footprints into a mesh. Split out from decoding so a tile built before its elevation
+    /// arrived can be rebuilt from the footprints it already has, rather than fetched again.
+    /// </summary>
+    /// <summary>
+    /// Tile-local line coordinates to world Mercator.
+    ///
+    /// Tile rows run north to south, so y is flipped — the same flip the footprints get, and the
+    /// one thing here that silently puts everything in the wrong place if it is forgotten.
+    /// </summary>
+    private static List<Mapsui.MPoint[]> ToWorld(List<Vector2[]> lines, Extent extent, int tileExtent)
+    {
+        var scaleX = extent.Width / tileExtent;
+        var scaleY = extent.Height / tileExtent;
+        var result = new List<Mapsui.MPoint[]>(lines.Count);
+        foreach (var line in lines)
+        {
+            var world = new Mapsui.MPoint[line.Length];
+            for (var i = 0; i < line.Length; i++)
+                world[i] = new Mapsui.MPoint(extent.MinX + line[i].X * scaleX,
+                                             extent.MaxY - line[i].Y * scaleY);
+            result.Add(world);
+        }
+        return result;
+    }
+
+    private Decoded? Build(TileKey key, Extent extent, List<TileBuilding> buildings, int tileExtent,
+                           List<Mapsui.MPoint[]>? streets = null)
+    {
+        var mesh = new MeshBuilder();
+        var sample = _sampleGround;
+        bool anyMissing = false;
+        int kept = 0;
+        var ring = new List<Vector2>();
+
+        // Metres to map units, at this tile's own latitude: a building's height is in metres and
+        // the renderer draws in Mercator-stretched units, as everything else here does.
+        var unitsPerMetre = MercatorElevation.UnitsPerMetre(extent.CenterY);
+        var scaleX = extent.Width / tileExtent;
+        var scaleY = extent.Height / tileExtent;
+
+        foreach (var building in buildings)
+        {
+            if (building.HeightMetres < MinHeightMetres) continue;
+            if (!VectorTileReader.IsOwnedByTile(building.Ring, tileExtent)) continue;
+
+            ring.Clear();
+            double cx = 0, cy = 0;
+            foreach (var p in building.Ring)
+            {
+                // Tile rows run north to south, so y is flipped on the way out.
+                var wx = extent.MinX + p.X * scaleX;
+                var wy = extent.MaxY - p.Y * scaleY;
+                ring.Add(new Vector2((float)(wx - extent.MinX), (float)(wy - extent.MinY)));
+                cx += wx; cy += wy;
+            }
+            if (ring.Count < 3) continue;
+            cx /= ring.Count; cy /= ring.Count;
+
+            var ground = sample?.Invoke(cx, cy);
+            if (ground is null) anyMissing = true;
+            mesh.Ground = ground ?? 0f;
+
+            // Heights go in as map units so the shader's own unitsPerMetre of 1 leaves them alone;
+            // the ground term keeps its metres and picks up the exaggeration separately.
+            mesh.AddExtrudedPolygon(ring,
+                baseZ: (float)(building.MinHeightMetres * unitsPerMetre),
+                height: (float)((building.HeightMetres - building.MinHeightMetres) * unitsPerMetre));
+            kept++;
+        }
+
+        if ((kept == 0 || mesh.TriangleCount == 0) && streets is null) return null;
+
+        return new Decoded
+        {
+            Key = key,
+            Extent = extent,
+            Vertices = mesh.Vertices,
+            Indices = mesh.Indices,
+            Buildings = kept,
+            NeedsGround = anyMissing,
+            Footprints = anyMissing ? buildings : null,
+            TileExtent = tileExtent,
+            Streets = streets,
+        };
+    }
+
+    /// <summary>Where to read ground elevation. Set by the engine; null means flat.</summary>
+    public void SetGroundSampler(Func<double, double, float?>? sample) => _sampleGround = sample;
+
+    /// <summary>
+    /// Reads the elevation version, so a tile waiting for ground is only reconsidered when the
+    /// heightfield has actually changed. Null means "always changed", the old behaviour.
+    /// </summary>
+    public Func<long>? GroundVersion { get; set; }
+
+    /// <summary>Probe points per axis when testing whether more of a tile now has elevation.</summary>
+    private const int ProbeGrid = 4;
+
+    /// <summary>
+    /// How many of a grid of points across this tile currently have elevation.
+    ///
+    /// This is the cheap question that replaces an expensive one. Re-triangulating a tile to find
+    /// out whether its ground has arrived costs a full extrude of every footprint in it — 25 ms and
+    /// several megabytes for a dense tile — and the answer is usually "no". Sixteen samples answer
+    /// it for nothing.
+    /// </summary>
+    private int ProbeGround(in Extent extent)
+    {
+        var sample = _sampleGround;
+        if (sample is null) return 0;
+
+        int resolved = 0;
+        for (int iy = 0; iy < ProbeGrid; iy++)
+            for (int ix = 0; ix < ProbeGrid; ix++)
+            {
+                var x = extent.MinX + extent.Width * (ix + 0.5) / ProbeGrid;
+                var y = extent.MinY + extent.Height * (iy + 0.5) / ProbeGrid;
+                if (sample(x, y) is not null) resolved++;
+            }
+        return resolved;
+    }
+
+    /// <summary>Asks for the tiles covering a visible extent, and forgets the rest.</summary>
+    public void Request(MRectLike visible)
+    {
+        if (_loader is null || _schema is null) return;
+
+        var wanted = new HashSet<TileKey>();
+        try
+        {
+            var range = TileTransform.WorldToTile(
+                new Extent(visible.MinX, visible.MinY, visible.MaxX, visible.MaxY), Level, _schema);
+
+            // A view can span a great many building tiles when zoomed out; past a handful there is
+            // nothing to see at that scale anyway, so stop rather than fetch a continent.
+            long count = (long)range.ColCount * range.RowCount;
+            if (count > Capacity) return;
+
+            for (var col = range.FirstCol; col < range.FirstCol + range.ColCount; col++)
+                for (var row = range.FirstRow; row < range.FirstRow + range.RowCount; row++)
+                {
+                    var key = new TileKey(Level, col, row);
+                    wanted.Add(key);
+                    if (_resident.TryGetValue(key, out var res)) { res.LastUsed = ++_tick; continue; }
+                    lock (_pendingLock) if (_queued.Contains(key)) continue;   // decoded, awaiting its turn
+                    if (!TilePyramid.TryGetExtent(_schema, key, out var extent)) continue;
+                    _loader.Request(key, extent);
+                }
+        }
+        catch { return; }
+
+        _loader.CancelExcept(wanted);
+    }
+
+    /// <summary>Meshes uploaded from a freshly decoded tile.</summary>
+    public long BuiltCount => _builtCount;
+    /// <summary>Meshes re-triangulated because elevation arrived after the tile was first built.
+    /// A counter that keeps climbing on a settled view means tiles are never getting their
+    /// ground and are being rebuilt for nothing.</summary>
+    public long RebuildCount => _rebuildCount;
+    private long _builtCount, _rebuildCount;
+
+
+    /// <summary>Builds queued meshes, capped per frame. Returns how many were built.</summary>
+    public int Build(IGlDevice device)
+    {
+        _device = device;
+
+        if (_clearPending)
+        {
+            ReleaseAll(device);
+            _clearPending = false;
+        }
+
+        while (_rebuiltEmpty.TryDequeue(out var empty))
+            if (_resident.TryGetValue(empty, out var r)) r.Provisional = false;
+
+        if (_loader is not null)
+            foreach (var decoded in _loader.TakeDecoded(MaxBuildsPerFrame * 2))
+                lock (_pendingLock) { _pending.Enqueue(decoded); _queued.Add(decoded.Key); }
+
+        int built = 0;
+        long floats = 0;
+        while (built < MaxBuildsPerFrame)
+        {
+            // Peeked rather than dequeued: a tile too big for what is left of the budget stays at
+            // the head of the queue and gets the whole of the next frame to itself.
+            Decoded? next;
+            lock (_pendingLock)
+            {
+                if (!_pending.TryPeek(out next) || next is null) break;
+                if (built > 0 && floats + next.Vertices.Length > MaxMeshFloatsPerFrame) break;
+                _pending.Dequeue();
+                _queued.Remove(next.Key);
+            }
+            floats += next.Vertices.Length;
+            Upload(device, next);
+            _builtCount++;
+            built++;
+        }
+
+        // A tile built before its elevation arrived is rebuilt from the footprints it kept, one
+        // per frame. Refetching it instead would go back to the network for bytes already decoded,
+        // and would do so every time another elevation tile landed.
+        //
+        // Two things decide whether that retry happens at all, and both were learned the hard way.
+        // A tile near the horizon is inside the visible extent but outside the selected tiles that
+        // elevation is requested for, so its ground is never coming. Retrying unconditionally meant
+        // one such tile took the single rebuild slot on every frame for as long as it stayed
+        // resident — measured at 604 rebuilds in nine seconds, 30 ms and 26 MB of them per frame,
+        // while the tiles behind it in the dictionary never got their turn.
+        if (built < MaxBuildsPerFrame && _sampleGround is not null)
+        {
+            var version = GroundVersion?.Invoke() ?? long.MinValue;
+
+            // Most recently used first, so what the camera is looking at is fixed before anything
+            // that only lingers in the cache - and never the same tile twice while others wait.
+            Resident? stale = null;
+            foreach (var res in _resident.Values)
+            {
+                if (!res.Provisional || res.Footprints is null) continue;
+                if (res.GroundVersion == version) continue;      // elevation has not moved since
+                if (stale is null || res.LastUsed > stale.LastUsed) stale = res;
+            }
+
+            if (stale is not null)
+            {
+                // Sixteen samples instead of a full extrude: unless more of the tile has elevation
+                // than last time, the mesh would come out exactly as it is.
+                var resolved = ProbeGround(stale.Extent);
+                stale.GroundVersion = version;
+
+                if (resolved > stale.GroundResolved)
+                {
+                    stale.GroundResolved = resolved;
+                    StartRebuild(stale);
+                    built++;
+                }
+            }
+        }
+
+        Trim(device);
+        return built;
+    }
+
+    /// <summary>
+    /// The roads through every resident tile, in world Mercator.
+    ///
+    /// Shared rather than copied: the caller is the traffic, which reads them once and builds its
+    /// own simulation out of them.
+    /// </summary>
+    public IEnumerable<Mapsui.MPoint[]> ResidentStreets()
+    {
+        foreach (var res in _resident.Values)
+        {
+            if (res.Streets is null) continue;
+            foreach (var line in res.Streets) yield return line;
+        }
+    }
+
+    /// <summary>How many resident tiles carry roads. Changes when the view moves somewhere new.</summary>
+    public int StreetTileCount
+    {
+        get
+        {
+            var n = 0;
+            foreach (var res in _resident.Values) if (res.Streets is not null) n++;
+            return n;
+        }
+    }
+
+    /// <summary>
+    /// Re-triangulates a tile on a worker and queues the result for upload like any other decoded
+    /// tile, so the GL thread only ever pays for the upload.
+    /// </summary>
+    private void StartRebuild(Resident stale)
+    {
+        var key = stale.Key;
+        var extent = stale.Extent;
+        var footprints = stale.Footprints!;
+        var tileExtent = stale.TileExtent;
+        // The roads have to travel with the rebuild. They were read out of tile bytes that are
+        // long gone, so a rebuilt tile that does not carry them forward loses them for good —
+        // and since nearly every tile is rebuilt once its elevation arrives, that quietly meant
+        // no roads anywhere.
+        var streets = stale.Streets;
+
+        int generation;
+        lock (_pendingLock)
+        {
+            if (!_rebuilding.Add(key)) return;        // already being rebuilt
+            generation = _generation;
+        }
+        _rebuildCount++;
+
+        _ = Task.Run(() =>
+        {
+            Decoded? rebuilt = null;
+            try { rebuilt = Build(key, extent, footprints, tileExtent, streets); }
+            catch { /* a rebuild failing must not take the process with it; the tile keeps the mesh it has */ }
+
+            lock (_pendingLock)
+            {
+                _rebuilding.Remove(key);
+                // The source changed while this was running, so the mesh it describes belongs to
+                // a layer that no longer exists. A tile evicted meanwhile is handled on upload.
+                if (generation != _generation) return;
+                if (rebuilt is not null && _queued.Add(key)) _pending.Enqueue(rebuilt);
+            }
+
+            // _resident is a plain dictionary the GL thread owns, so a tile that produced nothing
+            // is noted here and settled there.
+            if (rebuilt is null) _rebuiltEmpty.Enqueue(key);
+            _onReady();      // the GL thread has to come back to upload it, or to settle it
+        });
+    }
+
+    private void Upload(IGlDevice device, Decoded decoded)
+    {
+        // What the previous mesh learned about its ground has to survive being replaced, or the
+        // rebuild gate resets to -1 every time and the treadmill starts again.
+        long groundVersion = -1;
+        int groundResolved = -1;
+        if (_resident.TryGetValue(decoded.Key, out var existing))
+        {
+            groundVersion = existing.GroundVersion;
+            groundResolved = existing.GroundResolved;
+            Release(device, existing);
+            _resident.Remove(decoded.Key);
+        }
+
+        // A tile kept only for its roads has nothing to upload; an empty mesh handed to a driver
+        // is at best a wasted object and at worst a zero-sized buffer it refuses.
+        uint mesh = 0, buffer = 0;
+        if (decoded.Indices.Length > 0)
+        {
+        mesh = device.CreateMesh(decoded.Vertices, decoded.Indices);
+        // One instance: the mesh already holds the district in world-relative coordinates.
+        buffer = device.CreateInstanceBuffer([new SceneInstance
+        {
+            EastMetres = 0, NorthMetres = 0, UpMetres = 0,
+            YawRadians = 0, Scale = 1,
+            Red = Models.BuildingColour.R, Green = Models.BuildingColour.G, Blue = Models.BuildingColour.B,
+        }]);
+        }
+
+        _resident[decoded.Key] = new Resident
+        {
+            Mesh = mesh,
+            InstanceBuffer = buffer,
+            Key = decoded.Key,
+            Extent = decoded.Extent,
+            Buildings = decoded.Buildings,
+            LastUsed = ++_tick,
+            Provisional = decoded.NeedsGround,
+            Footprints = decoded.Footprints,
+            TileExtent = decoded.TileExtent,
+            Streets = decoded.Streets,
+            GroundVersion = groundVersion,
+            GroundResolved = groundResolved,
+        };
+    }
+
+    /// <summary>
+    /// Each resident tile, with the world position its mesh is relative to.
+    ///
+    /// One draw call per tile, because the scene uniforms carry a single anchor and each tile's
+    /// mesh is built relative to its own corner. Holding the mesh relative to a shared origin
+    /// would allow one call for all of them, but that origin would have to be fixed when the mesh
+    /// was built and the camera moves away from it, and float32 cannot hold Web Mercator
+    /// coordinates at close range — which is the whole reason anchors exist here.
+    /// </summary>
+    public IEnumerable<(SceneDrawRecord Draw, double AnchorX, double AnchorY)> Draws()
+    {
+        foreach (var res in _resident.Values)
+        {
+            // A tile kept only for the roads through it has no mesh at all.
+            if (res.Mesh == 0) continue;
+            yield return (new SceneDrawRecord(res.Mesh, res.InstanceBuffer, 1), res.Extent.MinX, res.Extent.MinY);
+        }
+    }
+
+    private void Trim(IGlDevice device)
+    {
+        while (_resident.Count > Capacity)
+        {
+            TileKey oldest = default;
+            long oldestTick = long.MaxValue;
+            foreach (var kv in _resident)
+                if (kv.Value.LastUsed < oldestTick) { oldestTick = kv.Value.LastUsed; oldest = kv.Key; }
+            if (!_resident.TryGetValue(oldest, out var res)) break;
+            Release(device, res);
+            _resident.Remove(oldest);
+        }
+    }
+
+    private static void Release(IGlDevice device, Resident res)
+    {
+        if (res.Mesh != 0) device.DeleteMesh(res.Mesh);
+        if (res.InstanceBuffer != 0) device.DeleteInstanceBuffer(res.InstanceBuffer);
+        res.Mesh = 0; res.InstanceBuffer = 0;
+    }
+
+    private void ReleaseAll(IGlDevice device)
+    {
+        foreach (var res in _resident.Values) Release(device, res);
+        _resident.Clear();
+    }
+
+    /// <summary>The GL context is gone; drop the handles without calling into it.</summary>
+    public void Forget()
+    {
+        _resident.Clear();
+        lock (_pendingLock) { _pending.Clear(); _queued.Clear(); }
+        _device = null;
+    }
+
+    public void ShutdownGl()
+    {
+        if (_device is not null) ReleaseAll(_device);
+        _resident.Clear();
+        _device = null;
+    }
+
+    public void Clear() => _clearPending = true;
+
+    public void Dispose()
+    {
+        _loader?.Dispose();
+        _loader = null;
+    }
+}
+
+/// <summary>A rectangle, so this layer does not depend on which geometry type the caller holds.</summary>
+public readonly record struct MRectLike(double MinX, double MinY, double MaxX, double MaxY);

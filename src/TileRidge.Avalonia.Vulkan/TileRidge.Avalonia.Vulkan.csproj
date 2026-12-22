@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>TileRidge.Avalonia.Vulkan</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
+    <PackageReference Include="Silk.NET.Vulkan" Version="2.23.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TileRidge.Core/TileRidge.Core.csproj" />
+    <ProjectReference Include="../TileRidge.Vulkan/TileRidge.Vulkan.csproj" />
+    <ProjectReference Include="../TileRidge.Avalonia/TileRidge.Avalonia.csproj" />
+  </ItemGroup>
+</Project>

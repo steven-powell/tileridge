@@ -143,7 +143,7 @@ the candidates in a frame that is tens of thousands of matrix constructions.
 
 ## Then: stop redoing work that cannot have changed
 
-Selection is a pure function of the camera, the schema and the options. `MapGlEngine` now keeps the
+Selection is a pure function of the camera, the schema and the options. `TileRidgeEngine` now keeps the
 last result and recomputes only when one of those changes. The key includes `GroundHeight` and
 `ReliefRange`, which ease towards their target over several frames as elevation arrives — the
 selection genuinely does change while they move.

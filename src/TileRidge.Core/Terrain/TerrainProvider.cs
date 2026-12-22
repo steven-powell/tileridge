@@ -1,0 +1,297 @@
+using BruTile;
+using TileRidge.Tiles;
+
+namespace TileRidge.Terrain;
+
+/// <summary>
+/// The elevation tiles immediately around one elevation tile, where they happen to be resident.
+///
+/// Slope is measured by differencing one elevation pixel either side of a vertex, and at the
+/// elevation tile's own edge that reaches past it. With nothing there the difference becomes
+/// one-sided, and because the two tiles meeting at that edge then measure the ground slightly
+/// differently, a straight line of mismatched shading runs along every elevation tile boundary.
+/// Reading across into the neighbour removes it.
+///
+/// <see cref="Mask"/> records which ones were used, so a mesh can be rebuilt when a neighbour
+/// arrives later — and only then, rather than every frame while one is missing for good.
+/// </summary>
+public readonly record struct HeightNeighbours(
+    HeightTile? West = null, HeightTile? East = null, HeightTile? North = null, HeightTile? South = null)
+{
+    public int Mask =>
+        (West is null ? 0 : 1) | (East is null ? 0 : 2) |
+        (North is null ? 0 : 4) | (South is null ? 0 : 8);
+}
+
+/// <summary>Where a tile's heights came from, and which part of that elevation tile they cover.</summary>
+public readonly record struct HeightSource(
+    HeightTile Tile, double U0, double V0, double Scale, float? Clamp = null,
+    HeightNeighbours Neighbours = default);
+
+/// <summary>
+/// Supplies elevation for drawn tiles and for the camera.
+///
+/// Elevation is always taken from a tile several levels coarser than the imagery tile and sampled
+/// over a sub-rectangle of it. That is not a fallback path but the normal one, which means imagery
+/// beyond the elevation set's deepest level (15) needs no special handling, and one elevation tile
+/// serves 64 imagery tiles.
+/// </summary>
+public sealed class TerrainProvider : IDisposable
+{
+    private readonly TerrainOptions _options;
+    private readonly Dictionary<TileKey, HeightTile> _cache = new();
+    private readonly Dictionary<TileKey, long> _lastUsed = new();
+    private readonly object _cacheLock = new();
+    private long _tick;
+    private TileKey? _pinnedCentre;
+
+    /// <summary>
+    /// Elevation tiles held in memory. Each is roughly 256 KB of floats, so this is capped;
+    /// without a cap, panning across a continent would grow without bound.
+    /// </summary>
+    public int CacheCapacity { get; set; } = 192;
+    private TileLoader<HeightTile>? _loader;
+    private ITileByteSource? _source;
+    private ITileSchema? _schema;
+
+    public TerrainProvider(TerrainOptions options) => _options = options;
+
+    /// <summary>Raised when elevation arrives, so the view can be redrawn with it.</summary>
+    public event Action? HeightsChanged;
+
+    public int CachedTiles { get { lock (_cacheLock) return _cache.Count; } }
+    public int InFlight => _loader?.InFlightCount ?? 0;
+    public bool HasSource => _source is not null;
+
+    public void SetSource(ITileByteSource source)
+    {
+        var old = _loader;
+        _source = source;
+        _schema = source.Schema;
+        _loader = new TileLoader<HeightTile>(source, TerrainSource.Decoder());
+        _loader.TileReady += OnTileReady;
+
+        if (old is not null) { old.TileReady -= OnTileReady; old.Dispose(); }
+        lock (_cacheLock) { _cache.Clear(); _lastUsed.Clear(); }
+    }
+
+    private void OnTileReady() => HeightsChanged?.Invoke();
+
+    /// <summary>Moves finished elevation tiles into the cache. Cheap; safe on the render thread.</summary>
+    public int Drain(int max = 8)
+    {
+        if (_loader is null) return 0;
+        int n = 0;
+        foreach (var tile in _loader.TakeDecoded(max))
+        {
+            lock (_cacheLock)
+            {
+                _cache[tile.Key] = tile;
+                _lastUsed[tile.Key] = ++_tick;
+                TrimLocked();
+            }
+            n++;
+        }
+        if (n > 0) System.Threading.Interlocked.Increment(ref _version);
+        return n;
+    }
+
+    private long _version;
+
+    /// <summary>
+    /// Bumped whenever elevation actually changes, so anything built on the heightfield can tell
+    /// whether retrying is worth it.
+    ///
+    /// Without this, work that wants a height it cannot have is retried on every frame forever:
+    /// <see cref="Scene.BuildingTileLayer"/> re-triangulated one tile 604 times in nine seconds
+    /// because the elevation under it was never going to arrive. A version compared against the
+    /// last attempt turns that into one try per actual change.
+    /// </summary>
+    public long Version => System.Threading.Interlocked.Read(ref _version);
+
+    /// <summary>The elevation tile an imagery tile should ideally use.</summary>
+    public TileKey IdealKeyFor(TileKey imagery)
+    {
+        int level = Math.Clamp(imagery.Level - _options.LevelOffset, 0, _options.MaxLevel);
+        int shift = imagery.Level - level;
+        return new TileKey(level, imagery.Col >> shift, imagery.Row >> shift);
+    }
+
+    /// <summary>
+    /// Best resident elevation for an imagery tile, walking to coarser ancestors when the ideal
+    /// one has not arrived. Returns false only when nothing at all is resident, in which case the
+    /// tile is drawn flat and rebuilt once elevation lands; imagery is never held back for it.
+    /// </summary>
+    public bool TryGetHeights(TileKey imagery, out HeightSource source)
+    {
+        source = default;
+        var ideal = IdealKeyFor(imagery);
+
+        for (var cursor = (TileKey?)ideal; cursor is { } key; cursor = key.Parent)
+        {
+            HeightTile? tile;
+            lock (_cacheLock)
+            {
+                _cache.TryGetValue(key, out tile);
+                if (tile is not null) _lastUsed[key] = ++_tick;
+            }
+            if (tile is null) continue;
+
+            int shift = imagery.Level - key.Level;
+            if (shift < 0) return false;
+            double scale = 1.0 / (1 << shift);
+            double u0 = (imagery.Col - ((long)key.Col << shift)) * scale;
+            double v0 = (imagery.Row - ((long)key.Row << shift)) * scale;
+            // Only the sides this tile's sub-rectangle actually touches. An interior tile — 36 of
+            // every 64 at the default level offset — needs no neighbour at all, so it is not
+            // rebuilt when one arrives.
+            source = new HeightSource(tile, u0, v0, scale, _options.ClampBelowSeaLevelTo,
+                NeighboursOf(key, touchesWest: u0 <= 0, touchesEast: u0 + scale >= 1,
+                             touchesNorth: v0 <= 0, touchesSouth: v0 + scale >= 1));
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// The resident elevation tiles around <paramref name="key"/>. Nothing is fetched here: in a
+    /// normal view the neighbours are already loaded because other visible tiles need them, and
+    /// at the edge of the loaded area a missing one simply falls back to a one-sided difference.
+    /// </summary>
+    private HeightNeighbours NeighboursOf(TileKey key,
+        bool touchesWest, bool touchesEast, bool touchesNorth, bool touchesSouth)
+    {
+        int span = 1 << key.Level;
+        HeightTile? At(int col, int row)
+        {
+            if (row < 0 || row >= span) return null;          // no wrapping across the poles
+            col = ((col % span) + span) % span;               // but the world does wrap east-west
+            lock (_cacheLock) return _cache.GetValueOrDefault(new TileKey(key.Level, col, row));
+        }
+        return new HeightNeighbours(
+            West: touchesWest ? At(key.Col - 1, key.Row) : null,
+            East: touchesEast ? At(key.Col + 1, key.Row) : null,
+            North: touchesNorth ? At(key.Col, key.Row - 1) : null,   // image rows grow southward
+            South: touchesSouth ? At(key.Col, key.Row + 1) : null);
+    }
+
+    /// <summary>Requests the elevation tiles needed for these imagery tiles, nearest first.</summary>
+    public void Request(IEnumerable<SelectedTile> tiles)
+    {
+        if (_loader is null || _schema is null) return;
+
+        var wanted = new HashSet<TileKey>();
+        // The tile under the view centre is fetched for the camera, not for drawing, so it must be
+        // protected from the cancellation sweep below or it would be cancelled every frame.
+        if (_pinnedCentre is { } pinned) wanted.Add(pinned);
+        foreach (var t in tiles)
+        {
+            var key = IdealKeyFor(t.Key);
+            if (!wanted.Add(key)) continue;
+            lock (_cacheLock) if (_cache.ContainsKey(key)) continue;
+            if (_loader.HasFailed(key)) continue;
+            if (TilePyramid.TryGetExtent(_schema, key, out var extent))
+                _loader.Request(key, extent);
+        }
+        _loader.CancelExcept(wanted);
+    }
+
+    /// <summary>
+    /// Elevation in metres at a projected coordinate, from the finest resident tile covering it,
+    /// or null when nothing covers it yet.
+    /// </summary>
+    public float? SampleHeightMetres(double worldX, double worldY)
+        => SampleHeightMetres(worldX, worldY, _options.MaxLevel);
+
+    /// <summary>
+    /// The same, but starting no finer than <paramref name="finestLevel"/>.
+    ///
+    /// For a caller that needs an answer which does not depend on what happens to be cached.
+    /// Note that the terrain mesh does <em>not</em> work this way — it builds each tile from the
+    /// best elevation tile it has — so anything that must sit on the drawn surface should use
+    /// the overload above rather than this one.
+    /// </summary>
+    public float? SampleHeightMetres(double worldX, double worldY, int finestLevel)
+    {
+        if (_schema is null) return null;
+
+        for (int level = Math.Min(finestLevel, _options.MaxLevel); level >= 0; level--)
+        {
+            if (!_schema.Resolutions.ContainsKey(level)) continue;
+
+            TileRange range;
+            try { range = TileTransform.WorldToTile(new Extent(worldX, worldY, worldX, worldY), level, _schema); }
+            catch { continue; }
+
+            var key = new TileKey(level, range.FirstCol, range.FirstRow);
+            HeightTile? tile;
+            lock (_cacheLock)
+            {
+                _cache.TryGetValue(key, out tile);
+                if (tile is not null) _lastUsed[key] = ++_tick;
+            }
+            if (tile is null) continue;
+
+            if (!TilePyramid.TryGetExtent(_schema, key, out var extent)) continue;
+            if (extent.Width <= 0 || extent.Height <= 0) continue;
+
+            double u = (worldX - extent.MinX) / extent.Width;
+            double v = (extent.MaxY - worldY) / extent.Height;   // image rows run north to south
+            var h = tile.Sample(u, v);
+            if (_options.ClampBelowSeaLevelTo is { } floorValue && h < floorValue) h = floorValue;
+            return h;
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// Map units between adjacent elevation samples at a level: the right step for a ray march,
+    /// because a step coarser than this can pass straight through a ridge.
+    /// Zero when the level is not published, which callers read as "no useful step".
+    /// </summary>
+    public double SampleSpacingUnits(int level)
+        => _schema is not null && _schema.Resolutions.TryGetValue(level, out var r) ? r.UnitsPerPixel : 0;
+
+    /// <summary>Requests whatever elevation tile covers this point, so the camera can settle onto it.</summary>
+    public void RequestAt(double worldX, double worldY, int level)
+    {
+        if (_loader is null || _schema is null) return;
+        level = Math.Clamp(level, 0, _options.MaxLevel);
+        try
+        {
+            var range = TileTransform.WorldToTile(new Extent(worldX, worldY, worldX, worldY), level, _schema);
+            var key = new TileKey(level, range.FirstCol, range.FirstRow);
+            _pinnedCentre = key;
+            lock (_cacheLock) if (_cache.ContainsKey(key)) return;
+            if (_loader.HasFailed(key)) return;
+            if (TilePyramid.TryGetExtent(_schema, key, out var extent)) _loader.Request(key, extent);
+        }
+        catch { }
+    }
+
+    public void Clear()
+    {
+        lock (_cacheLock) { _cache.Clear(); _lastUsed.Clear(); }
+        _loader?.ClearFailures();
+    }
+
+    /// <summary>Evicts least-recently-used elevation tiles. Call with the lock held.</summary>
+    private void TrimLocked()
+    {
+        if (_cache.Count <= CacheCapacity) return;
+        foreach (var key in _lastUsed.OrderBy(kv => kv.Value)
+                                     .Take(_cache.Count - CacheCapacity)
+                                     .Select(kv => kv.Key).ToList())
+        {
+            _cache.Remove(key);
+            _lastUsed.Remove(key);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_loader is not null) _loader.TileReady -= OnTileReady;
+        _loader?.Dispose();
+        lock (_cacheLock) { _cache.Clear(); _lastUsed.Clear(); }
+    }
+}

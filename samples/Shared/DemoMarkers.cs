@@ -1,7 +1,7 @@
-using MapGl.Camera;
-using MapGl.Scene;
+using TileRidge.Camera;
+using TileRidge.Scene;
 
-namespace MapGl.Samples;
+namespace TileRidge.Samples;
 
 /// <summary>
 /// The pins the samples drop when you turn markers on.

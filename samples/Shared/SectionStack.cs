@@ -4,7 +4,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Styling;
 
-namespace MapGl.Samples;
+namespace TileRidge.Samples;
 
 /// <summary>
 /// A column of collapsible groups.
