@@ -21,6 +21,7 @@
     <Compile Include="../../samples/Shared/SectionStack.cs" Link="Shared/SectionStack.cs" />
     <Compile Include="../../samples/Shared/MapSamplePanel.cs" Link="Shared/MapSamplePanel.cs" />
     <Compile Include="../../samples/Shared/DemoMarkers.cs" Link="Shared/DemoMarkers.cs" />
+    <Compile Include="../../samples/Shared/DemoVectorFeatures.cs" Link="Shared/DemoVectorFeatures.cs" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="../../samples/Shared/places/*.gz" Link="places/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />

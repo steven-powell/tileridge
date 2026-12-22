@@ -556,6 +556,40 @@ public sealed class MapSamplePanel
             markerLabel.Text = $"Clicked: {marker.Id ?? "(unnamed)"}"
                              + (marker.GroundMetres is { } gm ? $"  at {gm:F0} m" : "");
 
+        // ---- Mapsui's own vector layers ---------------------------------------
+        var vectorLabel = new TextBlock
+        {
+            Foreground = Brushes.Gray, FontSize = 10, Margin = new Thickness(0, 0, 0, 4),
+            TextWrapping = TextWrapping.Wrap,
+            Text = "Off. Mapsui styles these; this engine composites them.",
+        };
+        var vectorCheck = new CheckBox
+        {
+            Content = "Mapsui vector layers", IsChecked = false, Foreground = Brushes.White,
+        };
+        ToolTip.SetTip(vectorCheck, UiText.VectorLayersTip);
+        vectorCheck.IsCheckedChanged += (_, _) =>
+        {
+            var engine = _map.Engine;
+            if (vectorCheck.IsChecked != true)
+            {
+                engine.ClearVectorSource();
+                vectorLabel.Text = "Off. Mapsui styles these; this engine composites them.";
+            }
+            else
+            {
+                var map = new global::Mapsui.Map();
+                map.Layers.Add(new global::Mapsui.Layers.MemoryLayer("demo")
+                {
+                    Features = TileRidge.Samples.DemoVectorFeatures.For(engine.Camera),
+                });
+                engine.SetVectorSource(new TileRidge.Interop.MapsuiVectorSource(map));
+                vectorLabel.Text = $"On. {map.UnsupportedLayers().Count} Mapsui layer(s) drawn by Mapsui.";
+            }
+            engine.InvalidateNow();
+            _map.FocusMap();
+        };
+
         // ---- traffic on the streamed roads ------------------------------------
         // The baked district has its own streets. This reads the roads out of the very vector
         // tiles the buildings arrive in, so there is traffic wherever the source has data.
@@ -595,6 +629,10 @@ public sealed class MapSamplePanel
         panel.Add(Header("Markers"));
         panel.Add(markerCheck);
         panel.Add(markerLabel);
+
+        panel.Add(Header("Mapsui vector layers"));
+        panel.Add(vectorCheck);
+        panel.Add(vectorLabel);
 
         // ---- optional graphics-card features ----------------------------------
         //

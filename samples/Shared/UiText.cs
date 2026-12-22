@@ -73,6 +73,10 @@ public static class UiText
     public const string WorldBuildingsTip = "Footprints streamed as vector tiles, so a city exists wherever the source has data.";
     public const string TrafficTip = "Cars and people on the roads that arrive with those same tiles. Needs the streamed buildings.";
     public const string MarkersTip = "Pins that stand on the ground and can be clicked.";
+
+    public const string VectorLayersTip =
+        "Mapsui's own vector layers \u2014 geometry, labels and symbols, styled by Mapsui's "
+        + "renderers and drawn into tiles. They drape on the terrain like the basemap does.";
     public const string SunTip = "Move the sun the way the real one moves, for this date and place.";
     public const string SunSpeedTip = "How much faster than real time the clock runs.";
     public const string ShadowTip = "Shadows traced against the terrain and the buildings on the graphics card. Vulkan only.";

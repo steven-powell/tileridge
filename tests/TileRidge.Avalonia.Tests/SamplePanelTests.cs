@@ -247,4 +247,26 @@ public class SamplePanelTests
         Assert.NotEmpty(hits);
         Assert.All(hits, s => Assert.StartsWith("Wh", s, StringComparison.OrdinalIgnoreCase));
     }
+    /// <summary>
+    /// The vector-layer switch actually gives the engine a source, and takes it away again.
+    ///
+    /// Four heads offer this and three of them share this panel; a checkbox that toggles its own
+    /// tick and nothing else would look exactly the same on screen.
+    /// </summary>
+    [AvaloniaFact]
+    public void Turning_on_Mapsui_vector_layers_gives_the_engine_a_source()
+    {
+        var (root, map) = Build();
+        var box = Walk(root).OfType<CheckBox>()
+                            .Single(c => c.Content is string t && t.Contains("vector", StringComparison.OrdinalIgnoreCase));
+
+        Assert.False(map.Engine.HasVectorLayer);
+
+        box.IsChecked = true;
+        Assert.True(map.Engine.HasVectorLayer);
+
+        box.IsChecked = false;
+        Assert.False(map.Engine.HasVectorLayer);
+    }
+
 }
