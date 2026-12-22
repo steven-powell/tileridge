@@ -49,6 +49,8 @@ var markers = args.Contains("--markers");   // pins, which have their own shader
 // The baked district's cars and people. They are the one DrawScene path that re-uploads its
 // instance buffer every frame, and the only one never compared backend to backend.
 var movers = args.Contains("--movers");
+// Mapsui's own vector layers, which arrive through a third sampler the other modes never bind.
+var vectors = args.Contains("--vectors");
 var amsterdam = ToMercator(4.8965, 52.36825);   // the centre of the baked district
 double moverPixelsPercent = -1;
 int moverCars = 0, moverWalkers = 0;
@@ -121,6 +123,39 @@ void Configure(TileRidgeEngine engine)
         engine.Camera.Resolution = 0.5;
         engine.Camera.Pitch = 55;
         engine.Camera.Bearing = 10;
+    }
+    if (vectors)
+    {
+        // A polygon and a label on the view centre, rendered by Mapsui into tiles and composited
+        // through the third sampler. Built here rather than shared with a sample, so the check
+        // depends on nothing but this project.
+        var half = engine.Camera.Resolution * 160;
+        var cx = engine.Camera.CenterX;
+        var cy = engine.Camera.CenterY;
+        var ring = new NetTopologySuite.Geometries.LinearRing(
+        [
+            new NetTopologySuite.Geometries.Coordinate(cx - half, cy - half),
+            new NetTopologySuite.Geometries.Coordinate(cx + half, cy - half),
+            new NetTopologySuite.Geometries.Coordinate(cx + half, cy + half),
+            new NetTopologySuite.Geometries.Coordinate(cx - half, cy + half),
+            new NetTopologySuite.Geometries.Coordinate(cx - half, cy - half),
+        ]);
+        var zone = new Mapsui.Nts.GeometryFeature(new NetTopologySuite.Geometries.Polygon(ring));
+        zone.Styles.Add(new Mapsui.Styles.VectorStyle
+        {
+            Fill = new Mapsui.Styles.Brush(new Mapsui.Styles.Color(230, 40, 40, 180)),
+            Outline = new Mapsui.Styles.Pen(new Mapsui.Styles.Color(0, 0, 0), 4),
+        });
+        var label = new Mapsui.Layers.PointFeature(cx, cy);
+        label.Styles.Add(new Mapsui.Styles.LabelStyle
+        {
+            Text = "ZONE A",
+            ForeColor = Mapsui.Styles.Color.White,
+            BackColor = new Mapsui.Styles.Brush(Mapsui.Styles.Color.Black),
+        });
+        var vectorMap = new Mapsui.Map();
+        vectorMap.Layers.Add(new Mapsui.Layers.MemoryLayer("zones") { Features = [zone, label] });
+        engine.SetVectorSource(new MapsuiVectorSource(vectorMap));
     }
     if (markers)
     {

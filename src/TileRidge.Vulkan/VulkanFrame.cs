@@ -8,7 +8,7 @@ namespace TileRidge.Vulkan;
 public sealed unsafe partial class VulkanGlDevice
 {
     [StructLayout(LayoutKind.Sequential)]
-    private struct TileFrameBlock
+    internal struct TileFrameBlock
     {
         public Matrix4x4 ViewProj;
         public Vector4 Light;   // xyz direction, w hillshade

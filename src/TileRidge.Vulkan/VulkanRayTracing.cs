@@ -531,8 +531,17 @@ public sealed unsafe partial class VulkanGlDevice
         BuildBarrier(cmd);
     }
 
-    /// <summary>Bytes in the tile pass's per-frame block: a matrix and three rows of four floats.</summary>
-    internal const ulong TileFrameBytes = 64 + 16 * 3;
+    /// <summary>
+    /// Bytes in the tile pass's per-frame block.
+    ///
+    /// Taken from the struct rather than written out, because the two have to agree and nothing
+    /// would say so if they stopped: the block is written straight through a mapped pointer, so
+    /// a struct that outgrew this figure would write past the buffer and the shader would read
+    /// the new field from outside the descriptor's range. That is not a crash — it is a field
+    /// that silently reads as nothing, which cost an afternoon once.
+    /// </summary>
+    internal static readonly ulong TileFrameBytes =
+        (ulong)System.Runtime.CompilerServices.Unsafe.SizeOf<TileFrameBlock>();
 
     /// <summary>
     /// Points the descriptor at the structure, which has to be done again whenever the structure
