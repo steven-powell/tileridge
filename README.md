@@ -1,8 +1,11 @@
 # TileRidge
 
-An OpenGL map renderer for **Avalonia** and **WPF**, built on **Mapsui**'s map model and
-**BruTile**'s tile sources, supporting multiple viewing perspectives — classic 2D, or tilted
-to 30/45/60 degrees with true perspective.
+A 3D map renderer built on **Mapsui**'s map model and **BruTile**'s tile sources, supporting
+multiple viewing perspectives — classic 2D, or tilted to 30/45/60 degrees with true perspective.
+
+One engine draws through three backends — **OpenGL**, **Vulkan** and **WebGL2** — and runs in
+**Avalonia**, **WPF**, the **browser** (Avalonia on WebAssembly, or a plain canvas you can drop
+into an ASP.NET page), and headlessly, as a console renderer that writes video frames.
 
 ![perspectives](docs/perspectives.png)
 
@@ -14,14 +17,14 @@ expressed through it. Implementing `IMapRenderer` in OpenGL would also mean reim
 style and widget renderer Mapsui has.
 
 TileRidge therefore keeps Mapsui as the **model and tile pipeline** — `Map`, `TileLayer`, projections,
-`MPoint`/`MRect`, BruTile schemas and sources — and supplies its **own camera and GL renderer**.
+`MPoint`/`MRect`, BruTile schemas and sources — and supplies its **own camera and GPU renderer**.
 2D is not a separate path: it is simply `Pitch = 0`, and unit tests hold it to Mapsui's own
 `ScreenToWorld`/`WorldToScreen` to sub-pixel tolerance.
 
 ## What it does and does not draw
 
-**Scope in one line:** this is a BruTile-fed OpenGL tile renderer with a Mapsui interop shim.
-It is *not* an OpenGL back end for Mapsui — Mapsui's own renderers, styles, widgets and
+**Scope in one line:** this is a BruTile-fed GPU tile renderer with a Mapsui interop shim.
+It is *not* a rendering back end for Mapsui — Mapsui's own renderers, styles, widgets and
 `Navigator` are not involved in drawing.
 
 | | |
