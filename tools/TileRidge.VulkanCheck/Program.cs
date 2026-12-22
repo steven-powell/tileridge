@@ -51,6 +51,12 @@ var markers = args.Contains("--markers");   // pins, which have their own shader
 var movers = args.Contains("--movers");
 // Mapsui's own vector layers, which arrive through a third sampler the other modes never bind.
 var vectors = args.Contains("--vectors");
+// How many textures a frame may upload. The default of eight is there so an arrival burst
+// cannot stall a frame; raising it says how much of a travelling frame that cap is costing,
+// which is the question a dedicated transfer queue would be answering.
+var uploadsArg = Array.IndexOf(args, "--uploads");
+var uploadsPerFrame = uploadsArg >= 0 && uploadsArg + 1 < args.Length
+    && int.TryParse(args[uploadsArg + 1], out var u) ? u : 0;
 var amsterdam = ToMercator(4.8965, 52.36825);   // the centre of the baked district
 double moverPixelsPercent = -1;
 int moverCars = 0, moverWalkers = 0;
@@ -93,6 +99,7 @@ void Configure(TileRidgeEngine engine)
         engine.Camera.Bearing = 20;
     }
     engine.Camera.Projection = ProjectionMode.Perspective;
+    if (uploadsPerFrame > 0) engine.MaxUploadsPerFrame = uploadsPerFrame;
 
     // After the camera, deliberately: the projection is set just above, and the pins are placed
     // relative to wherever the view ended up. Done before this, two of the three modes drew
