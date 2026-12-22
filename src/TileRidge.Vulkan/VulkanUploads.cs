@@ -44,19 +44,8 @@ public sealed unsafe partial class VulkanGlDevice
     /// <summary>
     /// Upload textures on a second queue from a worker thread, where the device has one.
     ///
-    /// On by default, from the measurement that decided it. A 240-frame travel pan with the
-    /// upload cap binding, both ways in the same process against the same disk cache:
-    ///
-    /// <code>
-    ///                                    inline    worker
-    ///   frame                            10.01 ms   7.49 ms
-    ///   drawing thread in CreateTexture   1.44       0.18
-    ///   per texture                       0.181      0.023
-    ///   waiting for the previous frame    1.04       0.53
-    /// </code>
-    ///
-    /// What is left on the drawing thread is the copy into staging memory, which cannot move:
-    /// CreateTexture is handed a span, and a span does not outlive the call.
+    /// On by default. What is left on the drawing thread is then the copy into staging memory,
+    /// which cannot move: CreateTexture is handed a span, and a span does not outlive the call.
     ///
     /// Switched off where the graphics family offers a single queue, which plenty do. Changing
     /// it is honoured from the next texture onwards; anything in flight finishes as it started.
@@ -70,6 +59,21 @@ public sealed unsafe partial class VulkanGlDevice
 
     /// <summary>Textures handed out whose pixels have not reached the card yet.</summary>
     public int TextureUploadsPending => _pendingUploads.Count;
+
+    /// <summary>
+    /// How many uploads may be outstanding before the worker is bypassed and the next texture
+    /// is uploaded on the drawing thread instead.
+    ///
+    /// The per-frame upload cap does not bound this on its own: with the worker, an upload does
+    /// not finish inside the frame that queued it, so a worker slower than the tiles arrive
+    /// accumulates them without limit — each one holding an image and a staging buffer. Forced
+    /// to 30 ms an upload, a cold start queued 7,003 and published 226.
+    ///
+    /// Going inline is the backpressure: it costs the drawing thread the time the worker was
+    /// there to save, which is exactly the right thing for a device that cannot keep up, and it
+    /// paces the producer to the consumer without a queue depth to tune.
+    /// </summary>
+    public int MaxPendingUploads { get; set; } = 64;
 
     /// <summary>How many uploads the worker finished, and how many were deleted before it could.</summary>
     public (long Published, long Cancelled) UploadQueueCounts => (_uploadsPublished, _uploadsCancelled);
@@ -117,8 +121,15 @@ public sealed unsafe partial class VulkanGlDevice
     /// </summary>
     private void UploadLoop()
     {
+        // Set TILERIDGE_VK_SLOW_UPLOADS to a number of milliseconds to hold every upload back.
+        // The interesting paths here are the ones that only happen while something is in
+        // flight — a handle deleted before it lands, a still view waiting for the last tile —
+        // and on this hardware an upload is over before anything can get in its way.
+        var slow = int.TryParse(Environment.GetEnvironmentVariable("TILERIDGE_VK_SLOW_UPLOADS"), out var ms) ? ms : 0;
+
         foreach (var item in _uploadQueue.GetConsumingEnumerable())
         {
+            if (slow > 0) Thread.Sleep(slow);
             try
             {
                 _vk.ResetFences(_c.Device, 1, in _uploadFence);
@@ -140,9 +151,19 @@ public sealed unsafe partial class VulkanGlDevice
                     PCommandBuffers = &cmd,
                 };
                 var queue = _c.TransferQueue;
-                _vk.QueueSubmit(queue, 1, &submit, _uploadFence);
-                var fence = _uploadFence;
-                _vk.WaitForFences(_c.Device, 1, &fence, true, ulong.MaxValue);
+                // Checked, because Vulkan returns a code rather than throwing: a submit that
+                // failed would leave the fence unsignalled and the wait below would never
+                // return, hanging the worker and then the join that closes the device.
+                var submitted = _vk.QueueSubmit(queue, 1, &submit, _uploadFence);
+                if (submitted != Result.Success)
+                {
+                    item.Cancelled = true;
+                }
+                else
+                {
+                    var fence = _uploadFence;
+                    _vk.WaitForFences(_c.Device, 1, &fence, true, ulong.MaxValue);
+                }
             }
             catch (Exception)
             {
@@ -225,20 +246,6 @@ public sealed unsafe partial class VulkanGlDevice
         if (!_pendingUploads.TryGetValue(handle, out var item)) return false;
         item.Cancelled = true;
         return true;
-    }
-
-    /// <summary>
-    /// Blocks until nothing is in flight. For the offscreen tools, whose whole method is to
-    /// settle and then compare: a capture taken with an upload outstanding is a capture of a
-    /// different picture from the one the other backend took.
-    /// </summary>
-    public void WaitForUploads()
-    {
-        while (_pendingUploads.Count > 0)
-        {
-            CollectFinishedUploads();
-            if (_pendingUploads.Count > 0) Thread.Sleep(1);
-        }
     }
 
     private void StopUploadWorker()

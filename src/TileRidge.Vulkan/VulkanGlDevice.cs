@@ -256,7 +256,10 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
 
     public uint CreateTexture(int width, int height, ReadOnlySpan<byte> rgba)
     {
-        if (UseTransferQueue)
+        // Past the ceiling, this one goes inline. That costs this thread the time the worker
+        // was there to save, which is the point: it paces the tiles arriving to the rate the
+        // device can take them, instead of letting them pile up an image each.
+        if (UseTransferQueue && TextureUploadsPending < MaxPendingUploads)
         {
             StartUploadWorker();
             return CreateTextureOnWorker(width, height, rgba);

@@ -326,6 +326,20 @@ smoothly towards a summit instead of following every hollow on the way. `--altit
 
 Off by default, because each costs something, and each reports itself rather than failing:
 
+Ask the device what it can do before deciding anything:
+
+```csharp
+var caps = engine.Capabilities;        // null until the Initialized event fires
+Console.WriteLine(caps!.DeviceClass);          // Discrete, Integrated, Software, Unknown
+Console.WriteLine(caps.MaxSamples);            // highest multisample count on offer
+Console.WriteLine(caps.MaxAnisotropy);
+Console.WriteLine(caps.SupportsRayQuery);      // Vulkan with VK_KHR_ray_query only
+Console.WriteLine(caps.SupportsTimerQuery);
+Console.WriteLine(caps.FeatureSummary);        // all of it on one line, for a startup log
+```
+
+Then set what you want:
+
 ```csharp
 engine.Gpu.Multisampling = 4;                   // 0 off, or 2, 4, 8, 16
 engine.Gpu.Anisotropy = 16f;                    // 1 to whatever the context allows
@@ -379,8 +393,8 @@ One `IGlDevice` interface, three implementations, one set of shaders.
 pixel by pixel with the validation layer on, which is what keeps them in step.
 
 On Vulkan, tiles are uploaded from a worker thread on a second queue, and the images they go
-into are pooled rather than allocated one per tile. Over a travel pan that is 10.0 ms a frame
-down to 7.5. Both are on by default and both have a switch:
+into are pooled rather than allocated one per tile. Both are on by default and both have a
+switch:
 
 ```csharp
 var vk = (VulkanGlDevice)engine.Device!;

@@ -90,9 +90,6 @@ public sealed unsafe partial class VulkanGlDevice
         // frame becomes drawable now, so a tile stops borrowing its ancestor at a frame boundary
         // rather than part way through one.
         CollectFinishedUploads();
-        // And while anything is still in flight, keep asking: on a host that draws only when
-        // asked, the frame that shows the last arrival would never happen.
-        if (TextureUploadsPending > 0) _needsRedraw = true;
 
         CollectTimestamp();
 
@@ -274,6 +271,13 @@ public sealed unsafe partial class VulkanGlDevice
             submit.PSignalSemaphores = &signal;
         }
         VulkanContext.Check(_vk.QueueSubmit(_c.Queue, 1, &submit, _frameFence), "vkQueueSubmit");
+        // Asked at the end of the frame, not the start: the uploads this frame queued were
+        // queued after BeginFrame had already looked, so asking there could only ever see the
+        // previous frame's. This is what keeps the chain going on a draw-when-asked host, and
+        // it is driven from this thread rather than from the worker's flag — a flag written on
+        // another thread can land just after this one has read and cleared it, and then the
+        // frame that would have shown the last arrival never happens.
+        if (TextureUploadsPending > 0) _needsRedraw = true;
         _alloc.MarkSubmitted();
         _timingPending = _timingOn;
 

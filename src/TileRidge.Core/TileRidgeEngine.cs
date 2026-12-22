@@ -1496,7 +1496,12 @@ public sealed class TileRidgeEngine : IDisposable
 
         return LastFrame = new FrameStats(
             _selected.Count, drawn, uploaded,
-            _base.InFlight + _overlay.InFlight + _vector.InFlight + _terrainProvider.InFlight,
+            // Textures still on their way to the card count as in flight too. Every settle loop
+            // in this repository and in anything consuming it waits on this number, and a tile
+            // whose pixels have not landed is drawn by its coarser ancestor — so without this a
+            // view reads as settled while the picture is still about to change under it.
+            _base.InFlight + _overlay.InFlight + _vector.InFlight + _terrainProvider.InFlight
+                + device.TextureUploadsPending,
             _base.TextureCount, sw.Elapsed.TotalMilliseconds, _overlay.TextureCount, withOverlay,
             new FramePhases(selectMs, uploadMs, terrainMs, requestMs, buildMs, drawMs, sceneMs),
             sceneInstances,
