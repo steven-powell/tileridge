@@ -2437,6 +2437,17 @@ user agent that identifies **your application** — never the person using it.
 .NET 9 · Mapsui 5.3 · BruTile 6.0 · Silk.NET 2.23 · SkiaSharp 4.151 · Avalonia 12.2 ·
 OpenTK.GLWpfControl 4.3
 
+The libraries and the desktop samples build on the .NET 9 SDK alone. Two things need more:
+
+- **The web heads** target `net10.0-browser`, so they need the **.NET 10 SDK** and the
+  `wasm-tools` workload — `dotnet workload install wasm-tools`, which wants an elevated prompt
+  on Windows. Without it those two projects fail to restore and the solution build stops;
+  building `src/TileRidge.Core` or either desktop sample on its own still works.
+- **`tools/TileRidge.VulkanCheck`** needs the Vulkan SDK's validation layer
+  (`VK_LAYER_KHRONOS_validation`). It says so and stops if the layer is missing. Running the
+  Vulkan *renderer* needs only a Vulkan driver; ray-traced shadows additionally need a card
+  with `VK_KHR_ray_query`, and fall back cleanly when there isn't one.
+
 SkiaSharp is on 4.151.2 rather than 3.x deliberately: `Avalonia.Browser` requires 4.151.2, and a
 WebAssembly app can link only one SkiaSharp native build. Moving the desktop to the same version
 keeps one engine for every host. It was a drop-in — no source changes, and the full suite passes
