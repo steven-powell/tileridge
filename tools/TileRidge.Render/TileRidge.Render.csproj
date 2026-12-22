@@ -56,9 +56,12 @@
   <!-- The portable package is the fallback for a runtime with no package of its own, and it holds
        every platform's native code at once. Linux is covered by its own packages instead: the
        Skia build for Linux spans thirteen architectures and 138 MB, which would treble a download
-       that most people never take. So the portable package is a Windows and macOS one. -->
+       that most people never take. So the portable package is a Windows and macOS one.
+
+       An ordinary build on Linux keeps them, so that `dotnet run` from a clone works there; an
+       ordinary build anywhere else drops them, to keep 138 MB out of bin. -->
   <Target Name="DropLinuxNativesFromPortablePackage" AfterTargets="ResolvePackageAssets"
-          Condition="'$(RuntimeIdentifier)' == '' or '$(RuntimeIdentifier)' == 'any'">
+          Condition="'$(RuntimeIdentifier)' == 'any' or ('$(RuntimeIdentifier)' == '' and !$([MSBuild]::IsOSPlatform('Linux')))">
     <ItemGroup>
       <_LinuxNatives Include="@(RuntimeTargetsCopyLocalItems)"
                      Condition="$([System.String]::Copy('%(Identity)').Replace('\','/').Contains('/runtimes/linux'))" />

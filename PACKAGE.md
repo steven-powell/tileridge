@@ -17,6 +17,7 @@ Avalonia, WPF, the browser, and headlessly as a console renderer that writes vid
 | `TileRidge.Vulkan` | The Vulkan backend, including ray-traced shadows where the card supports `VK_KHR_ray_query`. |
 | `TileRidge.Avalonia.Vulkan` | An Avalonia control drawing with Vulkan. |
 | `TileRidge.Web` | A WebGL2 control for WebAssembly, for Avalonia in the browser or a plain canvas in an ASP.NET page. |
+| `TileRidge.Render` | A command-line renderer that flies a camera along a path file and writes video frames. Installed as a .NET tool; needs the **.NET 10 SDK**. |
 
 ## A map in an Avalonia window
 
@@ -24,6 +25,13 @@ Avalonia, WPF, the browser, and headlessly as a console renderer that writes vid
 var map = new TileRidgeControl();
 map.Engine.SetTileSource(Basemaps.Sentinel2Cloudless("MyApp/1.0 (+https://example.com)"));
 map.Engine.SetPitch(45);
+```
+
+## A video from the command line
+
+```
+dotnet tool install -g TileRidge.Render
+tileridge-render --path flight.geojson --out frames
 ```
 
 ## What it draws, and what it does not
