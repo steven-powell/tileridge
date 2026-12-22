@@ -34,6 +34,9 @@ bool roofsStayDark = false;
 long warmerPixelsReported = 0;
 bool exaggerationSurvives = false;
 bool buildingsCastShadows = false;
+bool buildingsReceiveShadows = false;
+bool sunlitWallsStayLit = false;
+double receivedFraction = 0, noonSelfShadow = 0;
 bool buildingShadowsFollowTheSun = false;
 bool shadowsArriveOnDemand = false;
 byte[]? nightScene = null;
@@ -783,6 +786,86 @@ if (scene)
             + $" from before, {context.ValidationErrors} validation errors");
         exaggerationSurvives = exaggerationFraction < 0.02 && context.ValidationErrors == 0;
 
+        // ---- buildings receiving shadows ----
+        //
+        // The casting test above measures the whole frame, where a darkened street and a
+        // darkened wall count the same. This measures only the pixels the buildings themselves
+        // cover, found by drawing the view with the building layer off and taking the pixels
+        // that change when it comes back. Geometry does not move between the captures, so the
+        // mask holds for the later ones taken under a different sun.
+        var receiveMask = new bool[Width * Height];
+        {
+            engine.Gpu.BuildingFacades = 0f;
+            engine.Gpu.RayTracedShadows = 0f;
+            engine.TerrainOptions.LightAzimuthDegrees = 240;
+            // Low, so one tower reaches the one beside it rather than only the street.
+            engine.TerrainOptions.LightAltitudeDegrees = 26;
+
+            engine.BuildingTiles.Visible = false;
+            var groundOnly = ShotRt();
+            engine.BuildingTiles.Visible = true;
+            var litBuildings = ShotRt();
+            engine.Gpu.RayTracedShadows = 0.85f;
+            var shadedBuildings = ShotRt();
+
+            long masked = 0, onWalls = 0, dropSum = 0;
+            for (var i = 0; i < groundOnly.Length; i += 4)
+            {
+                var isBuilding = Math.Abs(groundOnly[i] - litBuildings[i]) > 8
+                              || Math.Abs(groundOnly[i + 1] - litBuildings[i + 1]) > 8
+                              || Math.Abs(groundOnly[i + 2] - litBuildings[i + 2]) > 8;
+                receiveMask[i / 4] = isBuilding;
+                if (!isBuilding) continue;
+                masked++;
+                var drop = litBuildings[i] - shadedBuildings[i];
+                if (drop > 12) { onWalls++; dropSum += drop; }
+            }
+            receivedFraction = masked > 0 ? (double)onWalls / masked : 0;
+            Console.WriteLine($"  buildings cover {masked} pixels; {receivedFraction:P1} of them darken"
+                + $" when shadows come on, mean drop {(onWalls > 0 ? (double)dropSum / onWalls : 0):F1} of 255");
+            SavePng(shadedBuildings, Width, Height, Path.Combine(outDir, "vk-buildings-receiving.png"), flip: false);
+            SavePng(litBuildings, Width, Height, Path.Combine(outDir, "vk-buildings-lit.png"), flip: false);
+            // A twentieth of the building pixels. Most of a facade is either turned away from a
+            // low sun — already at the shade floor, and never traced — or has nothing in front
+            // of it. What has to be true is that some of it is shadowed by something else at all.
+            buildingsReceiveShadows = receivedFraction > 0.05;
+        }
+
+        // ---- and the same walls must not shadow themselves ----
+        //
+        // With the sun nearly overhead almost nothing in a city can be in shade. This is the
+        // self-shadowing check: a ray that leaves a surface still inside its own geometry can
+        // hit it immediately, and a sunlit wall comes out shaded for no reason.
+        //
+        // Measured, because the first guess at this was wrong in both directions. Starting the
+        // ray exactly on the surface is not catastrophic — traversal mostly misses a triangle at
+        // t = 0 — but it is not clean either: with the offset at zero this reads 4.4% against
+        // 0.0% with it, and the low-sun figure above inflates from 17.0% to 23.5% with shade
+        // that is not cast by anything. Hence the bar below is 2%, not the 10% first written,
+        // which 4.4% walked straight through.
+        {
+            engine.TerrainOptions.LightAltitudeDegrees = 84;
+            engine.Gpu.RayTracedShadows = 0f;
+            var noonLit = ShotRt();
+            engine.Gpu.RayTracedShadows = 0.85f;
+            var noonShaded = ShotRt();
+            long masked = 0, atNoon = 0;
+            for (var i = 0; i < noonLit.Length; i += 4)
+            {
+                if (!receiveMask[i / 4]) continue;
+                masked++;
+                if (noonLit[i] - noonShaded[i] > 12) atNoon++;
+            }
+            noonSelfShadow = masked > 0 ? (double)atNoon / masked : 1;
+            Console.WriteLine($"  with the sun overhead, {noonSelfShadow:P1} of the building pixels darken");
+            SavePng(noonShaded, Width, Height, Path.Combine(outDir, "vk-buildings-noon.png"), flip: false);
+            // 2%: it reads 0.0% with the offset and 4.4% without, so this is the one bar that
+            // separates them. Not zero, because at 84 degrees a low block beside a tall one is
+            // genuinely in its shade and should be.
+            sunlitWallsStayLit = noonSelfShadow < 0.02;
+            engine.TerrainOptions.LightAltitudeDegrees = 42;
+        }
+
         // One wider frame to look at. The measurement above is deliberately close in, where a
         // tower fills half the view; this is the picture the feature is for.
         engine.Camera.Resolution *= 4;
@@ -983,6 +1066,16 @@ if (scene)
     {
         failures += Check("buildings cast ray-traced shadows on the ground",
             buildingsCastShadows, buildingsCastShadows ? "a real part of the street is in shade" : "nothing darkened");
+        failures += Check("buildings are shadowed by the buildings next to them",
+            buildingsReceiveShadows,
+            buildingsReceiveShadows
+                ? $"{receivedFraction:P1} of the building pixels darken"
+                : $"only {receivedFraction:P1} of the building pixels darken: walls are not receiving");
+        failures += Check("a sunlit wall does not shadow itself",
+            sunlitWallsStayLit,
+            sunlitWallsStayLit
+                ? $"{noonSelfShadow:P1} darken with the sun overhead"
+                : $"{noonSelfShadow:P1} darken with the sun overhead: the ray starts inside its own surface");
         if (nightScene is not null && nightSceneGl is not null)
     {
         long nightDiff = 0;

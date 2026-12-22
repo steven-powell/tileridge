@@ -30,6 +30,7 @@ public sealed unsafe partial class VulkanGlDevice
         public Vector4 Anchor;  // xy anchor, z units/metre, w ground units/metre
         public Vector4 Light;   // xyz direction, w base shade metres
         public Vector4 Fade;    // x start, y end
+        public Vector4 Shadow;  // x strength, y normal offset in world units, z ray length
     }
 
     /// <summary>
@@ -316,8 +317,19 @@ public sealed unsafe partial class VulkanGlDevice
             Anchor = new Vector4(frame.AnchorX, frame.AnchorY, frame.UnitsPerMetre, frame.GroundUnitsPerMetre),
             Light = new Vector4(frame.LightX, frame.LightY, frame.LightZ, frame.BaseShadeMetres),
             Fade = new Vector4(frame.FadeStart, frame.FadeEnd, frame.Daylight, FacadeDetail),
+            // The offset is along the surface normal here, so it is a horizontal step out of a
+            // wall rather than a lift off the ground, and it has to stay well under the gap
+            // between neighbouring buildings or a tower stops shadowing the one beside it.
+            Shadow = new Vector4(ShadowsThisFrame ? _shadowStrength : 0f,
+                                 SceneShadowOffsetMetres * MathF.Max(frame.UnitsPerMetre, 1e-6f),
+                                 frame.FadeEnd * 1.5f, 0f),
         };
-        _vk.CmdBindPipeline(_drawCmd, PipelineBindPoint.Graphics, _scenePipeline);
+        _vk.CmdBindPipeline(_drawCmd, PipelineBindPoint.Graphics,
+            ShadowsThisFrame ? _scenePipelineRt : _scenePipeline);
+        // Bound again for this layout. The tile pass bound the same set, but the two layouts
+        // declare different push-constant ranges and so are not compatible for set 0.
+        var frameSet = _tileFrameSet;
+        _vk.CmdBindDescriptorSets(_drawCmd, PipelineBindPoint.Graphics, _sceneLayout, 0, 1, &frameSet, 0, null);
         _vk.CmdPushConstants(_drawCmd, _sceneLayout,
             ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, ScenePushBytes, &push);
 

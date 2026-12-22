@@ -183,7 +183,7 @@ level and, after dark, the lit windows on the facades.
 
 ## Ray-traced shadows and facades
 
-![Manhattan with towers casting shadows down the avenues](docs/city-shadows.png)
+![Manhattan, towers shadowing the avenues and each other](docs/city-shadows.png)
 
 Vulkan only, where the card has `VK_KHR_ray_query`. Both report themselves unavailable on the
 other backends rather than quietly ignoring the setting.
@@ -193,8 +193,10 @@ engine.Gpu.RayTracedShadows = 0.75;   // 0..1, off by default
 engine.Gpu.BuildingFacades  = 1.0;    // windows, mullions, floor bands, grain
 ```
 
-Hillshading asks which way the ground faces; this asks what stands between the ground and the sun,
-so a peak throws a shadow across the valley beyond it and a tower throws one down the avenue.
+Hillshading asks which way the ground faces; this asks what stands between a point and the sun,
+so a peak throws a shadow across the valley beyond it and a tower throws one down the avenue and
+across the building opposite. Terrain, buildings, traffic, people and placed models are all
+shadowed; terrain and buildings are what cast.
 
 Facades are computed in the fragment shader from where each pixel sits on the wall, so there are
 no texture files and nothing to license, and they stay sharp at any zoom. About a quarter of the

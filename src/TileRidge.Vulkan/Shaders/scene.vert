@@ -11,12 +11,13 @@ layout(location = 4) in float iYaw;     // radians, clockwise from north
 layout(location = 5) in float iScale;
 layout(location = 6) in vec3 iColor;
 
-// 112 bytes, inside the 128 every implementation guarantees.
+// 128 bytes, exactly the limit every implementation guarantees.
 layout(push_constant) uniform ScenePush {
     mat4 viewProj;
     vec4 anchor;      // xy = anchor, z = units per metre, w = ground units per metre
     vec4 light;       // xyz = direction, w = base shade metres
     vec4 fade;        // x = start, y = end
+    vec4 shadow;      // x = strength, y = normal offset in world units, z = ray length
 } pc;
 
 layout(location = 0) out vec3 vNormal;
@@ -26,6 +27,9 @@ layout(location = 3) out float vUp;
 // Model space, in metres, after the instance scale but before the yaw: the facade pattern turns
 // with the building, which is the whole point of working in the model's own frame.
 layout(location = 4) out vec3 vModel;
+// Where this vertex ends up, in the same space the acceleration structure is built in, so a
+// shadow ray can start from the surface it is shading.
+layout(location = 5) out vec3 vWorld;
 
 void main()
 {
@@ -40,6 +44,7 @@ void main()
     float z = (iPos.z + aGround) * pc.anchor.w + r.z * pc.anchor.z;
 
     vNormal = n;
+    vWorld = vec3(world, z);
     vColor = iColor;
     vUp = p.z;
     vModel = p;

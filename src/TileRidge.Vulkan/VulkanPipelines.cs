@@ -8,7 +8,7 @@ public sealed unsafe partial class VulkanGlDevice
     private DescriptorSetLayout _tileFrameLayout;    // set 0: the per-frame uniform block
     private DescriptorSetLayout _tileTextureLayout;  // set 1: pushed, two samplers per tile
     private PipelineLayout _tileLayout, _sceneLayout;
-    private Pipeline _tilePipeline, _tilePipelineRt, _scenePipeline;
+    private Pipeline _tilePipeline, _tilePipelineRt, _scenePipeline, _scenePipelineRt;
     private int _pipelineSamples = -1;
 
     private static byte[] Spv(string name)
@@ -98,7 +98,12 @@ public sealed unsafe partial class VulkanGlDevice
         };
         VulkanContext.Check(_vk.CreatePipelineLayout(_c.Device, &tlci, null, out _tileLayout), "tile pipeline layout");
 
-        // The scene pass has no descriptors at all: everything it needs fits in push constants.
+        // The scene pass takes set 0 as well, for one reason: the acceleration structure, so a
+        // wall can be shadowed by the tower next to it. Everything else it needs is in push
+        // constants — including the shadow parameters, which the tile pass reads from the
+        // per-frame uniform block instead. Deliberately not shared: that block is written inside
+        // DrawTiles, so a frame that draws buildings and no tiles would read the last frame's.
+        var sceneSets = stackalloc DescriptorSetLayout[1] { _tileFrameLayout };
         var scenePush = new PushConstantRange
         {
             StageFlags = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
@@ -108,6 +113,8 @@ public sealed unsafe partial class VulkanGlDevice
         var slci = new PipelineLayoutCreateInfo
         {
             SType = StructureType.PipelineLayoutCreateInfo,
+            SetLayoutCount = 1,
+            PSetLayouts = sceneSets,
             PushConstantRangeCount = 1,
             PPushConstantRanges = &scenePush,
         };
@@ -115,7 +122,7 @@ public sealed unsafe partial class VulkanGlDevice
     }
 
     private const uint TilePushBytes = 80;     // five vec4
-    private const uint ScenePushBytes = 112;   // mat4 plus three vec4
+    private const uint ScenePushBytes = 128;   // mat4 plus four vec4 — exactly the guaranteed limit
 
     /// <summary>
     /// Builds both pipelines for a sample count. Multisampling is baked into a pipeline, so
@@ -178,6 +185,15 @@ public sealed unsafe partial class VulkanGlDevice
             sceneBindings, 2, sceneAttrs, 7, samples,
             // Solids have an inside that should never be drawn.
             cull: CullModeFlags.BackBit, depthWrite: true, blend: true);
+
+        if (_c.SupportsRayQuery)
+        {
+            var sceneFragRt = Module("scene_rt.frag.spv");
+            _scenePipelineRt = BuildPipeline(sceneVert, sceneFragRt, entry, _sceneLayout,
+                sceneBindings, 2, sceneAttrs, 7, samples,
+                cull: CullModeFlags.BackBit, depthWrite: true, blend: true);
+            _vk.DestroyShaderModule(_c.Device, sceneFragRt, null);
+        }
 
         _vk.DestroyShaderModule(_c.Device, tileVert, null);
         _vk.DestroyShaderModule(_c.Device, tileFrag, null);
@@ -297,6 +313,7 @@ public sealed unsafe partial class VulkanGlDevice
         if (_tilePipeline.Handle != 0) { _vk.DestroyPipeline(_c.Device, _tilePipeline, null); _tilePipeline = default; }
         if (_tilePipelineRt.Handle != 0) { _vk.DestroyPipeline(_c.Device, _tilePipelineRt, null); _tilePipelineRt = default; }
         if (_scenePipeline.Handle != 0) { _vk.DestroyPipeline(_c.Device, _scenePipeline, null); _scenePipeline = default; }
+        if (_scenePipelineRt.Handle != 0) { _vk.DestroyPipeline(_c.Device, _scenePipelineRt, null); _scenePipelineRt = default; }
         _pipelineSamples = -1;
     }
 }

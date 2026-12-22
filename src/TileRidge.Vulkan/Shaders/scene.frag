@@ -1,17 +1,54 @@
-#version 450
+// 460, not 450: GL_EXT_ray_query needs it, and the version line cannot be chosen by a macro
+// because it has to come before any preprocessing. The non-tracing variant is built from the
+// same file and so is 460 as well; it declares nothing 460 provides.
+#version 460
+#ifdef RAY_QUERY
+// Compiled as a second module. SPIR-V that declares ray query cannot be loaded by a device
+// without the feature, so the two variants exist side by side and the pipeline picks one.
+#extension GL_EXT_ray_query : require
+#endif
 
 layout(location = 0) in vec3 vNormal;
 layout(location = 1) in vec3 vColor;
 layout(location = 2) in float vFade;
 layout(location = 3) in float vUp;
 layout(location = 4) in vec3 vModel;
+layout(location = 5) in vec3 vWorld;
 
 layout(push_constant) uniform ScenePush {
     mat4 viewProj;
     vec4 anchor;
     vec4 light;       // xyz = direction, w = base shade metres
     vec4 fade;        // x = start, y = end, z = daylight, w = facade detail
+    vec4 shadow;      // x = strength, y = normal offset in world units, z = ray length
 } pc;
+
+#ifdef RAY_QUERY
+// The same structure the terrain pass traces against: every building and every terrain tile the
+// frame drew. Buildings have cast into it since facades went in; this is them receiving.
+layout(set = 0, binding = 1) uniform accelerationStructureEXT uOccluders;
+#endif
+
+/// 1 where the sun reaches this point, 1 - strength where a building or a hill stands in the way.
+float sunlight(vec3 n)
+{
+#ifdef RAY_QUERY
+    if (pc.shadow.x <= 0.0) return 1.0;
+    // Along the surface normal, not straight up as the terrain pass does: a point on a wall
+    // lifted vertically is still on that wall, and its ray leaves through the wall it stands on.
+    // Every sunlit facade in the city came out shadowed until this was along the normal.
+    vec3 origin = vWorld + n * pc.shadow.y;
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, uOccluders,
+        gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT,
+        0xFFu, origin, 0.0, normalize(pc.light.xyz), pc.shadow.z);
+    rayQueryProceedEXT(q);
+    bool blocked = rayQueryGetIntersectionTypeEXT(q, true) != gl_RayQueryCommittedIntersectionNoneEXT;
+    return blocked ? 1.0 - pc.shadow.x : 1.0;
+#else
+    return 1.0;
+#endif
+}
 
 layout(location = 0) out vec4 fragColor;
 
@@ -118,6 +155,9 @@ void main()
 {
     vec3 n = normalize(vNormal);
     float lit = max(dot(n, pc.light.xyz), 0.0);
+    // Only a face the sun can see is worth asking about. A face turned away is already at the
+    // floor, and a ray from it would hit its own building and darken it a second time.
+    if (lit > 0.0) lit *= sunlight(n);
     // Lit by the same direction as the terrain hillshade, so a wall facing the light agrees with
     // the ground beside it. The floor keeps unlit faces from going black.
     float shade = mix(0.42, 1.0, lit);

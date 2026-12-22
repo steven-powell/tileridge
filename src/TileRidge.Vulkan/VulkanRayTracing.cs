@@ -70,6 +70,15 @@ public sealed unsafe partial class VulkanGlDevice
     /// <summary>Height above the surface a shadow ray starts, in metres.</summary>
     public const float ShadowRayOffsetMetres = 2.0f;
 
+    /// <summary>
+    /// How far along its own normal a building fragment's shadow ray starts, in metres.
+    ///
+    /// Smaller than the terrain's, and along the normal rather than straight up, because on a
+    /// wall it is a sideways step into the street: too large and a tower stops shadowing the
+    /// building it is standing against, which in a dense city is most of them.
+    /// </summary>
+    public const float SceneShadowOffsetMetres = 0.5f;
+
     /// <summary>True when this frame is being drawn with the ray-traced pipeline.</summary>
     internal bool ShadowsThisFrame;
 
