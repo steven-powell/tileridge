@@ -11,7 +11,7 @@ express patent grant and a requirement to preserve its notices; the rest are MIT
 
 | Package | Licence |
 |---|---|
-| [Mapsui](https://github.com/Mapsui/Mapsui) | MIT |
+| [Mapsui](https://github.com/Mapsui/Mapsui), incl. Mapsui.Tiling and Mapsui.Rendering.Skia | MIT |
 | [BruTile](https://github.com/BruTile/BruTile) | Apache-2.0 |
 | [SkiaSharp](https://github.com/mono/SkiaSharp) | MIT |
 | [Silk.NET](https://github.com/dotnet/Silk.NET) | MIT |
@@ -54,7 +54,7 @@ project's, but the imagery drawn in them is the tile providers':
 
 | Image | Imagery shown |
 |---|---|
-| `docs/perspectives.png`, `docs/terrain.png`, `docs/city-shadows.png`, `docs/render-vulkan.png` | OpenStreetMap — (c) OpenStreetMap contributors |
+| `docs/perspectives.png`, `docs/terrain.png`, `docs/city-shadows.png`, `docs/render-vulkan.png`, `docs/vector-layers.png` | OpenStreetMap — (c) OpenStreetMap contributors |
 | `docs/city.png`, `docs/robson-orbit.png` | Esri World Imagery — *Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community* |
 
 ## Tile services the samples use

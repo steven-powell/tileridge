@@ -304,9 +304,12 @@ public sealed class TileRidgeEngine : IDisposable
         _vector = new RasterLayer(ImageTileDecoder.DecodePremultiplied, OnTileReady)
         {
             Capacity = 128,
-            // Drawn content, not photographed: a coarse ancestor stretched over a tile puts a
-            // polygon's outline hundreds of metres from the polygon.
-            BorrowsCoarserTiles = false,
+            // Drawn content, not photographed. Two levels of borrowing is a four-fold blur in the
+            // right place, which carries the layer across a zoom rather than letting it blink out;
+            // the eight-level stand-in imagery falls back to would put a polygon's outline
+            // hundreds of metres from the polygon.
+            MaxBorrowLevels = 2,
+            RequestsCoarseCoverage = false,
         };
         _terrainProvider = new TerrainProvider(TerrainOptions);
         BuildingTiles = new BuildingTileLayer(OnTileReady);
@@ -423,6 +426,22 @@ public sealed class TileRidgeEngine : IDisposable
 
     /// <summary>Removes the vector layer. Its textures are released on the next frame.</summary>
     public void ClearVectorSource() => SetVectorSource(null);
+
+    /// <summary>
+    /// Draws the vector layer again from scratch, after the Mapsui layers behind it have changed.
+    ///
+    /// A rendered tile is cached like any other, and a tile the source found nothing in is
+    /// recorded as a dead end so it is never rendered twice — which is what makes a mostly empty
+    /// layer cheap, and what means a feature added to the map afterwards would never appear.
+    /// Call this when the geometry, the styles or the layer list change.
+    /// </summary>
+    public void RefreshVectorLayer()
+    {
+        if (!_vector.HasSource) return;
+        _vector.RequestClear();
+        _vector.Loader?.ClearFailures();
+        InvalidateRequested?.Invoke();
+    }
 
     private void OnTileReady() => InvalidateRequested?.Invoke();
 

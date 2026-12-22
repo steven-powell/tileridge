@@ -45,8 +45,10 @@ public sealed class MapsuiVectorSource : ITileByteSource, IDisposable
 
     /// <summary>
     /// Draws the layers of <paramref name="map"/> that this renderer does not draw itself — the
-    /// same list <see cref="MapsuiInterop.UnsupportedLayers"/> returns. Layers added to the map
-    /// later are picked up, because the list is read per tile.
+    /// same list <see cref="MapsuiInterop.UnsupportedLayers"/> returns. The list is read per tile,
+    /// so a layer added later is drawn into tiles rendered after it; tiles already rendered, and
+    /// tiles already found to be empty, are not revisited until
+    /// <see cref="TileRidgeEngine.RefreshVectorLayer"/> is called.
     /// </summary>
     /// <param name="map">The Mapsui map whose vector layers should be drawn.</param>
     /// <param name="schema">
@@ -55,18 +57,19 @@ public sealed class MapsuiVectorSource : ITileByteSource, IDisposable
     /// is the ordinary 256-pixel EPSG:3857 quadtree, which is what every source here uses.
     /// </param>
     /// <param name="gutterPixels">
-    /// How far outside the tile to render before cropping back. Without it a symbol or a label
-    /// straddling a tile edge is clipped at the seam by the tile that should have drawn its other
-    /// half.
+    /// How far outside the tile to render before cropping back, for a style that paints beyond
+    /// what it is asked for. None by default: Mapsui draws whatever reaches the viewport wherever
+    /// a feature's anchor is, so a label or a symbol straddling a seam comes out the same either
+    /// way, and a gutter of 32 costs half as much again in pixels to render.
     /// </param>
-    public MapsuiVectorSource(Map map, ITileSchema? schema = null, int gutterPixels = 32)
+    public MapsuiVectorSource(Map map, ITileSchema? schema = null, int gutterPixels = 0)
         : this(() => map.UnsupportedLayers(), schema, gutterPixels)
     {
         ArgumentNullException.ThrowIfNull(map);
     }
 
     /// <summary>Draws exactly these layers, whatever they are.</summary>
-    public MapsuiVectorSource(IEnumerable<ILayer> layers, ITileSchema? schema = null, int gutterPixels = 32)
+    public MapsuiVectorSource(IEnumerable<ILayer> layers, ITileSchema? schema = null, int gutterPixels = 0)
         : this(() => layers, schema, gutterPixels)
     {
         ArgumentNullException.ThrowIfNull(layers);
@@ -123,8 +126,8 @@ public sealed class MapsuiVectorSource : ITileByteSource, IDisposable
         var unitsPerPixel = (extent.MaxX - extent.MinX) / width;
         if (unitsPerPixel <= 0 || double.IsNaN(unitsPerPixel)) return null;
 
-        // Same centre and the same scale, on a canvas a gutter wider all round, so a label or a
-        // symbol whose anchor is in the next tile still paints into the part that is kept.
+        // Same centre and the same scale, on a canvas a gutter wider all round when one is asked
+        // for, so a style that paints beyond its own extent is not cut off at the seam.
         var viewport = new Viewport(
             (extent.MinX + extent.MaxX) / 2,
             (extent.MinY + extent.MaxY) / 2,

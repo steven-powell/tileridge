@@ -57,14 +57,30 @@ TileRidge keeps Mapsui as the **model and tile pipeline** — `Map`, `TileLayer`
 ```csharp
 var source = existingMapsuiMap.FindTileSource();          // first TileLayer in the map
 var esri   = KnownTileSources.Create(KnownTileSource.EsriWorldTopo).ToByteSource();
-
-foreach (var layer in existingMapsuiMap.UnsupportedLayers())
-    Console.WriteLine($"not drawn: {layer.Name}");
 ```
 
-Mapsui's own style and widget renderers are not involved in drawing, so vector layers, Mapsui
-labels and Mapsui widgets are not drawn. `UnsupportedLayers()` tells you which layers of a given
-map that affects.
+## Mapsui vector layers
+
+![A Mapsui polygon and label, draped on a tilted map](docs/vector-layers.png)
+
+A `TileLayer` is raster and goes down the ordinary path. Everything else in a Mapsui map —
+geometry, labels, symbols — is styled by Mapsui's own renderers, so Mapsui draws those into tiles
+and they are composited over the basemap:
+
+```csharp
+engine.SetVectorSource(new MapsuiVectorSource(existingMapsuiMap));
+engine.VectorOpacity = 0.9f;
+engine.RefreshVectorLayer();   // after the geometry, the styles or the layer list change
+```
+
+It takes a slot of its own, so a map can show the road overlay and these at once. Tiles are
+cached, evicted and draped on the terrain exactly as the basemap's are, which also means they are
+flat: a label leans towards the horizon rather than facing the camera.
+
+`existingMapsuiMap.UnsupportedLayers()` lists the layers this draws — the ones that would
+otherwise be lost. A tile the source finds nothing in is remembered as empty and never rendered
+again, which is what makes a mostly empty layer cheap and why a change needs
+`RefreshVectorLayer()`.
 
 ## Perspectives
 
@@ -150,10 +166,8 @@ engine.ShowMovers = false;                                  // buildings only
 Bake another district with `tools/TileRidge.BakeCity`, which fetches one bounding box from
 Overpass.
 
-Footprints come in at one fixed level and are overzoomed, so zooming closer stretches the same
-outlines rather than finding finer ones. Buildings with courtyards are drawn solid. Extrusions
-over aerial photography double up with the buildings already in the photo, so OpenStreetMap or a
-topographic basemap suits them better.
+Extrusions over aerial photography double up with the buildings already in the photo, so
+OpenStreetMap or a topographic basemap suits them better.
 
 ## The sun
 
@@ -165,8 +179,7 @@ engine.Sun.SetTime(DateTimeOffset.UtcNow);
 
 A real solar position for the date, time and place the camera is over, advancing from the frame
 delta so the rate is the same whatever the frame rate. It drives the light direction, the daylight
-level and, after dark, the lit windows on the facades. There is no sun disc, no sky colour and no
-atmospheric scattering.
+level and, after dark, the lit windows on the facades.
 
 ## Ray-traced shadows and facades
 
@@ -182,8 +195,6 @@ engine.Gpu.BuildingFacades  = 1.0;    // windows, mullions, floor bands, grain
 
 Hillshading asks which way the ground faces; this asks what stands between the ground and the sun,
 so a peak throws a shadow across the valley beyond it and a tower throws one down the avenue.
-Buildings cast; they do not yet receive, so a tower is not shaded by its neighbour — the street
-between them is.
 
 Facades are computed in the fragment shader from where each pixel sits on the wall, so there are
 no texture files and nothing to license, and they stay sharp at any zoom. About a quarter of the
@@ -205,8 +216,7 @@ engine.Shapes.AddRange(ShapeFile.Load("route.gpx"));   // the format is sniffed,
 ShapeFile.Save("drawn.geojson", engine.Shapes.Shapes);
 ```
 
-GeoJSON and GPX both load, including features this renderer draws nothing for, so a file survives
-a load-and-save round trip.
+GeoJSON and GPX both load, and the format is sniffed from the file rather than from its name.
 
 ## Markers
 
@@ -231,8 +241,7 @@ cars and the buildings.
 
 Screen-to-ground marches the ray against the heightfield rather than intersecting a plane, and the
 same pick drives panning and zoom-at-cursor, so the ground you grab stays under the cursor on a
-slope. A click returns the ground under the pixel, not the roof of the tower drawn there; markers
-are hit-tested separately, in screen space.
+slope. Markers are hit-tested separately, in screen space.
 
 ## Models from files
 
@@ -246,8 +255,7 @@ var pyramid = ModelImport.Load("khufu.glb", new ModelFit { HeightMetres = 138.5 
 engine.PlacedModels.Add(new MapModelPlacement("khufu", x, y, pyramid, YawDegrees: 45));
 ```
 
-Each material becomes one part with one flat colour, lit by the renderer's own lighting; model
-textures are not sampled.
+Each material becomes one part with one flat colour, lit by the renderer's own lighting.
 
 ## Searching for a place
 

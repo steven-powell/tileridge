@@ -2,6 +2,7 @@ using System.Runtime.InteropServices.JavaScript;
 using TileRidge.Camera;
 using TileRidge.Tiles;
 using TileRidge.Places;
+using TileRidge.Interop;
 using TileRidge.Web;
 
 // The whole browser host. Everything else — camera, tile selection, terrain, shading — is the
@@ -194,6 +195,33 @@ internal static partial class Program
 
     [JSExport]
     internal static int MarkerCount() => _view?.Engine.Markers.Count ?? 0;
+
+    /// <summary>
+    /// Shows a Mapsui vector layer on the map: geometry, symbols and labels styled by Mapsui's
+    /// own renderers, which this engine does not reimplement. Mapsui draws them into tiles and
+    /// they are composited over the basemap like any other raster layer.
+    ///
+    /// Reports how many layers of the Mapsui map it picked up, which is what
+    /// <c>UnsupportedLayers</c> would have listed as lost.
+    /// </summary>
+    [JSExport]
+    internal static int ShowDemoVectorLayer(bool on)
+    {
+        if (_view is null) return 0;
+        if (!on)
+        {
+            _view.Engine.ClearVectorSource();
+            return 0;
+        }
+
+        var map = new Mapsui.Map();
+        map.Layers.Add(new Mapsui.Layers.MemoryLayer("demo")
+        {
+            Features = TileRidge.Samples.DemoVectorFeatures.For(_view.Engine.Camera),
+        });
+        _view.Engine.SetVectorSource(new MapsuiVectorSource(map));
+        return map.UnsupportedLayers().Count;
+    }
 
     /// <summary>Drops the sample's own demonstration pins and reports how many. Driven by the page.</summary>
     [JSExport]

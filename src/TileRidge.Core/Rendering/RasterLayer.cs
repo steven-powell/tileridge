@@ -46,15 +46,25 @@ public sealed class RasterLayer : IDisposable
     public int CoarseCoverageLevel { get; set; } = 6;
 
     /// <summary>
-    /// Whether a tile with no imagery of its own may show a coarser ancestor's, stretched.
+    /// How many levels a tile with no imagery of its own may climb to borrow a coarser ancestor's,
+    /// stretched over it.
     ///
-    /// For imagery that is exactly what you want: a blurry tile while the sharp one loads beats a
-    /// hole. For a layer whose content is drawn rather than photographed it is wrong. A coarse
-    /// stand-in from level 6 holds a continent, so the few dark pixels a polygon occupies there
-    /// magnify into a smear hundreds of pixels across, sitting nowhere near the polygon. Such a
-    /// layer draws nothing until its own tile arrives.
+    /// Generous for imagery: a blurry tile beats a hole while the sharp one loads, and however
+    /// coarse the ancestor, a photograph of the right place is still a photograph of the right
+    /// place. For content that is drawn rather than photographed the distance matters. A stand-in
+    /// eight levels up holds a continent, so the few dark pixels a polygon occupies there magnify
+    /// into a smear hundreds of pixels across; two levels is a four-fold blur in the right place,
+    /// which is what carries such a layer across a zoom without it blinking out.
     /// </summary>
-    public bool BorrowsCoarserTiles { get; set; } = true;
+    public int MaxBorrowLevels { get; set; } = 10;
+
+    /// <summary>
+    /// Whether a tile with nothing to draw should also ask for a far coarser stand-in, and whether
+    /// a dead-end key should walk up looking for one. Both exist so a jump somewhere new shows
+    /// something immediately rather than starting black. A layer that is mostly empty has no use
+    /// for either: the stand-in would be fetched, cached and never drawn.
+    /// </summary>
+    public bool RequestsCoarseCoverage { get; set; } = true;
 
     public bool HasSource => Source is not null && Loader is not null;
     public int TextureCount => Textures?.Count ?? 0;
@@ -187,8 +197,7 @@ public sealed class RasterLayer : IDisposable
         if (Textures is null) return false;
 
         var cursor = Clamp(key);
-        var steps = BorrowsCoarserTiles ? 10 : 0;
-        for (int i = 0; i <= steps; i++)
+        for (int i = 0; i <= MaxBorrowLevels; i++)
         {
             if (Textures.TryGet(cursor, out texture))
             {
@@ -229,7 +238,7 @@ public sealed class RasterLayer : IDisposable
             // the view stays empty until the exact level arrives, which is what makes a jump to
             // a new place start as a black screen. A layer that does not borrow has no use for
             // one: it would be fetched, cached and never drawn.
-            if (BorrowsCoarserTiles && !TryResolve(tile.Key, out _, out _, out _, out _))
+            if (RequestsCoarseCoverage && !TryResolve(tile.Key, out _, out _, out _, out _))
             {
                 var coarse = AncestorAt(key, CoarseCoverageLevel);
                 if (coarse is { } ck)
@@ -250,7 +259,7 @@ public sealed class RasterLayer : IDisposable
 
             // This key is a dead end. Walk up to something that is not, so the tile has
             // *some* imagery rather than none.
-            if (!BorrowsCoarserTiles) continue;
+            if (!RequestsCoarseCoverage) continue;
             var cursor = key;
             for (int i = 0; i < 10 && cursor.Parent is { } p; i++)
             {

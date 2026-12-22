@@ -34,12 +34,22 @@ dotnet tool install -g TileRidge.Render
 tileridge-render --path flight.geojson --out frames
 ```
 
-## What it draws, and what it does not
+## Mapsui vector layers
 
-Raster tiles over a power-of-two quadtree in EPSG:3857, real elevation, hillshading,
-streamed 3D buildings, markers, lines and polygons. It is **not** a rendering back end for
-Mapsui: Mapsui's own renderers, styles and widgets are not involved, so vector layers and
-labels styled through Mapsui are not drawn.
+A `TileLayer` is raster and goes down the ordinary path. Geometry, labels and symbols are styled
+by Mapsui's own renderers, so Mapsui draws those into tiles and they are composited over the
+basemap:
+
+```csharp
+engine.SetVectorSource(new MapsuiVectorSource(existingMapsuiMap));
+```
+
+## What it draws
+
+Raster tiles over a power-of-two quadtree in EPSG:3857, real elevation, hillshading, streamed 3D
+buildings, markers, lines, polygons, models from `.glb`/`.gltf`/`.obj` files, and Mapsui's own
+vector layers. Mapsui's widgets are not drawn: they are screen-space furniture, and the sample
+hosts draw their own.
 
 ## Attribution
 

@@ -195,6 +195,22 @@ function setBuildingStatus(text) {
 // This is the pattern an ASP.NET page would use: the page owns the data, calls AddMarker for each
 // pin, and is told which one was clicked. Nothing here knows anything about the renderer.
 
+export function wireVectorLayer() {
+  const b = document.getElementById('tileridge-vectors');
+  const status = document.getElementById('tileridge-vector-status');
+  if (!b) return;
+  let on = false;
+  b.onclick = () => {
+    on = !on;
+    const layers = exports?.Program.ShowDemoVectorLayer(on) ?? 0;
+    b.textContent = on ? 'Hide vector layer' : 'Show vector layer';
+    b.classList.toggle('on', on);
+    if (status) status.textContent = on
+      ? `${layers} Mapsui layer(s), drawn by Mapsui`
+      : 'Off';
+  };
+}
+
 export function wireMarkers() {
   const b = document.getElementById('tileridge-markers');
   if (!b) return;

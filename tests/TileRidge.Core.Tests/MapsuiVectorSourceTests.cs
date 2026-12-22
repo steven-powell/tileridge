@@ -98,24 +98,48 @@ public class MapsuiVectorSourceTests
     }
 
     /// <summary>
-    /// The gutter exists so a label or a symbol straddling a seam is not cut in half by the tile
-    /// that should have drawn its other side. With none, the outline along the shared edge is
-    /// clipped; the check is simply that both neighbours draw the shared edge.
+    /// Whether rendering wider than the tile and cropping back buys anything.
+    ///
+    /// It was put in to stop a label or a symbol whose anchor is in the next tile being cut off
+    /// at the seam. Measured, it does not: Mapsui draws whatever reaches the viewport wherever
+    /// its anchor is, so a label anchored ten pixels outside paints the same 442 pixels either
+    /// way and a symbol the same 3,382 against 3,381 — one pixel of antialiasing at the clip.
+    /// So the default is none, and this is here to notice if that ever stops being true.
     /// </summary>
     [Fact]
-    public async Task Neighbouring_tiles_both_draw_the_edge_they_share()
+    public async Task Rendering_wider_than_the_tile_and_cropping_back_changes_nothing()
     {
-        using var source = new MapsuiVectorSource(MapWithAZone());
-        var west = await source.GetTileAsync(TileAt(CentreX - HalfSpan / 2, CentreY, 15), CancellationToken.None);
-        var east = await source.GetTileAsync(TileAt(CentreX + HalfSpan / 2, CentreY, 15), CancellationToken.None);
+        const int level = 15;
+        var tile = TileAt(CentreX, CentreY, level);
+        var metresPerPixel = Schema.Resolutions[level].UnitsPerPixel;
+        var justOutside = tile.Extent.MinX - metresPerPixel * 10;
 
-        Assert.NotNull(west);
-        Assert.NotNull(east);
-        using var w = SKBitmap.Decode(west);
-        using var e = SKBitmap.Decode(east);
-        var lastColumnOfWest = Enumerable.Range(0, w.Height).Count(y => w.GetPixel(w.Width - 1, y).Alpha > 8);
-        var firstColumnOfEast = Enumerable.Range(0, e.Height).Count(y => e.GetPixel(0, y).Alpha > 8);
-        Assert.True(lastColumnOfWest > 0 && firstColumnOfEast > 0,
-                    $"west edge {lastColumnOfWest}, east edge {firstColumnOfEast}");
+        var label = new PointFeature(justOutside, tile.Extent.CenterY);
+        label.Styles.Add(new LabelStyle
+        {
+            Text = "WESTGATE",
+            ForeColor = Color.White,
+            BackColor = new Brush(Color.Black),
+        });
+        var symbol = new PointFeature(justOutside, tile.Extent.MinY + (tile.Extent.MaxY - tile.Extent.MinY) * 0.25);
+        symbol.Styles.Add(new SymbolStyle { SymbolScale = 3, Fill = new Brush(Color.Red) });
+
+        var map = new Map();
+        map.Layers.Add(new MemoryLayer("edge") { Features = [label, symbol] });
+
+        using var wide = new MapsuiVectorSource(map, gutterPixels: 32);
+        using var exact = new MapsuiVectorSource(map, gutterPixels: 0);
+
+        var a = await wide.GetTileAsync(tile, CancellationToken.None);
+        var b = await exact.GetTileAsync(tile, CancellationToken.None);
+        Assert.NotNull(a);
+        Assert.NotNull(b);
+
+        using var ba = SKBitmap.Decode(a);
+        using var bb = SKBitmap.Decode(b);
+        var drawnWide = ba.Pixels.Count(p => p.Alpha > 8);
+        var drawnExact = bb.Pixels.Count(p => p.Alpha > 8);
+        Assert.InRange(drawnExact, drawnWide - 4, drawnWide + 4);
+        Assert.True(drawnExact > 1000, $"only {drawnExact} pixels were drawn on, so this proves nothing");
     }
 }
