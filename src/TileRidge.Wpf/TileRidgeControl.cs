@@ -66,7 +66,8 @@ public class TileRidgeControl : System.Windows.Controls.ContentControl, IDisposa
     ///
     /// <para>Balanced takes everything the device can do without changing how fast the map
     /// feels; Quality adds ray-traced shadows where the device can trace. The preset runs once
-    /// per context, so anything set on <c>Engine.Gpu</c> afterwards stands.</para>
+    /// per device, and not again when the same device comes back after a detach, so anything
+    /// set on <c>Engine.Gpu</c> afterwards stands.</para>
     /// </summary>
     public GpuPreset AutoConfigureGpu
     {

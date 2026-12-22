@@ -37,6 +37,7 @@ bool exaggerationSurvives = false;
 bool buildingsCastShadows = false;
 bool buildingsReceiveShadows = false;
 int presetRefusals = 0;
+int capabilityLies = 0;
 bool qualityTraces = false, balancedTraces = true, presetDrawsFacades = false;
 bool sunlitWallsStayLit = false;
 double receivedFraction = 0, noonSelfShadow = 0;
@@ -300,6 +301,43 @@ var vkPixels = new byte[Width * Height * 4];
         if (preset == GpuPreset.Balanced) balancedTraces = engine.Gpu.RayTracedShadows > 0;
         presetDrawsFacades = engine.Gpu.BuildingFacades > 0;
     }
+    // ---- the capability record against what asking actually gets you ----
+    //
+    // The same loop the GL harness runs, and this is where it belongs: both of the under-claims
+    // it was written for were this backend's. Vulkan reported no timer query while timing worked,
+    // and no video-memory query while VK_EXT_memory_budget was answering, because the record was
+    // reading GL version numbers and GL extension strings that Vulkan has neither of.
+    {
+        var caps = engine.Capabilities!;
+        var claims = new (string Feature, bool Claimed, Action TurnOn)[]
+        {
+            ("msaa",             caps.SupportsMultisampling,   () => engine.Gpu.Multisampling = 4),
+            ("anisotropy",       caps.SupportsAnisotropy,      () => engine.Gpu.Anisotropy = 8f),
+            ("gpu timing",       caps.SupportsTimerQuery,      () => engine.Gpu.GpuTiming = true),
+            ("vram sizing",      caps.SupportsGpuMemoryInfo,   () => engine.Gpu.SizeCachesFromVideoMemory = true),
+            ("ray shadows",      caps.SupportsRayQuery,        () => engine.Gpu.RayTracedShadows = 0.5f),
+            ("building facades", caps.SupportsBuildingFacades, () => engine.Gpu.BuildingFacades = 1f),
+        };
+        foreach (var (feature, claimed, turnOn) in claims)
+        {
+            engine.Gpu.Multisampling = 0;
+            engine.Gpu.Anisotropy = 1f;
+            engine.Gpu.GpuTiming = false;
+            engine.Gpu.SizeCachesFromVideoMemory = false;
+            engine.Gpu.RayTracedShadows = 0f;
+            engine.Gpu.BuildingFacades = 0f;
+            turnOn();
+            for (var i = 0; i < 4; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+            var status = engine.GpuFeatures.Features.FirstOrDefault(f => f.Name == feature);
+            var worked = status.Name is not null && !status.Disappointed;
+            Console.WriteLine($"  {feature,-17} record says {(claimed ? "yes" : "no "),-3}  asking got {(worked ? "it" : "refused"),-7}  [{status}]");
+            if (claimed != worked) capabilityLies++;
+        }
+        engine.Gpu.Multisampling = 0;
+        engine.Gpu.GpuTiming = false;
+        engine.Gpu.SizeCachesFromVideoMemory = false;
+    }
+
     engine.AutoConfigureGpu = GpuPreset.Off;
     engine.Gpu.RayTracedShadows = 0f;
     engine.Gpu.BuildingFacades = 0f;
@@ -546,33 +584,52 @@ var vkPixels = new byte[Width * Height * 4];
     // the previous one's copies and blits to finish on the GPU.
     if (uploadsPerFrame > 0)
     {
-        engine.ClearCache();
-        var capBefore = engine.MaxUploadsPerFrame;
-        double cpuTotal = 0, allocTotal = 0, stageTotal = 0, waitTotal = 0;
-        int uploads = 0, frames = 0;
-        var clock = System.Diagnostics.Stopwatch.StartNew();
-        var wall = 0.0;
-        for (var i = 0; i < 240; i++)
-        {
-            engine.Drag((Width / 2.0, Height / 2.0), (Width / 2.0 - 30, Height / 2.0 - 12));
-            var before = clock.Elapsed.TotalMilliseconds;
-            engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
-            wall += clock.Elapsed.TotalMilliseconds - before;
-            cpuTotal += device.UploadCpuMs;
-            allocTotal += device.UploadAllocMs;
-            stageTotal += device.UploadStageMs;
-            waitTotal += device.FenceWaitMs;
-            uploads += device.UploadsThisFrame;
-            frames++;
-        }
         Console.WriteLine();
-        Console.WriteLine($"--- where the time goes at {capBefore} uploads a frame ---");
-        Console.WriteLine($"  {uploads} textures over {frames} frames, {wall / frames:F2} ms a frame in all");
-        Console.WriteLine($"    on the calling thread inside CreateTexture : {cpuTotal / frames:F2} ms a frame"
-            + $"  ({(uploads > 0 ? cpuTotal / uploads : 0):F3} ms each)");
-        Console.WriteLine($"      of which vkCreateImage + vkAllocateMemory: {allocTotal / frames:F2} ms a frame");
-        Console.WriteLine($"      of which the copy into staging memory    : {stageTotal / frames:F2} ms a frame");
-        Console.WriteLine($"    waiting for the previous frame's fence     : {waitTotal / frames:F2} ms a frame");
+        Console.WriteLine($"--- where the time goes at {engine.MaxUploadsPerFrame} uploads a frame ---");
+        Console.WriteLine($"  the graphics queue family offers {context.QueueFamilyCount} queue(s)");
+
+        // Both passes in one process, against the same disk cache and the same warmed driver.
+        // Measured across two runs instead, the pool looked twice as good as it is: the second
+        // run had a warm tile cache and was doing less work of every kind.
+        foreach (var pooling in new[] { false, true })
+        {
+            device.MaxPooledImages = pooling ? 192 : 0;
+            device.ResetImagePoolCounts();
+            engine.ClearCache();
+            // Back to the same place each pass, because 240 drags move a long way and the two
+            // passes would otherwise be over different ground.
+            engine.Camera.CenterX = scene ? manhattan.X : rainier.X;
+            engine.Camera.CenterY = scene ? manhattan.Y : rainier.Y;
+            Settle(engine, Width, Height, 40);
+
+            double cpuTotal = 0, allocTotal = 0, stageTotal = 0, waitTotal = 0;
+            int uploads = 0, frames = 0;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            var wall = 0.0;
+            for (var i = 0; i < 240; i++)
+            {
+                engine.Drag((Width / 2.0, Height / 2.0), (Width / 2.0 - 30, Height / 2.0 - 12));
+                var before = clock.Elapsed.TotalMilliseconds;
+                engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+                wall += clock.Elapsed.TotalMilliseconds - before;
+                cpuTotal += device.UploadCpuMs;
+                allocTotal += device.UploadAllocMs;
+                stageTotal += device.UploadStageMs;
+                waitTotal += device.FenceWaitMs;
+                uploads += device.UploadsThisFrame;
+                frames++;
+            }
+            var imagePool = device.ImagePoolCounts;
+            Console.WriteLine($"  image pool {(pooling ? "on " : "off")}: {uploads} textures over {frames} frames,"
+                + $" {wall / frames:F2} ms a frame in all");
+            Console.WriteLine($"      calling thread inside CreateTexture : {cpuTotal / frames:F2} ms a frame"
+                + $"  ({(uploads > 0 ? cpuTotal / uploads : 0):F3} ms each)");
+            Console.WriteLine($"        vkCreateImage + vkAllocateMemory  : {allocTotal / frames:F2} ms a frame");
+            Console.WriteLine($"        the copy into staging memory      : {stageTotal / frames:F2} ms a frame");
+            Console.WriteLine($"      waiting for the previous frame      : {waitTotal / frames:F2} ms a frame");
+            Console.WriteLine($"      images created {imagePool.Allocations}, reused {imagePool.Reuses}");
+        }
+        device.MaxPooledImages = 192;
     }
 
     if (scene && context.SupportsRayQuery)
@@ -1136,6 +1193,9 @@ if (scene)
     // Outside the ray-query gate on purpose: a device that cannot trace is the case where a
     // preset is most likely to ask for something and be refused, and TILERIDGE_VK_NO_RAYQUERY=1
     // is the only way to stand in front of one here.
+    failures += Check("the capability record tells the truth about every feature",
+        capabilityLies == 0,
+        capabilityLies == 0 ? "what it claims is what asking gets" : $"{capabilityLies} feature(s) disagree");
     failures += Check("a preset asks this device for nothing it cannot give",
         presetRefusals == 0,
         presetRefusals == 0 ? "nothing was refused" : $"{presetRefusals} preset(s) were refused something");

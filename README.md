@@ -354,8 +354,10 @@ anisotropy, multisampling scaled to the kind of device, facades where the backen
 caches sized from video memory where the driver reports it. `Quality` adds ray-traced shadows
 where the device can trace. `Off` is the default and changes nothing.
 
-It runs once per context — on the first frame after one arrives, and again after a detach and
-re-attach — so anything you set afterwards stands. `engine.GpuPresetApplied` fires when it runs,
+It runs once per device — on the first frame after a context arrives, and again only if a later
+context turns out to be a different device. A tab switch in Avalonia drops the context and hands
+the same card back, and re-running there would undo everything set since, so it does not. Anything
+you set afterwards stands. `engine.GpuPresetApplied` fires when it runs,
 which is what a settings panel needs to show what was chosen. To do it by hand:
 
 ```csharp

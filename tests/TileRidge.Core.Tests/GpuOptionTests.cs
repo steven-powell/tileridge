@@ -280,6 +280,25 @@ public class GpuOptionTests
         Assert.Equal(8, gpu.Multisampling);
     }
 
+    [Fact]
+    public void Arming_the_preset_asks_for_a_frame()
+    {
+        // The preset is applied in a frame, and every host draws on demand. Without this it
+        // would sit there doing nothing on a still view until the map was moved — and nothing
+        // else catches it, because every harness calls RenderFrame on its own schedule.
+        var engine = new TileRidgeEngine();
+        var asked = 0;
+        engine.InvalidateRequested += () => asked++;
+
+        engine.AutoConfigureGpu = GpuPreset.Balanced;
+        Assert.True(asked > 0, "setting the preset should ask for a frame");
+
+        // And setting it to what it already is asks for nothing.
+        var before = asked;
+        engine.AutoConfigureGpu = GpuPreset.Balanced;
+        Assert.Equal(before, asked);
+    }
+
     [Theory]
     [InlineData("llvmpipe (LLVM 15.0.7, 256 bits)", GpuClass.Software)]
     [InlineData("Google SwiftShader", GpuClass.Software)]

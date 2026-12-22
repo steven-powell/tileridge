@@ -134,8 +134,8 @@ internal static partial class Program
 
     /// <summary>
     /// Choose the settings above to suit whatever the browser is drawing with: 0 off, 1
-    /// balanced, 2 quality. Takes effect on the next frame, and again if the context is lost
-    /// and remade. Returns what the engine settled on, so the page can show it.
+    /// balanced, 2 quality. Takes effect on the next frame, and again only if the context comes
+    /// back as a different device. Returns what the engine settled on, so the page can show it.
     /// </summary>
     [JSExport]
     internal static string AutoConfigureGpu(int preset)
