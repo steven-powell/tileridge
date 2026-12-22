@@ -199,7 +199,7 @@ public sealed class RasterLayer : IDisposable
         var cursor = Clamp(key);
         for (int i = 0; i <= MaxBorrowLevels; i++)
         {
-            if (Textures.TryGet(cursor, out texture))
+            if (Textures.TryGet(cursor, out texture) && Textures.IsReady(texture))
             {
                 int shift = key.Level - cursor.Level;
                 scale = 1f / (1 << shift);

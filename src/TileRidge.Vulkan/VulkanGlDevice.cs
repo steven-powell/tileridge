@@ -222,10 +222,32 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
         return buffer;
     }
 
+    /// <summary>Buffers already written into this frame, so a second write can be ordered after the first.</summary>
+    private readonly HashSet<ulong> _writtenThisFrame = new();
+
     private void WriteInto(in GpuBuffer buffer, ReadOnlySpan<byte> bytes)
     {
         var staging = _alloc.Stage(bytes);
         var cmd = SetupCommands();
+
+        // A buffer written twice in one frame — a traffic instance buffer refilled after the
+        // movers step, say — gets two copies into it with nothing ordering them. Copies within
+        // one command buffer are not ordered against each other, so the second can land first.
+        //
+        // Only on the repeat: a barrier before every copy would serialise the whole frame's
+        // transfers for the sake of the handful that overlap.
+        if (!_writtenThisFrame.Add(buffer.Handle.Handle))
+        {
+            var again = new MemoryBarrier
+            {
+                SType = StructureType.MemoryBarrier,
+                SrcAccessMask = AccessFlags.TransferWriteBit,
+                DstAccessMask = AccessFlags.TransferWriteBit,
+            };
+            _vk.CmdPipelineBarrier(cmd, PipelineStageFlags.TransferBit, PipelineStageFlags.TransferBit,
+                0, 1, &again, 0, null, 0, null);
+        }
+
         var copy = new BufferCopy { Size = (ulong)bytes.Length };
         _vk.CmdCopyBuffer(cmd, staging.Handle, buffer.Handle, 1, &copy);
     }
@@ -234,6 +256,11 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
 
     public uint CreateTexture(int width, int height, ReadOnlySpan<byte> rgba)
     {
+        if (UseTransferQueue)
+        {
+            StartUploadWorker();
+            return CreateTextureOnWorker(width, height, rgba);
+        }
         var t = CreateTextureInternal(width, height, rgba);
         var handle = _nextHandle++;
         _textures[handle] = t;
@@ -242,6 +269,9 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
 
     public void DeleteTexture(uint handle)
     {
+        // Deleted while the worker still has it. The image cannot be touched until its fence
+        // signals, so it is marked instead and destroyed when the upload comes back.
+        if (CancelPendingUpload(handle)) return;
         if (!_textures.Remove(handle, out var t)) return;
         Retire(() => DestroyTexture(t));
     }

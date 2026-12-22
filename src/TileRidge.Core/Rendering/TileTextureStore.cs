@@ -56,6 +56,14 @@ public sealed class TileTextureStore : IDisposable
 
     public bool Contains(TileKey key) => _entries.ContainsKey(key);
 
+    /// <summary>
+    /// Whether this handle's pixels have reached the card.
+    ///
+    /// Always true where uploads are inline. Asked at resolve time rather than at upload time
+    /// because a handle becomes ready on its own, with nothing to notify the store.
+    /// </summary>
+    public bool IsReady(uint texture) => _device.IsTextureReady(texture);
+
     public void Upload(DecodedTile tile)
     {
         if (_entries.ContainsKey(tile.Key)) return;

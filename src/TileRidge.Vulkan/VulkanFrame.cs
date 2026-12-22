@@ -58,6 +58,18 @@ public sealed unsafe partial class VulkanGlDevice
     /// <summary>Milliseconds the last frame spent waiting for the one before it to finish.</summary>
     public double FenceWaitMs { get; private set; }
 
+    /// <summary>
+    /// Tiles the engine asked for whose texture handle this device does not know.
+    ///
+    /// Should be zero always. It is the thing a worker-thread upload breaks if the readiness
+    /// test is wrong, and a settled frame cannot see it: by the time the picture is still, every
+    /// upload has landed and the hole has filled itself in.
+    /// </summary>
+    public long TilesSkippedForMissingTexture { get; private set; }
+
+    /// <summary>Zeroes the counter above, for a measurement over a known stretch of frames.</summary>
+    public void ResetSkippedTileCount() => TilesSkippedForMissingTexture = 0;
+
     public void BeginFrame(int framebuffer, int pixelWidth, int pixelHeight, float r, float g, float b, float a)
     {
         var w = Math.Max(pixelWidth, 1);
@@ -74,6 +86,13 @@ public sealed unsafe partial class VulkanGlDevice
         _vk.ResetFences(_c.Device, 1, &fence);
         FenceWaitMs = System.Diagnostics.Stopwatch.GetElapsedTime(waitFrom).TotalMilliseconds;
         ResetUploadTiming();
+        // Before anything is drawn, and on this thread: what the worker finished since the last
+        // frame becomes drawable now, so a tile stops borrowing its ancestor at a frame boundary
+        // rather than part way through one.
+        CollectFinishedUploads();
+        // And while anything is still in flight, keep asking: on a host that draws only when
+        // asked, the frame that shows the last arrival would never happen.
+        if (TextureUploadsPending > 0) _needsRedraw = true;
 
         CollectTimestamp();
 
@@ -85,6 +104,7 @@ public sealed unsafe partial class VulkanGlDevice
         _alloc.RecycleStaging();
 
         _frameInstances.Clear();
+        _writtenThisFrame.Clear();
         ShadowsThisFrame = false;
         PrepareShadows();
 
@@ -206,6 +226,27 @@ public sealed unsafe partial class VulkanGlDevice
         uint count = 0;
         if (_setupStarted)
         {
+            // Everything the setup buffer wrote, made visible to the drawing that reads it.
+            //
+            // Submission order puts this command buffer first, which orders execution and
+            // nothing else: an index or vertex buffer written here by vkCmdCopyBuffer is not
+            // guaranteed visible to a vkCmdDrawIndexed in the next buffer without a barrier.
+            // Images already carry their own, inside the upload; buffers had none at all.
+            //
+            // Missing since the backend was written, and found only when synchronisation
+            // validation went on for the upload work. This driver was ordering them anyway.
+            var ready = new MemoryBarrier
+            {
+                SType = StructureType.MemoryBarrier,
+                SrcAccessMask = AccessFlags.TransferWriteBit,
+                DstAccessMask = AccessFlags.IndexReadBit | AccessFlags.VertexAttributeReadBit
+                              | AccessFlags.UniformReadBit | AccessFlags.ShaderReadBit,
+            };
+            _vk.CmdPipelineBarrier(_setupCmd,
+                PipelineStageFlags.TransferBit,
+                PipelineStageFlags.VertexInputBit | PipelineStageFlags.VertexShaderBit
+                    | PipelineStageFlags.FragmentShaderBit,
+                0, 1, &ready, 0, null, 0, null);
             _vk.EndCommandBuffer(_setupCmd);
             buffers[count++] = _setupCmd;      // transfers first: the drawing reads what they wrote
             _setupStarted = false;
@@ -287,7 +328,15 @@ public sealed unsafe partial class VulkanGlDevice
         int drawn = 0;
         foreach (ref readonly var t in tiles)
         {
-            if (!_textures.TryGetValue(t.Texture, out var colour)) continue;
+            if (!_textures.TryGetValue(t.Texture, out var colour))
+            {
+                // A tile the engine chose and this device cannot draw. With uploads on a worker
+                // this is the failure to watch for: the handle exists but its pixels have not
+                // landed, the tile stops borrowing its coarser ancestor, and a hole opens where
+                // it used to be. IsTextureReady exists to keep this at zero.
+                TilesSkippedForMissingTexture++;
+                continue;
+            }
             var overlay = t.Overlay != 0 && _textures.TryGetValue(t.Overlay, out var o) ? o : _blankOverlay;
             var vector = t.Vector != 0 && _textures.TryGetValue(t.Vector, out var vt) ? vt : _blankOverlay;
 

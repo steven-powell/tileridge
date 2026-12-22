@@ -38,6 +38,9 @@ bool buildingsCastShadows = false;
 bool buildingsReceiveShadows = false;
 int presetRefusals = 0;
 int capabilityLies = 0;
+long skippedTiles = 0;
+bool stillViewCovered = false, stillViewIdled = false;
+double inlineFramePan = 0, queueFramePan = 0, inlinePerTexture = 0, queuePerTexture = 0;
 bool qualityTraces = false, balancedTraces = true, presetDrawsFacades = false;
 bool sunlitWallsStayLit = false;
 double receivedFraction = 0, noonSelfShadow = 0;
@@ -190,7 +193,12 @@ static void Settle(TileRidgeEngine engine, int w, int h, double seconds)
     while (clock.Elapsed.TotalSeconds < seconds)
     {
         var s = engine.RenderFrame(0, w, h, 1.0, 1 / 60.0);
-        if (s.TilesInFlight == 0 && s.TilesUploaded == 0 && s.TilesSelected > 0 && s.TilesDrawn >= s.TilesSelected)
+        // TextureUploadsPending as well as the tile counts: with uploads on a worker, a tile
+        // whose pixels are still in flight draws its coarser ancestor, so every count above can
+        // say settled while the picture is still about to change under it. A capture taken then
+        // is a capture of a different picture from the one the other backend took.
+        if (s.TilesInFlight == 0 && s.TilesUploaded == 0 && s.TilesSelected > 0
+            && s.TilesDrawn >= s.TilesSelected && engine.TextureUploadsPending == 0)
         { if (++quiet > 20) break; }
         else quiet = 0;
         Thread.Sleep(10);
@@ -591,10 +599,17 @@ var vkPixels = new byte[Width * Height * 4];
         // Both passes in one process, against the same disk cache and the same warmed driver.
         // Measured across two runs instead, the pool looked twice as good as it is: the second
         // run had a warm tile cache and was doing less work of every kind.
-        foreach (var pooling in new[] { false, true })
+        //
+        // The order is deliberately not fixed: an A then B that always runs in that order
+        // measures warm-up as well as the change, so the second time round it runs B then A.
+        var passes = new[] { (Pool: false, Queue: false), (Pool: true, Queue: false),
+                             (Pool: true, Queue: true),  (Pool: true, Queue: false) };
+        foreach (var (pooling, queue) in passes)
         {
             device.MaxPooledImages = pooling ? 192 : 0;
+            device.UseTransferQueue = queue;
             device.ResetImagePoolCounts();
+            device.ResetSkippedTileCount();
             engine.ClearCache();
             // Back to the same place each pass, because 240 drags move a long way and the two
             // passes would otherwise be over different ground.
@@ -620,16 +635,66 @@ var vkPixels = new byte[Width * Height * 4];
                 frames++;
             }
             var imagePool = device.ImagePoolCounts;
-            Console.WriteLine($"  image pool {(pooling ? "on " : "off")}: {uploads} textures over {frames} frames,"
-                + $" {wall / frames:F2} ms a frame in all");
+            var queueCounts = device.UploadQueueCounts;
+            Console.WriteLine($"  pool {(pooling ? "on " : "off")} queue {(queue ? "on " : "off")}:"
+                + $" {uploads} textures over {frames} frames, {wall / frames:F2} ms a frame in all");
             Console.WriteLine($"      calling thread inside CreateTexture : {cpuTotal / frames:F2} ms a frame"
                 + $"  ({(uploads > 0 ? cpuTotal / uploads : 0):F3} ms each)");
             Console.WriteLine($"        vkCreateImage + vkAllocateMemory  : {allocTotal / frames:F2} ms a frame");
             Console.WriteLine($"        the copy into staging memory      : {stageTotal / frames:F2} ms a frame");
             Console.WriteLine($"      waiting for the previous frame      : {waitTotal / frames:F2} ms a frame");
             Console.WriteLine($"      images created {imagePool.Allocations}, reused {imagePool.Reuses}");
+            if (queue)
+            {
+                Console.WriteLine($"      worker published {queueCounts.Published}, cancelled in flight {queueCounts.Cancelled}");
+                queueFramePan = wall / frames;
+                queuePerTexture = uploads > 0 ? cpuTotal / uploads : 0;
+            }
+            else
+            {
+                inlineFramePan = wall / frames;
+                inlinePerTexture = uploads > 0 ? cpuTotal / uploads : 0;
+            }
+            // Zero whether the queue is on or off. With it on this is the check that earns its
+            // keep: a tile whose upload has not landed must go on borrowing its coarser
+            // ancestor, and if it does not, a hole opens where it used to be.
+            Console.WriteLine($"      tiles the device could not draw: {device.TilesSkippedForMissingTexture}");
+            if (device.TilesSkippedForMissingTexture > 0) skippedTiles += device.TilesSkippedForMissingTexture;
         }
         device.MaxPooledImages = 192;
+
+        // ---- a still view, with uploads on the worker ----
+        //
+        // The failure mode this is for: nothing draws when the worker's fence signals. On a host
+        // that only draws when asked, the frame that would show the last tile to arrive never
+        // happens, and the map stops half covered with no way to tell why. So: a cold cache, a
+        // camera that does not move, and frames drawn only while the engine keeps asking for
+        // them. It has to reach full coverage, and then it has to stop.
+        device.UseTransferQueue = true;
+        engine.ClearCache();
+        var asked = false;
+        void OnAsk() => asked = true;
+        engine.InvalidateRequested += OnAsk;
+        asked = true;
+        var onDemandFrames = 0;
+        FrameStats stats = default;
+        while (asked && onDemandFrames < 3000)
+        {
+            asked = false;
+            stats = engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+            onDemandFrames++;
+            Thread.Sleep(2);
+        }
+        engine.InvalidateRequested -= OnAsk;
+        stillViewCovered = stats.TilesSelected > 0 && stats.TilesDrawn >= stats.TilesSelected
+                           && engine.TextureUploadsPending == 0;
+        stillViewIdled = !asked;
+        Console.WriteLine($"  a still view on a draw-when-asked host: {onDemandFrames} frames,"
+            + $" {stats.TilesDrawn}/{stats.TilesSelected} tiles drawn,"
+            + $" {engine.TextureUploadsPending} uploads still in flight,"
+            + $" {(stillViewIdled ? "then it went quiet" : "STILL ASKING")}");
+
+        device.UseTransferQueue = false;
     }
 
     if (scene && context.SupportsRayQuery)
@@ -1049,6 +1114,14 @@ if (scene)
     Console.WriteLine($"  buffer pool: {pool.Allocations} allocations, {pool.Reuses} reuses");
     engine.ShutdownGl();
 }
+// Destroying the device, here rather than when the using block at the top of the file ends.
+// That is where the validation layer reports every object nobody freed, and reading the counts
+// before it meant the one place leaks are named never reached them.
+var errorsBeforeTeardown = context.ValidationErrors;
+context.Dispose();
+var leakErrors = context.ValidationErrors - errorsBeforeTeardown;
+Console.WriteLine($"teardown: {leakErrors} validation error(s) while the device was destroyed");
+
 Console.WriteLine(context.ValidationLayerMissing
     ? "validation: NOT RUN — VK_LAYER_KHRONOS_validation is not installed on this machine. "
       + "Install the Vulkan SDK to have the checks below actually mean something."
@@ -1193,6 +1266,20 @@ if (scene)
     // Outside the ray-query gate on purpose: a device that cannot trace is the case where a
     // preset is most likely to ask for something and be refused, and TILERIDGE_VK_NO_RAYQUERY=1
     // is the only way to stand in front of one here.
+    if (uploadsPerFrame > 0)
+    {
+        failures += Check("a still view fills in and then goes quiet, with uploads on the worker",
+            stillViewCovered && stillViewIdled,
+            stillViewCovered
+                ? (stillViewIdled ? "fully covered, then idle" : "fully covered but still asking for frames")
+                : "never reached full coverage");
+        failures += Check("no tile is ever left undrawn for want of its texture",
+            skippedTiles == 0,
+            skippedTiles == 0 ? "every tile the engine chose was drawable"
+                              : $"{skippedTiles} tile(s) had a handle this device did not know");
+        Console.WriteLine($"  uploads inline {inlineFramePan:F2} ms a frame ({inlinePerTexture:F3} ms a texture),"
+            + $" on the worker {queueFramePan:F2} ms ({queuePerTexture:F3} ms a texture)");
+    }
     failures += Check("the capability record tells the truth about every feature",
         capabilityLies == 0,
         capabilityLies == 0 ? "what it claims is what asking gets" : $"{capabilityLies} feature(s) disagree");

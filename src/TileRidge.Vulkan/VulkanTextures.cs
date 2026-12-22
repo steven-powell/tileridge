@@ -120,15 +120,26 @@ public sealed unsafe partial class VulkanGlDevice
         var h = Math.Max(height, 1);
         var mips = (uint)(Math.Floor(Math.Log2(Math.Max(w, h))) + 1);
 
-        var reused = TryTakePooledImage(w, h, mips, out var pooled);
-        if (reused)
+        var texture = TakeOrCreateImage(w, h, mips);
+        UploadFromStaging(texture.Image, w, h, mips, rgba);
+        UploadsThisFrame++;
+        UploadCpuMs += System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        return texture;
+    }
+
+    /// <summary>
+    /// An image, its memory and its view, out of the pool where there is one to be had.
+    ///
+    /// Shared by the inline path and the worker path rather than copied into both: the pool and
+    /// the allocator are only safe from the render thread, and this is the part of making a
+    /// texture that touches them.
+    /// </summary>
+    private GpuTexture TakeOrCreateImage(int w, int h, uint mips)
+    {
+        var allocFrom = System.Diagnostics.Stopwatch.GetTimestamp();
+        if (TryTakePooledImage(w, h, mips, out var pooled))
         {
-            // Everything below creates the image, its memory and its view; a pooled one already
-            // has all three. The upload itself is unchanged: it barriers from UNDEFINED, which
-            // throws away whatever the image held before.
-            UploadFromStaging(pooled.Image, w, h, mips, rgba);
-            UploadsThisFrame++;
-            UploadCpuMs += System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            UploadAllocMs += System.Diagnostics.Stopwatch.GetElapsedTime(allocFrom).TotalMilliseconds;
             return pooled;
         }
         _imageAllocations++;
@@ -148,7 +159,6 @@ public sealed unsafe partial class VulkanGlDevice
             SharingMode = SharingMode.Exclusive,
             InitialLayout = ImageLayout.Undefined,
         };
-        var allocFrom = System.Diagnostics.Stopwatch.GetTimestamp();
         VulkanContext.Check(_vk.CreateImage(_c.Device, &ici, null, out var image), "vkCreateImage");
         _vk.GetImageMemoryRequirements(_c.Device, image, out var req);
         var ai = new MemoryAllocateInfo
@@ -159,9 +169,6 @@ public sealed unsafe partial class VulkanGlDevice
         };
         VulkanContext.Check(_vk.AllocateMemory(_c.Device, &ai, null, out var memory), "vkAllocateMemory");
         VulkanContext.Check(_vk.BindImageMemory(_c.Device, image, memory, 0), "vkBindImageMemory");
-        UploadAllocMs += System.Diagnostics.Stopwatch.GetElapsedTime(allocFrom).TotalMilliseconds;
-
-        UploadFromStaging(image, w, h, mips, rgba);
 
         var vci = new ImageViewCreateInfo
         {
@@ -172,9 +179,8 @@ public sealed unsafe partial class VulkanGlDevice
             SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, mips, 0, 1),
         };
         VulkanContext.Check(_vk.CreateImageView(_c.Device, &vci, null, out var view), "vkCreateImageView");
+        UploadAllocMs += System.Diagnostics.Stopwatch.GetElapsedTime(allocFrom).TotalMilliseconds;
 
-        UploadsThisFrame++;
-        UploadCpuMs += System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         return new GpuTexture { Image = image, View = view, Memory = memory, MipLevels = mips, Width = w, Height = h };
     }
 
@@ -192,8 +198,16 @@ public sealed unsafe partial class VulkanGlDevice
         var stageFrom = System.Diagnostics.Stopwatch.GetTimestamp();
         var staging = _alloc.Stage(rgba);
         UploadStageMs += System.Diagnostics.Stopwatch.GetElapsedTime(stageFrom).TotalMilliseconds;
-        var cmd = SetupCommands();
+        RecordUpload(SetupCommands(), image, w, h, mips, staging);
+    }
 
+    /// <summary>
+    /// The commands themselves, into whichever buffer is passed: the frame's setup buffer on the
+    /// inline path, the worker's own on the other. Identical either way, deliberately — this is
+    /// the part that would otherwise exist twice and drift.
+    /// </summary>
+    private void RecordUpload(CommandBuffer cmd, Image image, int w, int h, uint mips, in GpuBuffer staging)
+    {
         // Whole chain to TRANSFER_DST, then level 0 receives the upload.
         Barrier(cmd, image, ImageAspectFlags.ColorBit, 0, mips,
             ImageLayout.Undefined, ImageLayout.TransferDstOptimal,

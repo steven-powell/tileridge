@@ -378,6 +378,20 @@ One `IGlDevice` interface, three implementations, one set of shaders.
 `tools/TileRidge.VulkanCheck` renders the same view with both desktop backends and compares them
 pixel by pixel with the validation layer on, which is what keeps them in step.
 
+On Vulkan, tiles are uploaded from a worker thread on a second queue, and the images they go
+into are pooled rather than allocated one per tile. Over a travel pan that is 10.0 ms a frame
+down to 7.5. Both are on by default and both have a switch:
+
+```csharp
+var vk = (VulkanGlDevice)engine.Device!;
+vk.UseTransferQueue = false;   // upload on the drawing thread instead
+vk.MaxPooledImages = 0;        // and allocate an image per tile
+```
+
+The worker is used only where the graphics queue family offers a second queue; otherwise uploads
+go inline. A tile whose pixels have not landed goes on borrowing its coarser ancestor, so nothing
+blinks while one is in flight.
+
 The Vulkan control needs its host in Vulkan rendering mode: Avalonia's default ANGLE/Direct3D 11
 compositor accepts no Vulkan image handle, so the sample puts Avalonia into
 `Win32RenderingMode.Vulkan` itself, and the control says why it cannot start rather than leaving a

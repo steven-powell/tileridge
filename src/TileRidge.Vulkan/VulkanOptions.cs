@@ -271,6 +271,9 @@ public sealed unsafe partial class VulkanGlDevice
     public void Dispose()
     {
         if (_c.Device.Handle == 0) return;
+        // Before vkDeviceWaitIdle, not after: the worker can be submitting while this runs, and
+        // waiting for a device that is still being given work is a race rather than a wait.
+        StopUploadWorker();
         _vk.DeviceWaitIdle(_c.Device);
 
         foreach (var destroy in _retirePending) destroy();

@@ -181,6 +181,16 @@ public sealed class TileRidgeEngine : IDisposable
 
     public GlCapabilities? Capabilities => _device?.Capabilities;
 
+    /// <summary>
+    /// Textures handed to the backend whose pixels have not reached the card yet. Zero on a
+    /// backend that uploads inline.
+    ///
+    /// Worth asking before taking a picture: a view can look settled — every tile selected is
+    /// drawn, because one whose upload is still in flight goes on borrowing its coarser
+    /// ancestor — while the picture is still about to change.
+    /// </summary>
+    public int TextureUploadsPending => _device?.TextureUploadsPending ?? 0;
+
     /// <summary>The backend in use: Silk.NET on the desktop, WebGL in the browser.</summary>
     public IGlDevice? Device => _device;
 

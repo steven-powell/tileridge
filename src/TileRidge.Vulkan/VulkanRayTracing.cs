@@ -426,6 +426,7 @@ public sealed unsafe partial class VulkanGlDevice
 
         // Into the frame's setup buffer, which runs before any drawing in the same submission.
         var cmd = SetupCommands();
+        GeometryReadyBarrier(cmd);
         accel.CmdBuildAccelerationStructures(cmd, 1, &info, &ranges);
         BuildBarrier(cmd);
         // The scratch is only read during the build, which this frame's submit covers.
@@ -536,6 +537,9 @@ public sealed unsafe partial class VulkanGlDevice
         var ranges = &range;
 
         var cmd = SetupCommands();
+        // The instance descriptions were written through a mapped pointer on the host this
+        // frame; the build reads them on the device.
+        GeometryReadyBarrier(cmd);
         accel.CmdBuildAccelerationStructures(cmd, 1, &info, &ranges);
         BuildBarrier(cmd);
     }
@@ -686,6 +690,31 @@ public sealed unsafe partial class VulkanGlDevice
     }
 
     /// <summary>One build must finish before the next reads its scratch, or the top level reads it.</summary>
+    /// <summary>
+    /// Makes the geometry a build is about to read visible to it.
+    ///
+    /// The vertex positions and the instance descriptions are written by vkCmdCopyBuffer into
+    /// the same command buffer the build goes into, and a build reads them as device memory
+    /// rather than as a vertex input, so nothing orders the two on its own.
+    ///
+    /// Missing since acceleration structures went in, and found only when synchronisation
+    /// validation was switched on for the upload work: the ordinary checks say nothing about
+    /// whether a read sees a write, and this driver happened to be ordering them anyway.
+    /// </summary>
+    private void GeometryReadyBarrier(CommandBuffer cmd)
+    {
+        var barrier = new MemoryBarrier
+        {
+            SType = StructureType.MemoryBarrier,
+            SrcAccessMask = AccessFlags.TransferWriteBit | AccessFlags.HostWriteBit,
+            DstAccessMask = AccessFlags.AccelerationStructureReadBitKhr | AccessFlags.ShaderReadBit,
+        };
+        _vk.CmdPipelineBarrier(cmd,
+            PipelineStageFlags.TransferBit | PipelineStageFlags.HostBit,
+            PipelineStageFlags.AccelerationStructureBuildBitKhr,
+            0, 1, &barrier, 0, null, 0, null);
+    }
+
     private void BuildBarrier(CommandBuffer cmd)
     {
         var barrier = new MemoryBarrier
@@ -791,6 +820,7 @@ public sealed unsafe partial class VulkanGlDevice
 
             // Built and waited for one at a time: this is measuring a build, not a pipeline.
             var cmd = BeginOneOff();
+            GeometryReadyBarrier(cmd);
             accel.CmdBuildAccelerationStructures(cmd, 1, &info, &ranges);
             EndOneOff(cmd);
 

@@ -112,6 +112,25 @@ public interface IGlDevice : IDisposable
     void CreateResources(TerrainGrid grid);
 
     uint CreateTexture(int width, int height, ReadOnlySpan<byte> rgba);
+
+    /// <summary>
+    /// Whether a handle from <see cref="CreateTexture"/> can be drawn with yet.
+    /// 
+    /// True immediately on a backend that uploads inline, which is why the default says so. A
+    /// backend that uploads on another thread hands back a handle before the pixels have
+    /// reached the card, and a tile holding one of those has to go on borrowing its coarser
+    /// ancestor — without this it would stop borrowing, find nothing to draw, and blink to
+    /// background for a frame or two every time a tile arrived.
+    /// </summary>
+    bool IsTextureReady(uint handle) => true;
+
+    /// <summary>
+    /// Textures handed out but not yet on the card. Zero on a backend that uploads inline.
+    ///
+    /// Reported so the engine keeps asking for frames while uploads are in flight: on a host
+    /// that draws only when asked, nothing would redraw when the last one landed.
+    /// </summary>
+    int TextureUploadsPending => 0;
     void DeleteTexture(uint handle);
 
     /// <summary>A per-tile terrain buffer of interleaved (height, dh/du, dh/dv).</summary>

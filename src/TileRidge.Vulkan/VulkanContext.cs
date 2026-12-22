@@ -29,6 +29,15 @@ public sealed unsafe class VulkanContext : IDisposable
     /// vkCmdBlitImage and blitting needs graphics.
     /// </summary>
     public uint QueueFamilyCount = 1;
+
+    /// <summary>A second queue from the graphics family, for uploading off the drawing thread.</summary>
+    public Queue TransferQueue;
+
+    /// <summary>
+    /// False where the family offers only one queue, which is common enough to have a fallback
+    /// for: uploads then go inline on the drawing thread as they always did.
+    /// </summary>
+    public bool HasTransferQueue;
     public KhrExternalMemoryWin32 MemWin32 = null!;
     public KhrExternalSemaphoreWin32 SemWin32 = null!;
     public KhrPushDescriptor PushDescriptor = null!;
@@ -139,9 +148,22 @@ public sealed unsafe class VulkanContext : IDisposable
             : Array.Empty<string>();
         var layerPtr = layers.Length > 0 ? (byte**)SilkMarshal.StringArrayToPtr(layers) : null;
 
+        // Synchronization validation, which the layer does not run unless asked. The ordinary
+        // checks say nothing about whether one queue's writes are visible to another's reads,
+        // and uploading on a second queue is exactly that question.
+        var syncValidation = stackalloc ValidationFeatureEnableEXT[1]
+            { ValidationFeatureEnableEXT.SynchronizationValidationExt };
+        var validationFeatures = new ValidationFeaturesEXT
+        {
+            SType = StructureType.ValidationFeaturesExt,
+            EnabledValidationFeatureCount = 1,
+            PEnabledValidationFeatures = syncValidation,
+        };
+
         var ici = new InstanceCreateInfo
         {
             SType = StructureType.InstanceCreateInfo,
+            PNext = layers.Length > 0 ? &validationFeatures : null,
             PApplicationInfo = &appInfo,
             EnabledExtensionCount = (uint)instExt.Length,
             PpEnabledExtensionNames = instExtPtr,
@@ -221,13 +243,21 @@ public sealed unsafe class VulkanContext : IDisposable
         QueueFamilyCount = families[QueueFamily].QueueCount;
 
         // ---- logical device ----
-        float priority = 1f;
+        // Two queues where the family has them: the second is for uploading on a worker thread
+        // while the first draws. Both from the graphics family rather than a transfer-only one,
+        // because the mip chain is built with vkCmdBlitImage and blitting needs graphics.
+        // Set TILERIDGE_VK_SINGLE_QUEUE=1 to make this device behave like one whose graphics
+        // family offers a single queue, which plenty do. The upload worker then has nowhere to
+        // submit and the inline path is used instead.
+        var oneQueueOnly = Environment.GetEnvironmentVariable("TILERIDGE_VK_SINGLE_QUEUE") == "1";
+        var queueCount = oneQueueOnly ? 1u : Math.Min(2u, QueueFamilyCount);
+        var priorities = stackalloc float[2] { 1.0f, 0.5f };
         var qci = new DeviceQueueCreateInfo
         {
             SType = StructureType.DeviceQueueCreateInfo,
             QueueFamilyIndex = QueueFamily,
-            QueueCount = 1,
-            PQueuePriorities = &priority,
+            QueueCount = queueCount,
+            PQueuePriorities = priorities,
         };
         // What is available, asked of the device rather than assumed.
         uint extCount = 0;
@@ -334,6 +364,11 @@ public sealed unsafe class VulkanContext : IDisposable
         SilkMarshal.Free((nint)devExtPtr);
 
         Api.GetDeviceQueue(Device, QueueFamily, 0, out Queue);
+        if (queueCount > 1)
+        {
+            Api.GetDeviceQueue(Device, QueueFamily, 1, out TransferQueue);
+            HasTransferQueue = true;
+        }
 
         if (!Api.TryGetDeviceExtension(Instance, Device, out MemWin32))
             throw new InvalidOperationException("VK_KHR_external_memory_win32 not available");
@@ -423,12 +458,32 @@ public sealed unsafe class VulkanContext : IDisposable
         if (r != Result.Success) throw new InvalidOperationException($"{what} failed: {r}");
     }
 
+    /// <summary>
+    /// Idempotent, so a caller can tear the device down at a chosen moment and still leave it in
+    /// a using. Destroying the device is where the validation layer reports every object that
+    /// was never freed, and that report is worth reading before the program ends rather than
+    /// after the counts have been printed.
+    /// </summary>
     public void Dispose()
     {
-        if (Device.Handle != 0) { Api.DeviceWaitIdle(Device); Api.DestroyDevice(Device, null); }
-        if (_debug is not null && _messenger.Handle != 0) _debug.DestroyDebugUtilsMessenger(Instance, _messenger, null);
-        _debug?.Dispose();
-        if (Instance.Handle != 0) Api.DestroyInstance(Instance, null);
-        Api.Dispose();
+        if (Device.Handle != 0)
+        {
+            Api.DeviceWaitIdle(Device);
+            Api.DestroyDevice(Device, null);
+            Device = default;
+        }
+        if (_debug is not null && _messenger.Handle != 0)
+        {
+            _debug.DestroyDebugUtilsMessenger(Instance, _messenger, null);
+            _messenger = default;
+        }
+        if (Instance.Handle != 0)
+        {
+            _debug?.Dispose();
+            _debug = null;
+            Api.DestroyInstance(Instance, null);
+            Instance = default;
+            Api.Dispose();
+        }
     }
 }
