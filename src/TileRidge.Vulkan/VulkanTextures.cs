@@ -40,12 +40,98 @@ public sealed unsafe partial class VulkanGlDevice
         UploadCpuMs = 0; UploadAllocMs = 0; UploadStageMs = 0; UploadsThisFrame = 0;
     }
 
+    // ---- the image pool ------------------------------------------------------
+    //
+    // Measured on a 240-frame travel pan with the cap binding: 0.357 ms of calling-thread time
+    // per texture, of which 0.154 ms is vkCreateImage and vkAllocateMemory. Tiles are all the
+    // same size, so almost every one of those allocations is for an image identical to one the
+    // renderer threw away a moment ago.
+    //
+    // Safe because a texture only reaches DestroyTexture through Retire, which runs two frames
+    // after the delete and behind the frame fence: by then nothing is sampling it. And the
+    // upload barriers it straight from UNDEFINED, which discards whatever was in it.
+    private readonly Dictionary<(int W, int H, uint Mips), Stack<GpuTexture>> _imagePool = new();
+    private int _pooledImages;
+    private long _imageAllocations, _imageReuses;
+
+    /// <summary>How many images were created, and how many came back out of the pool.</summary>
+    public (long Allocations, long Reuses) ImagePoolCounts => (_imageAllocations, _imageReuses);
+
+    /// <summary>
+    /// How many images to keep for reuse. A tile with its mip chain is about 350 KB, so the
+    /// default is a ceiling on roughly 67 MB — enough to cover the churn of a pan without
+    /// holding a cache of its own. Zero switches the pool off, which is how it is measured
+    /// against itself in the same process rather than across two runs.
+    /// </summary>
+    public int MaxPooledImages
+    {
+        get => _maxPooledImages;
+        set
+        {
+            _maxPooledImages = Math.Max(0, value);
+            if (_pooledImages > _maxPooledImages) DrainImagePool();
+        }
+    }
+    private int _maxPooledImages = 192;
+
+    public void ResetImagePoolCounts() { _imageAllocations = 0; _imageReuses = 0; }
+
+    private bool TryTakePooledImage(int w, int h, uint mips, out GpuTexture texture)
+    {
+        if (_imagePool.TryGetValue((w, h, mips), out var stack) && stack.Count > 0)
+        {
+            texture = stack.Pop();
+            _pooledImages--;
+            _imageReuses++;
+            return true;
+        }
+        texture = default;
+        return false;
+    }
+
+    private bool TryReturnPooledImage(in GpuTexture t)
+    {
+        if (_pooledImages >= _maxPooledImages || t.Image.Handle == 0 || t.View.Handle == 0) return false;
+        var key = (t.Width, t.Height, t.MipLevels);
+        if (!_imagePool.TryGetValue(key, out var stack)) _imagePool[key] = stack = new Stack<GpuTexture>();
+        stack.Push(t);
+        _pooledImages++;
+        return true;
+    }
+
+    private void DrainImagePool()
+    {
+        foreach (var stack in _imagePool.Values)
+            while (stack.Count > 0)
+            {
+                var t = stack.Pop();
+                if (t.View.Handle != 0) _vk.DestroyImageView(_c.Device, t.View, null);
+                if (t.Image.Handle != 0) _vk.DestroyImage(_c.Device, t.Image, null);
+                if (t.Memory.Handle != 0) _vk.FreeMemory(_c.Device, t.Memory, null);
+            }
+        _imagePool.Clear();
+        _pooledImages = 0;
+    }
+
     private GpuTexture CreateTextureInternal(int width, int height, ReadOnlySpan<byte> rgba)
     {
         var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var w = Math.Max(width, 1);
         var h = Math.Max(height, 1);
         var mips = (uint)(Math.Floor(Math.Log2(Math.Max(w, h))) + 1);
+
+        var reused = TryTakePooledImage(w, h, mips, out var pooled);
+        if (reused)
+        {
+            // Everything below creates the image, its memory and its view; a pooled one already
+            // has all three. The upload itself is unchanged: it barriers from UNDEFINED, which
+            // throws away whatever the image held before.
+            UploadFromStaging(pooled.Image, w, h, mips, rgba);
+            UploadsThisFrame++;
+            UploadCpuMs += System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            return pooled;
+        }
+        _imageAllocations++;
 
         var ici = new ImageCreateInfo
         {
@@ -75,6 +161,34 @@ public sealed unsafe partial class VulkanGlDevice
         VulkanContext.Check(_vk.BindImageMemory(_c.Device, image, memory, 0), "vkBindImageMemory");
         UploadAllocMs += System.Diagnostics.Stopwatch.GetElapsedTime(allocFrom).TotalMilliseconds;
 
+        UploadFromStaging(image, w, h, mips, rgba);
+
+        var vci = new ImageViewCreateInfo
+        {
+            SType = StructureType.ImageViewCreateInfo,
+            Image = image,
+            ViewType = ImageViewType.Type2D,
+            Format = Format.R8G8B8A8Unorm,
+            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, mips, 0, 1),
+        };
+        VulkanContext.Check(_vk.CreateImageView(_c.Device, &vci, null, out var view), "vkCreateImageView");
+
+        UploadsThisFrame++;
+        UploadCpuMs += System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+        return new GpuTexture { Image = image, View = view, Memory = memory, MipLevels = mips, Width = w, Height = h };
+    }
+
+
+    /// <summary>
+    /// Puts the pixels into level 0 and blits the mip chain out of it, into the frame's setup
+    /// command buffer, which runs before any drawing in the same submission.
+    ///
+    /// Split out so a pooled image takes exactly this path and nothing else: an image that comes
+    /// back from the pool needs the upload but not the creation, and leaving the two tangled is
+    /// how one of them ends up subtly different from the other.
+    /// </summary>
+    private void UploadFromStaging(Image image, int w, int h, uint mips, ReadOnlySpan<byte> rgba)
+    {
         var stageFrom = System.Diagnostics.Stopwatch.GetTimestamp();
         var staging = _alloc.Stage(rgba);
         UploadStageMs += System.Diagnostics.Stopwatch.GetElapsedTime(stageFrom).TotalMilliseconds;
@@ -130,20 +244,6 @@ public sealed unsafe partial class VulkanGlDevice
             ImageLayout.TransferDstOptimal, ImageLayout.ShaderReadOnlyOptimal,
             AccessFlags.TransferWriteBit, AccessFlags.ShaderReadBit,
             PipelineStageFlags.TransferBit, PipelineStageFlags.FragmentShaderBit);
-
-        var vci = new ImageViewCreateInfo
-        {
-            SType = StructureType.ImageViewCreateInfo,
-            Image = image,
-            ViewType = ImageViewType.Type2D,
-            Format = Format.R8G8B8A8Unorm,
-            SubresourceRange = new ImageSubresourceRange(ImageAspectFlags.ColorBit, 0, mips, 0, 1),
-        };
-        VulkanContext.Check(_vk.CreateImageView(_c.Device, &vci, null, out var view), "vkCreateImageView");
-
-        UploadsThisFrame++;
-        UploadCpuMs += System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
-        return new GpuTexture { Image = image, View = view, Memory = memory, MipLevels = mips, Width = w, Height = h };
     }
 
     private void Barrier(CommandBuffer cmd, Image image, ImageAspectFlags aspect,
@@ -168,6 +268,11 @@ public sealed unsafe partial class VulkanGlDevice
 
     private void DestroyTexture(in GpuTexture t)
     {
+        // Back into the pool rather than destroyed, while there is room. This only runs through
+        // Retire, two frames after the delete and behind the frame fence, so the image is not
+        // being sampled by anything by the time it is offered for reuse.
+        if (TryReturnPooledImage(t)) return;
+
         if (t.View.Handle != 0) _vk.DestroyImageView(_c.Device, t.View, null);
         if (t.Image.Handle != 0) _vk.DestroyImage(_c.Device, t.Image, null);
         if (t.Memory.Handle != 0) _vk.FreeMemory(_c.Device, t.Memory, null);

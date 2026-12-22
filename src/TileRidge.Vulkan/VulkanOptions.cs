@@ -284,6 +284,10 @@ public sealed unsafe partial class VulkanGlDevice
         foreach (var b in _buffers.Values) _alloc.Destroy(b);
         foreach (var m in _meshes.Values) { _alloc.Destroy(m.Vertices); _alloc.Destroy(m.Indices); }
         _textures.Clear(); _buffers.Clear(); _meshes.Clear();
+        // After the loops above, not before: DestroyTexture hands an image back to the pool
+        // rather than destroying it, so every one of them is sitting in there by now. Without
+        // this the device teardown reports every pooled image as still alive.
+        DrainImagePool();
 
         _alloc.Destroy(_gridBuffer);
         _alloc.Destroy(_indexBuffer);

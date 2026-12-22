@@ -20,6 +20,15 @@ public sealed unsafe class VulkanContext : IDisposable
     public Device Device;
     public Queue Queue;
     public uint QueueFamily;
+
+    /// <summary>
+    /// How many queues the graphics family offers. Asked rather than assumed: a second queue for
+    /// transfers needs one, and plenty of drivers expose exactly one on this family.
+    ///
+    /// A transfer-only family is not an option here, because the mip chain is built with
+    /// vkCmdBlitImage and blitting needs graphics.
+    /// </summary>
+    public uint QueueFamilyCount = 1;
     public KhrExternalMemoryWin32 MemWin32 = null!;
     public KhrExternalSemaphoreWin32 SemWin32 = null!;
     public KhrPushDescriptor PushDescriptor = null!;
@@ -209,6 +218,7 @@ public sealed unsafe class VulkanContext : IDisposable
         for (uint i = 0; i < qn; i++)
             if ((families[i].QueueFlags & QueueFlags.GraphicsBit) != 0) { QueueFamily = i; break; }
         if (QueueFamily == uint.MaxValue) throw new InvalidOperationException("no graphics queue family");
+        QueueFamilyCount = families[QueueFamily].QueueCount;
 
         // ---- logical device ----
         float priority = 1f;
