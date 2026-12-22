@@ -17,6 +17,22 @@
     <Description>A headless renderer for TileRidge: flies a camera along a GeoJSON or GPX path and writes video frames, as PNGs or as raw RGBA on stdout for ffmpeg. OpenGL or Vulkan.</Description>
     <PackageTags>map;maps;3d;terrain;video;render;ffmpeg;opengl;vulkan;dotnet-tool;cli</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+
+    <!-- One package per platform, and a portable one for everything else, rather than a single
+         download carrying every platform's copy of Skia. `dotnet tool install TileRidge.Render`
+         reads the small pointer package, sees which runtime it is on and fetches only that one.
+         Installing a tool packaged this way needs the .NET 10 SDK or later.
+
+         Framework-dependent, not self-contained: the default for a RID-specific tool is to bundle
+         the runtime and trim it, and trimming a stack that resolves types by name the way Mapsui,
+         SkiaSharp and the GeoJSON reader do is not something to turn on untested. -->
+    <RuntimeIdentifiers>win-x64;win-arm64;osx-x64;osx-arm64;linux-x64;linux-arm64;linux-musl-x64;any</RuntimeIdentifiers>
+    <SelfContained>false</SelfContained>
+
+    <!-- The pointer package holds no assemblies, so there is nothing for a symbol package to
+         carry and NuGet fails rather than write an empty one. Each platform package still has
+         its own symbols. -->
+    <IncludeSymbols Condition="'$(RuntimeIdentifier)' == ''">false</IncludeSymbols>
   </PropertyGroup>
   <ItemGroup>
     <None Include="../../PACKAGE.md" Pack="true" PackagePath="README.md" Visible="false" />
@@ -37,8 +53,27 @@
     </ItemGroup>
   </Target>
 
+  <!-- The portable package is the fallback for a runtime with no package of its own, and it holds
+       every platform's native code at once. Linux is covered by its own packages instead: the
+       Skia build for Linux spans thirteen architectures and 138 MB, which would treble a download
+       that most people never take. So the portable package is a Windows and macOS one. -->
+  <Target Name="DropLinuxNativesFromPortablePackage" AfterTargets="ResolvePackageAssets"
+          Condition="'$(RuntimeIdentifier)' == '' or '$(RuntimeIdentifier)' == 'any'">
+    <ItemGroup>
+      <_LinuxNatives Include="@(RuntimeTargetsCopyLocalItems)"
+                     Condition="$([System.String]::Copy('%(Identity)').Replace('\','/').Contains('/runtimes/linux'))" />
+      <RuntimeTargetsCopyLocalItems Remove="@(_LinuxNatives)" />
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
     <PackageReference Include="SkiaSharp" Version="4.151.2" />
+    <!-- SkiaSharp pulls in the Windows and macOS native builds on its own, but not the Linux one,
+         so the tool used to install on Linux and die at the first tile it tried to decode. The
+         reference cannot be conditioned on the runtime: restore runs once, with none chosen.
+         The Linux packages each take the one architecture they are for; the portable package
+         drops all thirteen, below, rather than grow by 138 MB. -->
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux" Version="4.151.2" />
     <PackageReference Include="Silk.NET.Windowing" Version="2.23.0" />
     <PackageReference Include="Silk.NET.OpenGL" Version="2.23.0" />
   </ItemGroup>
@@ -46,7 +81,7 @@
     <!-- The baked cities ship beside the executable, exactly as they do beside the samples, so
          the city switch works from a published folder with no path to a repository. -->
     <Content Include="../../samples/Shared/cities/*.json" Link="cities/%(Filename)%(Extension)"
-             CopyToOutputDirectory="PreserveNewest" />
+             CopyToOutputDirectory="PreserveNewest" Pack="false" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/TileRidge.Core/TileRidge.Core.csproj" />
