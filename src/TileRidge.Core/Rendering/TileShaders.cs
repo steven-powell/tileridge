@@ -15,6 +15,7 @@ public static class TileShaders
         uniform vec4 uTileRect;       // xy = origin, zw = size, metres relative to the render origin
         uniform vec3 uColorUv;        // x = scale, yz = offset into the colour texture
         uniform vec3 uOverlayUv;      // same, for the overlay texture, which may sit at a different level
+        uniform vec3 uVectorUv;       // same, for the Mapsui vector layer
         uniform mat4 uViewProj;
         uniform float uUnitsPerMetre; // vertical scale, including Mercator stretch and exaggeration
         uniform float uSkirtDepth;    // metres to drop the skirt ring
@@ -23,6 +24,7 @@ public static class TileShaders
         uniform float uFadeEnd;
         out vec2 vUv;
         out vec2 vOverlayUv;
+        out vec2 vVectorUv;
         out vec3 vNormal;
         out float vFade;
         void main()
@@ -33,6 +35,8 @@ public static class TileShaders
                        uColorUv.z + (1.0 - aGrid.y) * uColorUv.x);
             vOverlayUv = vec2(uOverlayUv.y + aGrid.x * uOverlayUv.x,
                               uOverlayUv.z + (1.0 - aGrid.y) * uOverlayUv.x);
+            vVectorUv = vec2(uVectorUv.y + aGrid.x * uVectorUv.x,
+                             uVectorUv.z + (1.0 - aGrid.y) * uVectorUv.x);
             float h = (uBaseHeight + aTerrain.x - aGrid.z * uSkirtDepth) * uUnitsPerMetre;
 
             // Slope in world units per world unit: metres of rise per unit of tile, divided by
@@ -50,12 +54,15 @@ public static class TileShaders
     public const string Fragment = """
         in vec2 vUv;
         in vec2 vOverlayUv;
+        in vec2 vVectorUv;
         in vec3 vNormal;
         in float vFade;
         uniform sampler2D uTexture;
         uniform sampler2D uOverlay;
+        uniform sampler2D uVector;    // Mapsui's own vector layers, drawn by Mapsui into tiles
         uniform float uOpacity;
         uniform float uOverlayOpacity;
+        uniform float uVectorOpacity;
         uniform vec3 uLightDir;       // world space, unit length, surface towards the light
         uniform float uHillshade;     // 0 = off, 1 = full
         uniform float uDaylight;      // 1 by day, 0 at night
@@ -105,6 +112,13 @@ public static class TileShaders
 
             vec4 o = texture(uOverlay, vOverlayUv) * uOverlayOpacity;
             rgb = rgb * (1.0 - o.a) + o.rgb;
+
+            // Mapsui's vector layers last, so a polygon or a label the caller added sits on top of
+            // the road overlay rather than under it. Premultiplied like the overlay, and lit by
+            // neither the hillshade nor the night tint: it is the caller's own graphics, not ground.
+            vec4 v = texture(uVector, vVectorUv) * uVectorOpacity;
+            rgb = rgb * (1.0 - v.a) + v.rgb;
+
             fragColor = vec4(rgb, c.a * uOpacity * vFade);
         }
         """;

@@ -37,9 +37,28 @@ public class WebUniformLayoutTests
         Assert.Equal(26, FloatIndexOf(new SceneFrameUniforms { Daylight = Marker }));
 
     [Fact]
+    public void TheBrowserReadsTheVectorOpacityFromTheSlotTheStructPutsItIn() =>
+        Assert.Equal(25, FloatIndexOf(new TileFrameUniforms { VectorOpacity = Marker }));
+
+    [Fact]
     public void TheStructsAreTheSizeTheBrowserExpects()
     {
-        Assert.Equal(25 * 4, Unsafe.SizeOf<TileFrameUniforms>());
+        Assert.Equal(26 * 4, Unsafe.SizeOf<TileFrameUniforms>());
         Assert.Equal(27 * 4, Unsafe.SizeOf<SceneFrameUniforms>());
+    }
+
+    /// <summary>
+    /// The per-tile record is walked in JavaScript at a stride written out by hand, and every
+    /// field after a wrongly placed one is read from the neighbouring tile's record.
+    /// </summary>
+    [Fact]
+    public void TheBrowserWalksTheTileRecordsAtTheStrideTheStructHas() =>
+        Assert.Equal(20 * 4, Unsafe.SizeOf<TileDrawRecord>());
+
+    [Fact]
+    public void TheBrowserReadsTheVectorTextureFromTheSlotTheRecordPutsItIn()
+    {
+        var record = new TileDrawRecord { VectorU0 = Marker };
+        Assert.Equal(18, FloatIndexOf(record));
     }
 }

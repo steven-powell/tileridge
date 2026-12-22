@@ -236,7 +236,8 @@ export function createResources(vsSrc, fsSrc, gridData, indexData, stride) {
 
   for (const name of ['uTileRect','uColorUv','uOverlayUv','uViewProj','uUnitsPerMetre','uSkirtDepth',
                       'uBaseHeight','uFadeStart','uFadeEnd','uTexture','uOverlay','uOpacity',
-                      'uOverlayOpacity','uLightDir','uHillshade','uDaylight'])
+                      'uOverlayOpacity','uLightDir','uHillshade','uDaylight',
+                      'uVector','uVectorUv','uVectorOpacity'])
     u[name] = gl.getUniformLocation(program, name);
   return 1;
 }
@@ -358,10 +359,12 @@ export function endFrame() {
 export function drawTiles(frame, tiles, count) {
   if (!program || count === 0) return 0;
 
-  const f = new Float32Array(frame.slice().buffer);        // 16 matrix floats then 9 scalars
+  const f = new Float32Array(frame.slice().buffer);        // 16 matrix floats then 10 scalars
   const raw = tiles.slice();
-  const ints = new Uint32Array(raw.buffer, raw.byteOffset, count * 16);
-  const flts = new Float32Array(raw.buffer, raw.byteOffset, count * 16);
+  // Twenty floats a record, matching TileDrawRecord field for field. A field added anywhere but
+  // the end would shift every one after it, which is why they are only ever appended.
+  const ints = new Uint32Array(raw.buffer, raw.byteOffset, count * 20);
+  const flts = new Float32Array(raw.buffer, raw.byteOffset, count * 20);
 
   gl.enable(gl.DEPTH_TEST);
   gl.depthFunc(gl.LEQUAL);
@@ -374,6 +377,7 @@ export function drawTiles(frame, tiles, count) {
   gl.bindVertexArray(vao);
   gl.uniform1i(u.uTexture, 0);
   gl.uniform1i(u.uOverlay, 1);
+  gl.uniform1i(u.uVector, 2);
   gl.uniformMatrix4fv(u.uViewProj, false, f.subarray(0, 16));
   gl.uniform1f(u.uOpacity, f[16]);
   gl.uniform1f(u.uOverlayOpacity, f[17]);
@@ -381,17 +385,19 @@ export function drawTiles(frame, tiles, count) {
   gl.uniform3f(u.uLightDir, f[19], f[20], f[21]);
   gl.uniform1f(u.uFadeStart, f[22]);
   gl.uniform1f(u.uFadeEnd, f[23]);
-  // Appended last in TileFrameUniforms, so it reads one past the end of what used to be here.
+  // Appended in TileFrameUniforms, so each reads one past the end of what used to be here.
   gl.uniform1f(u.uDaylight, f[24]);
+  gl.uniform1f(u.uVectorOpacity, f[25]);
 
   let drawn = 0;
   for (let i = 0; i < count; i++) {
-    const o = i * 16;
-    const tex = ints[o], ov = ints[o + 1], hb = ints[o + 2];
+    const o = i * 20;
+    const tex = ints[o], ov = ints[o + 1], hb = ints[o + 2], vec = ints[o + 16];
     if (!tex) continue;
 
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, objs[tex]);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, ov ? objs[ov] : blankOverlay);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, vec ? objs[vec] : blankOverlay);
 
     gl.bindBuffer(gl.ARRAY_BUFFER, hb ? objs[hb] : flatHeights);
     gl.vertexAttribPointer(terrainAttrib, terrainStride, gl.FLOAT, false, terrainStride * 4, 0);
@@ -402,13 +408,15 @@ export function drawTiles(frame, tiles, count) {
     gl.uniform1f(u.uUnitsPerMetre, flts[o + 13]);
     gl.uniform1f(u.uSkirtDepth, flts[o + 14]);
     gl.uniform1f(u.uBaseHeight, flts[o + 15]);
+    gl.uniform3f(u.uVectorUv, flts[o + 17], flts[o + 18], flts[o + 19]);
 
     gl.drawElements(gl.TRIANGLES, indexCount, gl.UNSIGNED_SHORT, 0);
     drawn++;
   }
 
   gl.bindVertexArray(null);
-  gl.bindTexture(gl.TEXTURE_2D, null);
+  gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, null);
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, null);
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
   return drawn;
 }

@@ -941,6 +941,108 @@ SettleFully();
                       $"{engine.LastFrame.MarkersDrawn} still drawn");
 }
 
+// ---- Mapsui's own vector layers ----------------------------------------------------------
+//
+// Mapsui styles its vector layers with renderers this project does not reimplement, so they are
+// rendered by Mapsui into tiles and composited as a third raster layer. What can go wrong is not
+// that nothing draws: it is that the tiles are rendered for the wrong extent, in which case the
+// polygon lands somewhere off screen and the frame is identical to the one without it.
+//
+// So the measurement is where the change is. A polygon is placed on the view centre, and the
+// middle of the frame must change far more than the edges.
+Console.WriteLine();
+{
+    engine.SetTileSource(MapsuiInterop.OpenStreetMapSource(ua));
+    engine.ClearVectorSource();
+    engine.ClearOverlaySource();
+    engine.ClearCache();
+    engine.Camera.CenterX = amsterdam.X; engine.Camera.CenterY = amsterdam.Y;
+    engine.Camera.Resolution = 20; engine.Camera.Projection = ProjectionMode.Perspective;
+    engine.Camera.Pitch = 45; engine.Camera.Bearing = 0;
+    engine.SetTerrainEnabled(false);
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var withoutVectors = Path.Combine(outDir, "90-vector-off.png");
+    SavePng(gl, width, height, withoutVectors);
+    Console.WriteLine($"90-vector-off      {engine.LastFrame}");
+
+    // A Mapsui map of exactly the kind this renderer used to skip: a polygon with a fill and an
+    // outline, and a label. Nothing here is a TileLayer, so UnsupportedLayers returns all of it.
+    const double half = 1500;
+    var ring = new NetTopologySuite.Geometries.LinearRing(
+    [
+        new NetTopologySuite.Geometries.Coordinate(amsterdam.X - half, amsterdam.Y - half),
+        new NetTopologySuite.Geometries.Coordinate(amsterdam.X + half, amsterdam.Y - half),
+        new NetTopologySuite.Geometries.Coordinate(amsterdam.X + half, amsterdam.Y + half),
+        new NetTopologySuite.Geometries.Coordinate(amsterdam.X - half, amsterdam.Y + half),
+        new NetTopologySuite.Geometries.Coordinate(amsterdam.X - half, amsterdam.Y - half),
+    ]);
+    var zone = new Mapsui.Nts.GeometryFeature(new NetTopologySuite.Geometries.Polygon(ring));
+    zone.Styles.Add(new Mapsui.Styles.VectorStyle
+    {
+        Fill = new Mapsui.Styles.Brush(new Mapsui.Styles.Color(220, 30, 30, 170)),
+        Outline = new Mapsui.Styles.Pen(new Mapsui.Styles.Color(0, 0, 0), 4),
+    });
+    var pin = new Mapsui.Layers.PointFeature(amsterdam.X, amsterdam.Y);
+    pin.Styles.Add(new Mapsui.Styles.LabelStyle
+    {
+        Text = "ZONE A",
+        ForeColor = Mapsui.Styles.Color.White,
+        BackColor = new Mapsui.Styles.Brush(Mapsui.Styles.Color.Black),
+    });
+
+    var mapsuiMap = new Mapsui.Map();
+    mapsuiMap.Layers.Add(new Mapsui.Layers.MemoryLayer("zones") { Features = [zone, pin] });
+
+    var unsupported = mapsuiMap.UnsupportedLayers().Count;
+    using var vectors = new MapsuiVectorSource(mapsuiMap);
+    engine.SetVectorSource(vectors);
+
+    // One kick, then a pure on-demand settle: if the vector layer does not ask for its own
+    // frames it stops part-loaded, exactly as the road overlay must.
+    Volatile.Write(ref dirty, true);
+    var vectorFrames = SettleOnDemand();
+    var withVectors = Path.Combine(outDir, "91-vector-on.png");
+    SavePng(gl, width, height, withVectors);
+    Console.WriteLine($"91-vector-on       {engine.LastFrame}  settled in {vectorFrames} frames, "
+                      + $"{vectors.RenderCount} tiles rendered, {vectors.EmptyCount} empty, "
+                      + $"{unsupported} layer(s) Mapsui would otherwise have lost");
+
+    var changed = ChangedFraction(withVectors, withoutVectors);
+    var centreChanged = ChangedFractionInRegion(withVectors, withoutVectors, 0.30, 0.70);
+    var edgeChanged = ChangedFractionInRegion(withVectors, withoutVectors, 0.00, 0.12);
+    Console.WriteLine($"   changed: whole frame {changed:P2}, centre {centreChanged:P2}, edge {edgeChanged:P2}");
+
+    failures += Check("Mapsui's vector layers reach the screen",
+                      changed > 0.01, $"{changed:P2} of the frame changed");
+    failures += Check("the vector tiles land where the geometry is, not somewhere else",
+                      centreChanged > edgeChanged * 4 + 0.05,
+                      $"centre {centreChanged:P2} against edge {edgeChanged:P2}");
+    // Only the tiles the geometry touches may carry one. Let this layer borrow a coarser
+    // ancestor the way imagery does and every tile in the frame carries one, because they all
+    // fall back to the level-6 stand-in — whose few dark pixels then magnify into a smear
+    // sitting nowhere near the polygon. 42 of 42 before, 5 of 42 after.
+    failures += Check("only the tiles holding geometry carry a vector texture",
+                      engine.LastFrame.TilesWithVector > 0
+                      && engine.LastFrame.TilesWithVector < engine.LastFrame.TilesDrawn,
+                      $"{engine.LastFrame.TilesWithVector} of {engine.LastFrame.TilesDrawn} tiles carry one");
+    failures += Check("empty tiles are never uploaded",
+                      vectors.EmptyCount > 0 && engine.LastFrame.VectorTexturesCached < vectors.RenderCount,
+                      $"{vectors.EmptyCount} empty of {vectors.RenderCount} rendered, "
+                      + $"{engine.LastFrame.VectorTexturesCached} cached");
+
+    // And it comes off again, back to the frame it started from.
+    engine.ClearVectorSource();
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var removed = Path.Combine(outDir, "92-vector-removed.png");
+    SavePng(gl, width, height, removed);
+    var afterRemoval = ChangedFraction(removed, withoutVectors);
+    Console.WriteLine($"92-vector-removed  {engine.LastFrame}  {afterRemoval:P2} from the original");
+    failures += Check("clearing the source takes the vector layer off again",
+                      afterRemoval < 0.002, $"{afterRemoval:P2} of pixels still differ");
+}
+
 // ---- drawn shapes, draped on the terrain -------------------------------------------------
 //
 // The thing that can go wrong is not that a line fails to draw: it is that the line is placed at
@@ -2331,6 +2433,29 @@ static double ChangedFraction(string a, string b)
     long changed = 0, n = 0;
     for (int y = 0; y < ba.Height; y++)
         for (int x = 0; x < ba.Width; x++)
+        {
+            var p = ba.GetPixel(x, y); var q = bb.GetPixel(x, y);
+            if (Math.Abs(p.Red - q.Red) + Math.Abs(p.Green - q.Green) + Math.Abs(p.Blue - q.Blue) > 18) changed++;
+            n++;
+        }
+    return n == 0 ? 0 : (double)changed / n;
+}
+
+/// <summary>
+/// The same, over a band of the frame given as fractions of its width and height. A change that
+/// is everywhere says as little as no change at all: what shows a tile landing where its geometry
+/// is, rather than somewhere else, is the difference between the middle and the edges.
+/// </summary>
+static double ChangedFractionInRegion(string a, string b, double lo, double hi)
+{
+    using var ba = SKBitmap.Decode(a);
+    using var bb = SKBitmap.Decode(b);
+    if (ba is null || bb is null || ba.Width != bb.Width || ba.Height != bb.Height) return 0;
+    int x0 = (int)(ba.Width * lo), x1 = (int)(ba.Width * hi);
+    int y0 = (int)(ba.Height * lo), y1 = (int)(ba.Height * hi);
+    long changed = 0, n = 0;
+    for (int y = y0; y < y1; y++)
+        for (int x = x0; x < x1; x++)
         {
             var p = ba.GetPixel(x, y); var q = bb.GetPixel(x, y);
             if (Math.Abs(p.Red - q.Red) + Math.Abs(p.Green - q.Green) + Math.Abs(p.Blue - q.Blue) > 18) changed++;

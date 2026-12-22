@@ -18,6 +18,7 @@ layout(push_constant) uniform TilePush {
     vec4 colorUv;      // x = scale, yz = offset
     vec4 overlayUv;
     vec4 params;       // x = units per metre, y = skirt depth, z = base height
+    vec4 vectorUv;     // Mapsui's vector layer, on the same terms as the overlay
 } tile;
 
 layout(location = 0) out vec2 vUv;
@@ -25,6 +26,7 @@ layout(location = 1) out vec2 vOverlayUv;
 layout(location = 2) out vec3 vNormal;
 layout(location = 3) out float vFade;
 layout(location = 4) out vec3 vWorld;      // render-origin space, where a shadow ray starts
+layout(location = 5) out vec2 vVectorUv;
 
 void main()
 {
@@ -34,6 +36,8 @@ void main()
                tile.colorUv.z + (1.0 - aGrid.y) * tile.colorUv.x);
     vOverlayUv = vec2(tile.overlayUv.y + aGrid.x * tile.overlayUv.x,
                       tile.overlayUv.z + (1.0 - aGrid.y) * tile.overlayUv.x);
+    vVectorUv = vec2(tile.vectorUv.y + aGrid.x * tile.vectorUv.x,
+                     tile.vectorUv.z + (1.0 - aGrid.y) * tile.vectorUv.x);
     float h = (tile.params.z + aTerrain.x - aGrid.z * tile.params.y) * tile.params.x;
 
     vec2 slope = aTerrain.yz * tile.params.x / max(tile.rect.zw, vec2(1e-6));

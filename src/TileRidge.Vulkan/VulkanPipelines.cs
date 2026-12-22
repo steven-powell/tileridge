@@ -65,10 +65,11 @@ public sealed unsafe partial class VulkanGlDevice
         };
         VulkanContext.Check(_vk.CreateDescriptorSetLayout(_c.Device, &fci, null, out _tileFrameLayout), "frame layout");
 
-        // set 1: the two textures, pushed per draw. A pool would have to be sized for the worst
-        // frame and reset every frame; pushing has neither problem.
-        var texBindings = stackalloc DescriptorSetLayoutBinding[2];
-        for (uint i = 0; i < 2; i++)
+        // set 1: the three textures, pushed per draw — basemap, overlay and Mapsui's vector
+        // layer. A pool would have to be sized for the worst frame and reset every frame;
+        // pushing has neither problem.
+        var texBindings = stackalloc DescriptorSetLayoutBinding[3];
+        for (uint i = 0; i < 3; i++)
             texBindings[i] = new DescriptorSetLayoutBinding
             {
                 Binding = i,
@@ -80,7 +81,7 @@ public sealed unsafe partial class VulkanGlDevice
         {
             SType = StructureType.DescriptorSetLayoutCreateInfo,
             Flags = DescriptorSetLayoutCreateFlags.PushDescriptorBitKhr,
-            BindingCount = 2,
+            BindingCount = 3,
             PBindings = texBindings,
         };
         VulkanContext.Check(_vk.CreateDescriptorSetLayout(_c.Device, &tci, null, out _tileTextureLayout), "texture layout");
@@ -113,7 +114,7 @@ public sealed unsafe partial class VulkanGlDevice
         VulkanContext.Check(_vk.CreatePipelineLayout(_c.Device, &slci, null, out _sceneLayout), "scene pipeline layout");
     }
 
-    private const uint TilePushBytes = 64;     // four vec4
+    private const uint TilePushBytes = 80;     // five vec4
     private const uint ScenePushBytes = 112;   // mat4 plus three vec4
 
     /// <summary>

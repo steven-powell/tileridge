@@ -16,17 +16,19 @@ namespace TileRidge;
 public readonly record struct FrameStats(
     int TilesSelected, int TilesDrawn, int TilesUploaded, int TilesInFlight, int TexturesCached, double FrameMs,
     int OverlayTexturesCached = 0, int TilesWithOverlay = 0, FramePhases Phases = default,
-    int SceneInstancesDrawn = 0, int MarkersDrawn = 0, double? GpuMs = null)
+    int SceneInstancesDrawn = 0, int MarkersDrawn = 0, double? GpuMs = null,
+    int VectorTexturesCached = 0, int TilesWithVector = 0)
 {
     public override string ToString()
     {
         var overlay = OverlayTexturesCached > 0 ? $" ov {OverlayTexturesCached}" : "";
+        var vector = VectorTexturesCached > 0 ? $" vec {VectorTexturesCached}" : "";
         var scene = SceneInstancesDrawn > 0 ? $" obj {SceneInstancesDrawn}" : "";
         var pins = MarkersDrawn > 0 ? $" pin {MarkersDrawn}" : "";
         // Every other number here is CPU time. The GPU figure is shown separately, and only when
         // it was actually measured, so the two are never mistaken for each other.
         var gpu = GpuMs is { } g ? $" gpu {g:F1}ms" : "";
-        return $"sel {TilesSelected} drawn {TilesDrawn} up {TilesUploaded} fly {TilesInFlight} tex {TexturesCached}{overlay}{scene}{pins} {FrameMs:F1}ms{gpu}";
+        return $"sel {TilesSelected} drawn {TilesDrawn} up {TilesUploaded} fly {TilesInFlight} tex {TexturesCached}{overlay}{vector}{scene}{pins} {FrameMs:F1}ms{gpu}";
     }
 }
 
@@ -73,6 +75,7 @@ public sealed class TileRidgeEngine : IDisposable
     private bool _seaLevelClampInitialised;
     private readonly RasterLayer _base;
     private readonly RasterLayer _overlay;
+    private readonly RasterLayer _vector;
     private IReadOnlyList<SelectedTile> _selected = [];
     private SelectionKey _selectionKey;
     private bool _hasSelection;
@@ -150,6 +153,28 @@ public sealed class TileRidgeEngine : IDisposable
 
     /// <summary>True when an overlay source is set.</summary>
     public bool HasOverlay => _overlay.HasSource;
+
+    /// <summary>
+    /// Texture cache size for the Mapsui vector layer, in tiles. Smaller again than the overlay's:
+    /// every one of these tiles costs a Skia render rather than a fetch, so far fewer are asked for.
+    /// </summary>
+    public int VectorCacheSize { get; set; } = 256;
+
+    /// <summary>Drawn alpha of the Mapsui vector layer, 0..1, on the same terms as the overlay.</summary>
+    public float VectorOpacity
+    {
+        get => _vector.Opacity;
+        set
+        {
+            var v = Math.Clamp(value, 0f, 1f);
+            if (Math.Abs(v - _vector.Opacity) < 1e-6f) return;
+            _vector.Opacity = v;
+            InvalidateRequested?.Invoke();
+        }
+    }
+
+    /// <summary>True when a Mapsui vector source is set.</summary>
+    public bool HasVectorLayer => _vector.HasSource;
 
     /// <summary>Cap on texture uploads per frame, so an arrival burst cannot stall a frame.</summary>
     public int MaxUploadsPerFrame { get; set; } = 8;
@@ -273,6 +298,16 @@ public sealed class TileRidgeEngine : IDisposable
         // Overlay tiles are premultiplied on decode: linear filtering and mipmapping of straight
         // alpha drags antialiased road edges towards the RGB stored under the clear pixels.
         _overlay = new RasterLayer(ImageTileDecoder.DecodePremultiplied, OnTileReady) { Capacity = 256 };
+        // Mapsui's vector tiles are transparent PNGs like the overlay's, so premultiplied for the
+        // same reason: a label's antialiased edge otherwise drags towards whatever RGB sits under
+        // its clear pixels.
+        _vector = new RasterLayer(ImageTileDecoder.DecodePremultiplied, OnTileReady)
+        {
+            Capacity = 128,
+            // Drawn content, not photographed: a coarse ancestor stretched over a tile puts a
+            // polygon's outline hundreds of metres from the polygon.
+            BorrowsCoarserTiles = false,
+        };
         _terrainProvider = new TerrainProvider(TerrainOptions);
         BuildingTiles = new BuildingTileLayer(OnTileReady);
         _terrainProvider.HeightsChanged += OnTileReady;
@@ -295,6 +330,9 @@ public sealed class TileRidgeEngine : IDisposable
 
     /// <summary>The transparent layer drawn over the basemap, when one is set.</summary>
     public RasterLayer OverlayLayer => _overlay;
+
+    /// <summary>Mapsui's own vector layers, rendered into tiles, when a source is set.</summary>
+    public RasterLayer VectorLayer => _vector;
 
     /// <summary>
     /// Supplies elevation and switches the ground from a plane to a displaced mesh.
@@ -367,6 +405,24 @@ public sealed class TileRidgeEngine : IDisposable
 
     /// <summary>Removes the overlay. Its textures are released on the next frame.</summary>
     public void ClearOverlaySource() => SetOverlaySource(null);
+
+    /// <summary>
+    /// Draws Mapsui's own vector layers — geometry, labels, symbols — over the map, as a third
+    /// raster layer composited in the same pass. Pass a
+    /// <see cref="Interop.MapsuiVectorSource"/> built from the Mapsui map whose layers they are.
+    ///
+    /// It is a slot of its own rather than the overlay's, so a map can show streamed road labels
+    /// and the caller's own vector layers at once. Selection still runs against the basemap, so
+    /// this source has to share the basemap's quadtree.
+    /// </summary>
+    public void SetVectorSource(ITileByteSource? source)
+    {
+        _vector.SetSource(source);
+        InvalidateRequested?.Invoke();
+    }
+
+    /// <summary>Removes the vector layer. Its textures are released on the next frame.</summary>
+    public void ClearVectorSource() => SetVectorSource(null);
 
     private void OnTileReady() => InvalidateRequested?.Invoke();
 
@@ -851,6 +907,7 @@ public sealed class TileRidgeEngine : IDisposable
         device.CreateResources(_grid);
         _base.InitializeGl(device);
         _overlay.InitializeGl(device);
+        _vector.InitializeGl(device);
         _heights = new TileHeightBuffers(device, TextureCacheSize);
         Initialized?.Invoke(device.Capabilities);
     }
@@ -872,6 +929,7 @@ public sealed class TileRidgeEngine : IDisposable
         _shapeDraws.Clear();
         _base.Forget();
         _overlay.Forget();
+        _vector.Forget();
         _heights?.Forget();
         _device?.Forget();
         _heights = null;
@@ -897,6 +955,7 @@ public sealed class TileRidgeEngine : IDisposable
         _modelMeshes.Clear(); _modelBuffers.Clear();
         _base.ShutdownGl();
         _overlay.ShutdownGl();
+        _vector.ShutdownGl();
         _heights?.Dispose();
         _device?.Dispose();
         _heights = null;
@@ -1114,10 +1173,12 @@ public sealed class TileRidgeEngine : IDisposable
         }
         _base.Capacity = Math.Clamp(sweep, 128, baseCeiling);
         _overlay.Capacity = Math.Clamp(sweep, 128, overlayCeiling);
+        _vector.Capacity = Math.Clamp(sweep, 64, VectorCacheSize);
 
         // Each layer clears and ages its own cache here, on the GL thread with a current context.
         _base.BeginFrame();
         _overlay.BeginFrame();
+        _vector.BeginFrame();
         _heights?.BeginFrame();
         if (_heights is not null) _heights.Capacity = _base.Capacity;
 
@@ -1156,8 +1217,10 @@ public sealed class TileRidgeEngine : IDisposable
         // burst of overlay tiles cannot starve the basemap, or the other way round.
         int uploadedBase = _base.Upload(MaxUploadsPerFrame);
         int uploadedOverlay = _overlay.Upload(MaxUploadsPerFrame);
-        int uploaded = uploadedBase + uploadedOverlay;
-        if (uploadedBase >= MaxUploadsPerFrame || uploadedOverlay >= MaxUploadsPerFrame)
+        int uploadedVector = _vector.Upload(MaxUploadsPerFrame);
+        int uploaded = uploadedBase + uploadedOverlay + uploadedVector;
+        if (uploadedBase >= MaxUploadsPerFrame || uploadedOverlay >= MaxUploadsPerFrame
+            || uploadedVector >= MaxUploadsPerFrame)
             InvalidateRequested?.Invoke();
         var uploadMs = phase.Elapsed.TotalMilliseconds; phase.Restart();
 
@@ -1181,6 +1244,13 @@ public sealed class TileRidgeEngine : IDisposable
             _overlay.RequestCoverage(_selected, wantedOverlay);
             _overlay.CancelExcept(wantedOverlay);
         }
+
+        if (_vector.HasSource)
+        {
+            var wantedVector = new HashSet<TileKey>(_selected.Count);
+            _vector.RequestCoverage(_selected, wantedVector);
+            _vector.CancelExcept(wantedVector);
+        }
         var requestMs = phase.Elapsed.TotalMilliseconds; phase.Restart();
 
         // Build the draw list. Every tile draws its own extent; a tile still waiting for its own
@@ -1190,6 +1260,7 @@ public sealed class TileRidgeEngine : IDisposable
         var draws = new List<TileDrawRecord>(_selected.Count);
         int terrainBuilt = 0;
         int withOverlay = 0;
+        int withVector = 0;
         bool terrainWorkRemaining = false;
         foreach (var tile in _selected)
         {
@@ -1202,6 +1273,13 @@ public sealed class TileRidgeEngine : IDisposable
             float ovScale = 1f, ovU0 = 0f, ovV0 = 0f;
             if (_overlay.HasSource && _overlay.TryResolve(tile.Key, out overlayTex, out ovScale, out ovU0, out ovV0))
                 withOverlay++;
+
+            // The same again for Mapsui's vector layers. A tile the source said was empty never
+            // arrives, so this resolves to nothing and the shader composites a transparent texture.
+            uint vectorTex = 0;
+            float vecScale = 1f, vecU0 = 0f, vecV0 = 0f;
+            if (_vector.HasSource && _vector.TryResolve(tile.Key, out vectorTex, out vecScale, out vecU0, out vecV0))
+                withVector++;
 
             uint heightBuffer = 0;
             float skirt = 0f;
@@ -1258,6 +1336,8 @@ public sealed class TileRidgeEngine : IDisposable
                 UnitsPerMetre = (float)units,
                 SkirtDepthMetres = skirt,
                 BaseHeightMetres = fallbackHeight,
+                Vector = vectorTex,
+                VectorScale = vecScale, VectorU0 = vecU0, VectorV0 = vecV0,
             });
         }
 
@@ -1280,7 +1360,8 @@ public sealed class TileRidgeEngine : IDisposable
             Hillshade: hillshade,
             LightX: lx, LightY: ly, LightZ: lz,
             FadeStart: (float)(maxGround * 0.65), FadeEnd: (float)maxGround,
-            Daylight: Daylight);
+            Daylight: Daylight,
+            VectorOpacity: _vector.Opacity);
         var drawn = device.DrawTiles(frameUniforms, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(draws));
         var drawMs = phase.Elapsed.TotalMilliseconds; phase.Restart();
 
@@ -1294,16 +1375,18 @@ public sealed class TileRidgeEngine : IDisposable
         if (terrainWorkRemaining) InvalidateRequested?.Invoke();
         _base.Trim();
         _overlay.Trim();
+        _vector.Trim();
         _heights?.Trim();
 
         return LastFrame = new FrameStats(
             _selected.Count, drawn, uploaded,
-            _base.InFlight + _overlay.InFlight + _terrainProvider.InFlight,
+            _base.InFlight + _overlay.InFlight + _vector.InFlight + _terrainProvider.InFlight,
             _base.TextureCount, sw.Elapsed.TotalMilliseconds, _overlay.TextureCount, withOverlay,
             new FramePhases(selectMs, uploadMs, terrainMs, requestMs, buildMs, drawMs, sceneMs),
             sceneInstances,
             markersDrawn,
-            device.LastGpuMilliseconds);
+            device.LastGpuMilliseconds,
+            _vector.TextureCount, withVector);
     }
 
     /// <summary>
@@ -1614,10 +1697,12 @@ public sealed class TileRidgeEngine : IDisposable
     {
         _base.RequestClear();
         _overlay.RequestClear();
+        _vector.RequestClear();
         _heightClearPending = true;
         _terrainProvider.Clear();
         _base.Loader?.ClearFailures();
         _overlay.Loader?.ClearFailures();
+        _vector.Loader?.ClearFailures();
         InvalidateRequested?.Invoke();
     }
 

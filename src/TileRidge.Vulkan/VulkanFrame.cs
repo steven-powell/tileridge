@@ -14,12 +14,13 @@ public sealed unsafe partial class VulkanGlDevice
         public Vector4 Light;   // xyz direction, w hillshade
         public Vector4 Fade;    // x start, y end, z opacity, w overlay opacity
         public Vector4 Shadow;  // x strength, y ray start offset, z ray length
+        public Vector4 VectorParams;  // x opacity of the Mapsui vector layer
     }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct TilePushBlock
     {
-        public Vector4 Rect, ColorUv, OverlayUv, Params;
+        public Vector4 Rect, ColorUv, OverlayUv, Params, VectorUv;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -246,6 +247,7 @@ public sealed unsafe partial class VulkanGlDevice
             Shadow = new Vector4(ShadowsThisFrame ? _shadowStrength : 0f,
                                  ShadowRayOffsetMetres * MathF.Max(TileUnitsPerMetre(tiles), 1e-6f),
                                  frame.FadeEnd * 1.5f, frame.Daylight),
+            VectorParams = new Vector4(frame.VectorOpacity, 0, 0, 0),
         };
         *(TileFrameBlock*)_tileFrameUbo.Mapped = block;
 
@@ -257,11 +259,11 @@ public sealed unsafe partial class VulkanGlDevice
 
         // Hoisted out of the loop: a frame draws up to a couple of hundred tiles, and a
         // stackalloc inside the loop would allocate for each of them in the same stack frame.
-        var images = stackalloc DescriptorImageInfo[2];
-        var writes = stackalloc WriteDescriptorSet[2];
+        var images = stackalloc DescriptorImageInfo[3];
+        var writes = stackalloc WriteDescriptorSet[3];
         var vertexBuffers = stackalloc Silk.NET.Vulkan.Buffer[2];
         var offsets = stackalloc ulong[2] { 0, 0 };
-        for (uint i = 0; i < 2; i++)
+        for (uint i = 0; i < 3; i++)
             writes[i] = new WriteDescriptorSet
             {
                 SType = StructureType.WriteDescriptorSet,
@@ -276,10 +278,12 @@ public sealed unsafe partial class VulkanGlDevice
         {
             if (!_textures.TryGetValue(t.Texture, out var colour)) continue;
             var overlay = t.Overlay != 0 && _textures.TryGetValue(t.Overlay, out var o) ? o : _blankOverlay;
+            var vector = t.Vector != 0 && _textures.TryGetValue(t.Vector, out var vt) ? vt : _blankOverlay;
 
             images[0] = new DescriptorImageInfo { Sampler = _sampler, ImageView = colour.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
             images[1] = new DescriptorImageInfo { Sampler = _sampler, ImageView = overlay.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
-            _c.PushDescriptor.CmdPushDescriptorSet(_drawCmd, PipelineBindPoint.Graphics, _tileLayout, 1, 2, writes);
+            images[2] = new DescriptorImageInfo { Sampler = _sampler, ImageView = vector.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+            _c.PushDescriptor.CmdPushDescriptorSet(_drawCmd, PipelineBindPoint.Graphics, _tileLayout, 1, 3, writes);
 
             var push = new TilePushBlock
             {
@@ -287,6 +291,7 @@ public sealed unsafe partial class VulkanGlDevice
                 ColorUv = new Vector4(t.ColorScale, t.ColorU0, t.ColorV0, 0),
                 OverlayUv = new Vector4(t.OverlayScale, t.OverlayU0, t.OverlayV0, 0),
                 Params = new Vector4(t.UnitsPerMetre, t.SkirtDepthMetres, t.BaseHeightMetres, 0),
+                VectorUv = new Vector4(t.VectorScale, t.VectorU0, t.VectorV0, 0),
             };
             _vk.CmdPushConstants(_drawCmd, _tileLayout, ShaderStageFlags.VertexBit, 0, TilePushBytes, &push);
 

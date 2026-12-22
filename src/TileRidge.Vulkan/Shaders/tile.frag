@@ -10,12 +10,14 @@ layout(location = 1) in vec2 vOverlayUv;
 layout(location = 2) in vec3 vNormal;
 layout(location = 3) in float vFade;
 layout(location = 4) in vec3 vWorld;
+layout(location = 5) in vec2 vVectorUv;
 
 layout(set = 0, binding = 0) uniform TileFrame {
     mat4 viewProj;
     vec4 light;        // xyz = direction, w = hillshade strength
     vec4 fade;         // x = start, y = end, z = opacity, w = overlay opacity
     vec4 shadow;       // x = strength, y = ray start offset, z = ray length, w = daylight
+    vec4 vectorParams; // x = opacity of the Mapsui vector layer
 } frame;
 
 // Pushed per tile rather than allocated per tile: the textures change on every draw and a
@@ -26,6 +28,7 @@ layout(set = 0, binding = 1) uniform accelerationStructureEXT uOccluders;
 
 layout(set = 1, binding = 0) uniform sampler2D uTexture;
 layout(set = 1, binding = 1) uniform sampler2D uOverlay;
+layout(set = 1, binding = 2) uniform sampler2D uVector;
 
 // Returns 1 where the sun reaches this point and 1 - strength where something stands in the way.
 float sunlight()
@@ -92,5 +95,11 @@ void main()
     // overlay is premultiplied, so fading it scales colour and coverage together.
     vec4 o = texture(uOverlay, vOverlayUv) * frame.fade.w;
     rgb = rgb * (1.0 - o.a) + o.rgb;
+
+    // Mapsui's vector layers last, so the caller's own graphics sit on top of the road overlay.
+    // Lit by neither the hillshade nor the night tint: they are not ground.
+    vec4 v = texture(uVector, vVectorUv) * frame.vectorParams.x;
+    rgb = rgb * (1.0 - v.a) + v.rgb;
+
     fragColor = vec4(rgb, c.a * frame.fade.z * vFade);
 }

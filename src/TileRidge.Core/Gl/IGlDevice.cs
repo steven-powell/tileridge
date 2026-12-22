@@ -25,6 +25,8 @@ public struct TileDrawRecord
     public float UnitsPerMetre;       // vertical scale: Mercator stretch times exaggeration
     public float SkirtDepthMetres;
     public float BaseHeightMetres;    // reference plane for a tile with no elevation yet
+    public uint Vector;               // Mapsui vector-layer texture handle, 0 for none
+    public float VectorScale, VectorU0, VectorV0;
 }
 
 /// <summary>State shared by every tile in a frame, so it is set once rather than per tile.</summary>
@@ -36,10 +38,12 @@ public readonly record struct TileFrameUniforms(
     float LightX, float LightY, float LightZ,
     float FadeStart, float FadeEnd,
     /// <summary>
-    /// 1 by day, 0 at night. Appended last on purpose: every backend reads these as a flat run
+    /// 1 by day, 0 at night. Appended on purpose: every backend reads these as a flat run
     /// of floats, so a field inserted anywhere else would silently shift the ones after it.
     /// </summary>
-    float Daylight = 1f);
+    float Daylight = 1f,
+    /// <summary>Opacity of the Mapsui vector layer, on the same terms. Appended for the same reason.</summary>
+    float VectorOpacity = 1f);
 
 /// <summary>
 /// The GL work the map needs, as the engine actually uses it.
