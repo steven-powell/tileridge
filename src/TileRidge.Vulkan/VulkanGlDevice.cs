@@ -78,6 +78,16 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
             MaxAnisotropy: context.SupportsAnisotropy ? context.MaxAnisotropy : 1f)
         {
             MaxSamples = context.MaxSampleCount,
+            DeviceClass = context.DeviceClass,
+            SupportsRayQuery = context.SupportsRayQuery,
+            // VK_EXT_memory_budget, where the driver offers it. Not a GL extension, so it has to
+            // be stated rather than read out of the extension set.
+            SupportsGpuMemoryInfo = context.HasMemoryBudget,
+            // Timestamp queries, which every Vulkan device with a non-zero timestamp period has.
+            // No GL version or extension names this, so it has to be stated.
+            SupportsTimerQuery = context.TimestampPeriodNs > 0,
+            // This backend's scene shader draws them; the other two have no such shader.
+            SupportsBuildingFacades = true,
             Extensions = new HashSet<string>(StringComparer.Ordinal)
             {
                 "VK_KHR_push_descriptor", "VK_KHR_dynamic_rendering",

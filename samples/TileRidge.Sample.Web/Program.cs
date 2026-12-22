@@ -4,6 +4,7 @@ using TileRidge.Tiles;
 using TileRidge.Places;
 using TileRidge.Interop;
 using TileRidge.Web;
+using TileRidge.Gl;
 
 // The whole browser host. Everything else — camera, tile selection, terrain, shading — is the
 // same engine the Windows builds run.
@@ -117,6 +118,36 @@ internal static partial class Program
     internal static void SetGpuTiming(bool on)
     {
         if (_view is not null) _view.Engine.Gpu.GpuTiming = on;
+    }
+
+    /// <summary>What multisampling is set to now, so the page can show what a preset chose.</summary>
+    [JSExport]
+    internal static int Multisampling() => _view?.Engine.Gpu.Multisampling ?? 0;
+
+    /// <summary>What anisotropy is set to now, for the same reason.</summary>
+    [JSExport]
+    internal static double Anisotropy() => _view?.Engine.Gpu.Anisotropy ?? 1;
+
+    /// <summary>Whether GPU timing is on now. A preset turns it off, and the button has to follow.</summary>
+    [JSExport]
+    internal static bool GpuTiming() => _view?.Engine.Gpu.GpuTiming ?? false;
+
+    /// <summary>
+    /// Choose the settings above to suit whatever the browser is drawing with: 0 off, 1
+    /// balanced, 2 quality. Takes effect on the next frame, and again if the context is lost
+    /// and remade. Returns what the engine settled on, so the page can show it.
+    /// </summary>
+    [JSExport]
+    internal static string AutoConfigureGpu(int preset)
+    {
+        if (_view is null) return "";
+        _view.Engine.AutoConfigureGpu = preset switch
+        {
+            1 => GpuPreset.Balanced,
+            2 => GpuPreset.Quality,
+            _ => GpuPreset.Off,
+        };
+        return _view.Engine.AutoConfigureGpu.ToString();
     }
 
     /// <summary>

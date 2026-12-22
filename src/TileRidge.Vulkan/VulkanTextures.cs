@@ -21,8 +21,28 @@ public sealed unsafe partial class VulkanGlDevice
     /// what <c>glGenerateMipmap</c> does underneath. All of it is recorded into the frame's setup
     /// command buffer, which runs before any drawing in the same submission.
     /// </summary>
+    /// <summary>
+    /// Milliseconds spent on the calling thread inside texture creation this frame, and the
+    /// share of it in vkCreateImage and vkAllocateMemory.
+    ///
+    /// Measured before deciding anything about a transfer queue. A worker thread moves the
+    /// recording and the submission off this thread but not the staging copy, which the span
+    /// argument pins here; an image pool would move the allocation. Which of those is worth
+    /// doing depends on where the time actually is, and the frame timings alone cannot say.
+    /// </summary>
+    public double UploadCpuMs { get; private set; }
+    public double UploadAllocMs { get; private set; }
+    public double UploadStageMs { get; private set; }
+    public int UploadsThisFrame { get; private set; }
+
+    internal void ResetUploadTiming()
+    {
+        UploadCpuMs = 0; UploadAllocMs = 0; UploadStageMs = 0; UploadsThisFrame = 0;
+    }
+
     private GpuTexture CreateTextureInternal(int width, int height, ReadOnlySpan<byte> rgba)
     {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var w = Math.Max(width, 1);
         var h = Math.Max(height, 1);
         var mips = (uint)(Math.Floor(Math.Log2(Math.Max(w, h))) + 1);
@@ -42,6 +62,7 @@ public sealed unsafe partial class VulkanGlDevice
             SharingMode = SharingMode.Exclusive,
             InitialLayout = ImageLayout.Undefined,
         };
+        var allocFrom = System.Diagnostics.Stopwatch.GetTimestamp();
         VulkanContext.Check(_vk.CreateImage(_c.Device, &ici, null, out var image), "vkCreateImage");
         _vk.GetImageMemoryRequirements(_c.Device, image, out var req);
         var ai = new MemoryAllocateInfo
@@ -52,8 +73,11 @@ public sealed unsafe partial class VulkanGlDevice
         };
         VulkanContext.Check(_vk.AllocateMemory(_c.Device, &ai, null, out var memory), "vkAllocateMemory");
         VulkanContext.Check(_vk.BindImageMemory(_c.Device, image, memory, 0), "vkBindImageMemory");
+        UploadAllocMs += System.Diagnostics.Stopwatch.GetElapsedTime(allocFrom).TotalMilliseconds;
 
+        var stageFrom = System.Diagnostics.Stopwatch.GetTimestamp();
         var staging = _alloc.Stage(rgba);
+        UploadStageMs += System.Diagnostics.Stopwatch.GetElapsedTime(stageFrom).TotalMilliseconds;
         var cmd = SetupCommands();
 
         // Whole chain to TRANSFER_DST, then level 0 receives the upload.
@@ -117,6 +141,8 @@ public sealed unsafe partial class VulkanGlDevice
         };
         VulkanContext.Check(_vk.CreateImageView(_c.Device, &vci, null, out var view), "vkCreateImageView");
 
+        UploadsThisFrame++;
+        UploadCpuMs += System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         return new GpuTexture { Image = image, View = view, Memory = memory, MipLevels = mips, Width = w, Height = h };
     }
 

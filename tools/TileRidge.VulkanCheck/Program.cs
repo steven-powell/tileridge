@@ -6,6 +6,7 @@ using TileRidge.Terrain;
 using TileRidge.Scene;
 using TileRidge.Vulkan;
 using SkiaSharp;
+using TileRidge.Gl;
 
 // Renders the same view with Vulkan and with OpenGL, offscreen, and compares the two frames.
 // OpenGL is the oracle: it has been checked against reality for weeks, Vulkan has not.
@@ -35,6 +36,8 @@ long warmerPixelsReported = 0;
 bool exaggerationSurvives = false;
 bool buildingsCastShadows = false;
 bool buildingsReceiveShadows = false;
+int presetRefusals = 0;
+bool qualityTraces = false, balancedTraces = true, presetDrawsFacades = false;
 bool sunlitWallsStayLit = false;
 double receivedFraction = 0, noonSelfShadow = 0;
 bool buildingShadowsFollowTheSun = false;
@@ -273,6 +276,35 @@ var vkPixels = new byte[Width * Height * 4];
     engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
     foreach (var f in engine.GpuFeatures.Features) Console.WriteLine($"    {f}");
 
+    // ---- settings chosen for this device ----
+    //
+    // Run here as well as on the GL side, because this is the only backend where a preset can
+    // reach ray tracing and facades at all: on GL the Quality preset has nothing extra to ask
+    // for, so GL alone would never exercise the branch that matters.
+    Console.WriteLine($"  device: {engine.Capabilities!.DeviceClass}, {engine.Capabilities.Renderer}");
+    foreach (var preset in new[] { GpuPreset.Balanced, GpuPreset.Quality })
+    {
+        engine.AutoConfigureGpu = GpuPreset.Off;
+        engine.Gpu.Multisampling = 0;
+        engine.Gpu.Anisotropy = 1f;
+        engine.Gpu.RayTracedShadows = 0f;
+        engine.Gpu.BuildingFacades = 0f;
+        engine.AutoConfigureGpu = preset;
+        for (var i = 0; i < 3; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+        var refused = string.Join("; ", engine.GpuFeatures.Unavailable.Select(f => f.ToString()));
+        Console.WriteLine($"  {preset,-8} -> msaa {engine.Gpu.Multisampling}x aniso {engine.Gpu.Anisotropy:0.#}x"
+            + $" facades {engine.Gpu.BuildingFacades:0.##} shadows {engine.Gpu.RayTracedShadows:0.##}"
+            + (refused.Length == 0 ? "  (nothing refused)" : $"  REFUSED {refused}"));
+        if (refused.Length > 0) presetRefusals++;
+        if (preset == GpuPreset.Quality) qualityTraces = engine.Gpu.RayTracedShadows > 0;
+        if (preset == GpuPreset.Balanced) balancedTraces = engine.Gpu.RayTracedShadows > 0;
+        presetDrawsFacades = engine.Gpu.BuildingFacades > 0;
+    }
+    engine.AutoConfigureGpu = GpuPreset.Off;
+    engine.Gpu.RayTracedShadows = 0f;
+    engine.Gpu.BuildingFacades = 0f;
+    engine.Gpu.Anisotropy = 16f;
+
     // Multisampling: hard-edge counts at 0x, 4x and 8x, the same measurement the GL checks use.
     foreach (var samples in new[] { 0, 4, 8 })
     {
@@ -504,6 +536,45 @@ var vkPixels = new byte[Width * Height * 4];
     }
 
     vkPan = Pan(engine, Width, Height, 240);
+
+    // ---- where an upload-heavy frame's time actually goes ----
+    //
+    // The per-frame upload cap was taken on faith as the thing to lift. Measured, the cap is
+    // protecting the frame rather than throttling the view, so the case for moving uploads off
+    // the drawing thread rests on what they cost there. These are the two candidates: work done
+    // on the calling thread inside CreateTexture, and waiting at the top of the next frame for
+    // the previous one's copies and blits to finish on the GPU.
+    if (uploadsPerFrame > 0)
+    {
+        engine.ClearCache();
+        var capBefore = engine.MaxUploadsPerFrame;
+        double cpuTotal = 0, allocTotal = 0, stageTotal = 0, waitTotal = 0;
+        int uploads = 0, frames = 0;
+        var clock = System.Diagnostics.Stopwatch.StartNew();
+        var wall = 0.0;
+        for (var i = 0; i < 240; i++)
+        {
+            engine.Drag((Width / 2.0, Height / 2.0), (Width / 2.0 - 30, Height / 2.0 - 12));
+            var before = clock.Elapsed.TotalMilliseconds;
+            engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+            wall += clock.Elapsed.TotalMilliseconds - before;
+            cpuTotal += device.UploadCpuMs;
+            allocTotal += device.UploadAllocMs;
+            stageTotal += device.UploadStageMs;
+            waitTotal += device.FenceWaitMs;
+            uploads += device.UploadsThisFrame;
+            frames++;
+        }
+        Console.WriteLine();
+        Console.WriteLine($"--- where the time goes at {capBefore} uploads a frame ---");
+        Console.WriteLine($"  {uploads} textures over {frames} frames, {wall / frames:F2} ms a frame in all");
+        Console.WriteLine($"    on the calling thread inside CreateTexture : {cpuTotal / frames:F2} ms a frame"
+            + $"  ({(uploads > 0 ? cpuTotal / uploads : 0):F3} ms each)");
+        Console.WriteLine($"      of which vkCreateImage + vkAllocateMemory: {allocTotal / frames:F2} ms a frame");
+        Console.WriteLine($"      of which the copy into staging memory    : {stageTotal / frames:F2} ms a frame");
+        Console.WriteLine($"    waiting for the previous frame's fence     : {waitTotal / frames:F2} ms a frame");
+    }
+
     if (scene && context.SupportsRayQuery)
     {
         // The gate for ray-traced shadows: a bottom-level structure is built once per mesh and
@@ -1062,8 +1133,21 @@ if (scene)
         roofsStayDark ? $"{warmerPixelsReported} lit pixels, under the 37,000 that roofs would add"
                       : $"{warmerPixelsReported} lit pixels: roofs are glowing like walls");
 
+    // Outside the ray-query gate on purpose: a device that cannot trace is the case where a
+    // preset is most likely to ask for something and be refused, and TILERIDGE_VK_NO_RAYQUERY=1
+    // is the only way to stand in front of one here.
+    failures += Check("a preset asks this device for nothing it cannot give",
+        presetRefusals == 0,
+        presetRefusals == 0 ? "nothing was refused" : $"{presetRefusals} preset(s) were refused something");
+    failures += Check("the balanced preset leaves ray tracing alone",
+        !balancedTraces, !balancedTraces ? "shadows off" : "shadows were turned on by the balanced preset");
+
     if (context.SupportsRayQuery)
     {
+        failures += Check("the quality preset reaches the ray tracing this device has",
+            qualityTraces, qualityTraces ? "shadows on" : "shadows stayed off on a device that can trace");
+        failures += Check("a preset turns on the facades this backend draws",
+            presetDrawsFacades, presetDrawsFacades ? "facades on" : "facades stayed off on the backend that has them");
         failures += Check("buildings cast ray-traced shadows on the ground",
             buildingsCastShadows, buildingsCastShadows ? "a real part of the street is in shade" : "nothing darkened");
         failures += Check("buildings are shadowed by the buildings next to them",

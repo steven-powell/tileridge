@@ -243,9 +243,18 @@ public class ControlPanel : UserControl
         var anisoLabel = Note("Anisotropy 8x");
         var anisoSlider = new Slider { Minimum = 1, Maximum = 16, Value = 8 };
         var gpuTiming = new CheckBox { Content = "Measure GPU time", Foreground = Brushes.White };
+        var autoBox = new ComboBox { HorizontalAlignment = HorizontalAlignment.Stretch };
+        foreach (var label in new[] { "Settings: mine", "Settings: balanced", "Settings: quality" })
+            autoBox.Items.Add(label);
+        autoBox.SelectedIndex = 0;
+
+        // Set while the controls are being written from the engine, so that showing what the
+        // preset chose does not read as the user choosing it and send it straight back.
+        var writingBack = false;
 
         void ApplyGpu()
         {
+            if (writingBack) return;
             engine.Gpu.Multisampling = msaaBox.SelectedIndex switch { 1 => 2, 2 => 4, 3 => 8, 4 => 16, _ => 0 };
             engine.Gpu.Anisotropy = (float)anisoSlider.Value;
             engine.Gpu.GpuTiming = gpuTiming.IsChecked == true;
@@ -259,7 +268,30 @@ public class ControlPanel : UserControl
         msaaBox.SelectionChanged += (_, _) => ApplyGpu();
         anisoSlider.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) ApplyGpu(); };
         gpuTiming.IsCheckedChanged += (_, _) => ApplyGpu();
+        autoBox.SelectionChanged += (_, _) =>
+            engine.AutoConfigureGpu = autoBox.SelectedIndex switch
+            {
+                1 => TileRidge.Gl.GpuPreset.Balanced,
+                2 => TileRidge.Gl.GpuPreset.Quality,
+                _ => TileRidge.Gl.GpuPreset.Off,
+            };
+        // The preset writes over the settings without touching a control, so the controls have
+        // to be told, or they would show stale numbers and undo it on the next slider move.
+        engine.GpuPresetApplied += _ => Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            writingBack = true;
+            try
+            {
+                msaaBox.SelectedIndex = engine.Gpu.Multisampling switch { 2 => 1, 4 => 2, 8 => 3, 16 => 4, _ => 0 };
+                anisoSlider.Value = engine.Gpu.Anisotropy;
+                gpuTiming.IsChecked = engine.Gpu.GpuTiming;
+                anisoLabel.Text = $"Anisotropy {engine.Gpu.Anisotropy:F0}x";
+                gpuNote.Text = engine.GpuFeatures.ToString();
+            }
+            finally { writingBack = false; }
+        });
 
+        panel.Children.Add(autoBox);
         panel.Children.Add(msaaBox);
         panel.Children.Add(anisoLabel);
         panel.Children.Add(anisoSlider);

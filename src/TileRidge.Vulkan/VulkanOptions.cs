@@ -154,9 +154,10 @@ public sealed unsafe partial class VulkanGlDevice
                 FacadeDetail > 0f ? $"{FacadeDetail:0.##}" : "off", ""),
             new GpuFeatureStatus("vram sizing",
                 options.SizeCachesFromVideoMemory ? "on" : "off",
-                options.SizeCachesFromVideoMemory && vram is not null ? $"{vram} MB free" : "off",
+                options.SizeCachesFromVideoMemory && vram is not null ? "on" : "off",
                 options.SizeCachesFromVideoMemory && vram is null
-                    ? "the device does not report a memory budget" : ""),
+                    ? "the device does not report a memory budget" : "",
+                vram is not null ? $"{vram} MB free" : ""),
         });
     }
 

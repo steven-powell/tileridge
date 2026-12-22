@@ -90,6 +90,11 @@
     <div id="tileridge-aniso-label" style="font-size:11px;color:#9aa;margin:4px 0 0">Anisotropy 8x</div>
     <input id="tileridge-aniso" type="range" min="1" max="16" value="8" title="anisotropic filtering" />
     <button id="tileridge-gpu-timing">Measure GPU time</button>
+    <select id="tileridge-gpu-auto" title="let the renderer choose these to suit this browser's device">
+      <option value="0">Settings: mine</option>
+      <option value="1">Settings: balanced</option>
+      <option value="2">Settings: quality</option>
+    </select>
     <pre id="tileridge-gpu-status" style="font-size:10px;color:#9aa;margin:4px 0 0;white-space:pre-wrap"></pre>
     <h4>City</h4>
     <div id="tileridge-city" style="font-size:11px;color:#9aa;margin-bottom:4px">loading…</div>

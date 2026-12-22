@@ -339,6 +339,29 @@ foreach (var f in engine.GpuFeatures.Unavailable)
 Anisotropy is the one that always pays: a tilted map is the textbook case for it, and ground near
 the horizon is otherwise a blur.
 
+### Letting the renderer choose them
+
+The four hosts do not get the same context, so a set of numbers good on one is a guess on the
+next. Set one property and the settings are read off the device instead:
+
+```csharp
+map.AutoConfigureGpu = GpuPreset.Balanced;   // on any of the controls
+engine.AutoConfigureGpu = GpuPreset.Quality; // or on the engine directly
+```
+
+`Balanced` takes everything the device can do without changing how fast the map feels: full
+anisotropy, multisampling scaled to the kind of device, facades where the backend draws them, and
+caches sized from video memory where the driver reports it. `Quality` adds ray-traced shadows
+where the device can trace. `Off` is the default and changes nothing.
+
+It runs once per context — on the first frame after one arrives, and again after a detach and
+re-attach — so anything you set afterwards stands. `engine.GpuPresetApplied` fires when it runs,
+which is what a settings panel needs to show what was chosen. To do it by hand:
+
+```csharp
+engine.Gpu.ApplyRecommended(engine.Capabilities!, GpuPreset.Quality);
+```
+
 ## Backends
 
 One `IGlDevice` interface, three implementations, one set of shaders.

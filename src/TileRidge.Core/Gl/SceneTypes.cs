@@ -45,4 +45,15 @@ public readonly record struct SceneFrameUniforms(
     /// </summary>
     float BaseShadeMetres = 0f,
     /// <summary>1 by day, 0 at night. Appended last, for the same reason as the field above.</summary>
-    float Daylight = 1f);
+    float Daylight = 1f,
+    /// <summary>
+    /// 1 where these solids may be darkened by a ray-traced shadow, 0 where they may not.
+    ///
+    /// Buildings, traffic, people and placed models are things in the world and are shaded by
+    /// whatever stands over them. Markers are not: they are sized in pixels so they stay legible,
+    /// and a pin that goes dark because a tower is between it and the sun reads as a fault rather
+    /// than as light. Only the Vulkan backend can trace at all, so elsewhere this is inert.
+    ///
+    /// Appended last, for the same reason as the two fields above.
+    /// </summary>
+    float ReceivesShadows = 1f);

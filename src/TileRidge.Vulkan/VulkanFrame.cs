@@ -55,15 +55,25 @@ public sealed unsafe partial class VulkanGlDevice
         return _setupCmd;
     }
 
+    /// <summary>Milliseconds the last frame spent waiting for the one before it to finish.</summary>
+    public double FenceWaitMs { get; private set; }
+
     public void BeginFrame(int framebuffer, int pixelWidth, int pixelHeight, float r, float g, float b, float a)
     {
         var w = Math.Max(pixelWidth, 1);
         var h = Math.Max(pixelHeight, 1);
 
         // Wait for the previous frame before touching anything it might still be reading.
+        //
+        // Timed because this is the other candidate for where an upload-heavy frame goes: the
+        // transfers are submitted ahead of the drawing in the same submission, so a frame that
+        // uploads a lot can be waiting here for the previous frame's copies and blits.
+        var waitFrom = System.Diagnostics.Stopwatch.GetTimestamp();
         var fence = _frameFence;
         _vk.WaitForFences(_c.Device, 1, &fence, true, ulong.MaxValue);
         _vk.ResetFences(_c.Device, 1, &fence);
+        FenceWaitMs = System.Diagnostics.Stopwatch.GetElapsedTime(waitFrom).TotalMilliseconds;
+        ResetUploadTiming();
 
         CollectTimestamp();
 
@@ -320,7 +330,7 @@ public sealed unsafe partial class VulkanGlDevice
             // The offset is along the surface normal here, so it is a horizontal step out of a
             // wall rather than a lift off the ground, and it has to stay well under the gap
             // between neighbouring buildings or a tower stops shadowing the one beside it.
-            Shadow = new Vector4(ShadowsThisFrame ? _shadowStrength : 0f,
+            Shadow = new Vector4(ShadowsThisFrame && frame.ReceivesShadows > 0f ? _shadowStrength : 0f,
                                  SceneShadowOffsetMetres * MathF.Max(frame.UnitsPerMetre, 1e-6f),
                                  frame.FadeEnd * 1.5f, 0f),
         };

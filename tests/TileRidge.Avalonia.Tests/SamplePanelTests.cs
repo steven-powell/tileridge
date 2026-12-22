@@ -5,6 +5,10 @@ using Avalonia.LogicalTree;
 using TileRidge.Geo;
 using TileRidge.Samples;
 using TileRidge.Scene;
+using Avalonia.Threading;
+using TileRidge;
+using TileRidge.Avalonia;
+using TileRidge.Gl;
 using Xunit;
 
 namespace TileRidge.Avalonia.Tests;
@@ -269,4 +273,63 @@ public class SamplePanelTests
         Assert.False(map.Engine.HasVectorLayer);
     }
 
+    [AvaloniaFact]
+    public void The_settings_dropdown_arms_the_preset_on_the_control()
+    {
+        var (root, map) = Build();
+        var box = Walk(root).OfType<ComboBox>()
+                            .Single(c => c.Items.Count > 0 && c.Items[0] is string t && t.StartsWith("Settings:", StringComparison.Ordinal));
+
+        Assert.Equal(GpuPreset.Off, map.AutoConfigureGpu);
+        box.SelectedIndex = 1;
+        Assert.Equal(GpuPreset.Balanced, map.AutoConfigureGpu);
+        box.SelectedIndex = 2;
+        Assert.Equal(GpuPreset.Quality, map.AutoConfigureGpu);
+        box.SelectedIndex = 0;
+        Assert.Equal(GpuPreset.Off, map.AutoConfigureGpu);
+    }
+
+    [AvaloniaFact]
+    public void The_panel_shows_what_the_preset_chose_rather_than_its_own_old_numbers()
+    {
+        // The failure this guards is not a wrong label. ApplyGpu writes all four settings at
+        // once, so a panel still holding its defaults would undo the preset the moment anyone
+        // moved any one slider — the preset would look as if it had never run.
+        var (root, map) = Build();
+        var controls = Walk(root).ToList();
+        var msaa = controls.OfType<ComboBox>()
+                           .Single(c => c.Items.Count > 0 && c.Items[0] is string t && t.Contains("antialiasing", StringComparison.OrdinalIgnoreCase));
+        var aniso = controls.OfType<Slider>().Single(sl => sl.Maximum == 16 && sl.Minimum == 1);
+
+        // There is no GL context in a headless test, so the engine cannot run the preset itself.
+        // Do what it does — write the settings, then raise the event the panel listens to.
+        map.Engine.Gpu.ApplyRecommended(
+            new GlCapabilities("t", "t", "t", "t", false, 3, 3, 4096, 16f)
+            {
+                MaxSamples = 8,
+                DeviceClass = GpuClass.Discrete,
+            });
+        RaisePresetApplied(map.Engine);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(4, map.Engine.Gpu.Multisampling);
+        Assert.Equal(2, msaa.SelectedIndex);          // "4x"
+        Assert.Equal(16d, aniso.Value);
+
+        // And the panel must not have sent its old values back on the way through.
+        aniso.Value = 12;
+        Assert.Equal(4, map.Engine.Gpu.Multisampling);
+        Assert.Equal(12f, map.Engine.Gpu.Anisotropy);
+    }
+
+    private static void RaisePresetApplied(TileRidgeEngine engine) =>
+        typeof(TileRidgeEngine)
+            .GetField("GpuPresetApplied", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+            .GetValue(engine)
+            .As<Action<GpuPreset>>()?.Invoke(GpuPreset.Balanced);
+}
+
+file static class ReflectionHelp
+{
+    public static T? As<T>(this object? value) where T : class => value as T;
 }

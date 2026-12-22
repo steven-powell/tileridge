@@ -31,11 +31,11 @@ public sealed unsafe class VulkanContext : IDisposable
     ///
     /// Optional at every level: the extensions are added only when present, the features only
     /// when the device reports them, and a device that has none is created exactly as before.
-    /// Ray tracing is the one thing on this card that OpenGL cannot reach at all, and also the
+    /// Ray tracing is the one thing a card can do that OpenGL cannot reach at all, and also the
     /// one thing a different card may not have.
     /// </summary>
     /// <summary>
-    /// True when validation was asked for but the layer is not installed on this machine.
+    /// True when validation was asked for but the layer is not installed.
     ///
     /// The tools go on without it and say so. Running unvalidated is worth saying out loud:
     /// invalid Vulkan can work perfectly on one driver and fail on another.
@@ -70,6 +70,14 @@ public sealed unsafe class VulkanContext : IDisposable
         return 1;
     }
     public string DeviceName = "";
+
+    /// <summary>
+    /// What kind of device this is, straight from <c>VkPhysicalDeviceProperties.deviceType</c>.
+    ///
+    /// The one backend that can answer this rather than reading a name: GL and WebGL have only a
+    /// renderer string to go on.
+    /// </summary>
+    public TileRidge.Gl.GpuClass DeviceClass = TileRidge.Gl.GpuClass.Unknown;
     public byte[] DeviceUuid = new byte[16];
 
     /// <summary>Validation messages seen, by severity. Zero errors is the thing to assert.</summary>
@@ -179,6 +187,14 @@ public sealed unsafe class VulkanContext : IDisposable
                 chosen = d;
                 DeviceUuid = uuid;
                 DeviceName = SilkMarshal.PtrToString((nint)props2.Properties.DeviceName) ?? "";
+                DeviceClass = props2.Properties.DeviceType switch
+                {
+                    PhysicalDeviceType.DiscreteGpu => TileRidge.Gl.GpuClass.Discrete,
+                    PhysicalDeviceType.IntegratedGpu => TileRidge.Gl.GpuClass.Integrated,
+                    PhysicalDeviceType.Cpu => TileRidge.Gl.GpuClass.Software,
+                    // VirtualGpu, and Other, which is what a translation layer tends to say.
+                    _ => TileRidge.Gl.GpuClass.Unknown,
+                };
                 if (match) break;
             }
         }

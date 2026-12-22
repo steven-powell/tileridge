@@ -56,6 +56,10 @@ public sealed class WebGlDevice : IGlDevice
                 WebGlInterop.Extensions().Split(' ', StringSplitOptions.RemoveEmptyEntries),
                 StringComparer.Ordinal),
             MaxSamples = WebGlInterop.GetParamInt(0x8D57 /* MAX_SAMPLES */),
+            // Read from the renderer string, which in a browser is usually masked to something
+            // generic unless WEBGL_debug_renderer_info is available. Unknown is the honest and
+            // the common answer here, and the settings chosen for it are the cautious ones.
+            DeviceClass = GlCapabilities.ClassifyRenderer(WebGlInterop.GetParam(Renderer)),
         });
     }
 

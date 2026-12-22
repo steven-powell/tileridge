@@ -93,7 +93,31 @@ export function wireGpu() {
     setTimeout(show, 120);
   };
 
+  // The preset writes over the settings without touching a control, so the controls are read
+  // back from the engine afterwards. Without that the page would show its own stale numbers and
+  // undo the preset the moment anyone moved any one of them.
   const timing = document.getElementById('tileridge-gpu-timing');
+
+  const auto = document.getElementById('tileridge-gpu-auto');
+  if (auto) auto.onchange = () => {
+    exports?.Program.AutoConfigureGpu(Number(auto.value));
+    // The preset is applied in a frame, not in the call above, so the read-back waits for a
+    // frame rather than for a guessed number of milliseconds: on a still view a timer would
+    // fire before anything had drawn and put the old values straight back on screen.
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const msaaNow = exports?.Program.Multisampling() ?? 0;
+      const anisoNow = exports?.Program.Anisotropy() ?? 8;
+      const timingNow = exports?.Program.GpuTiming() ?? false;
+      if (msaa) msaa.value = String(msaaNow);
+      if (aniso) aniso.value = String(anisoNow);
+      if (anisoLabel) anisoLabel.textContent = 'Anisotropy ' + Math.round(anisoNow) + 'x';
+      if (timing) {
+        timing.classList.toggle('on', timingNow);
+        timing.textContent = timingNow ? 'Stop measuring GPU time' : 'Measure GPU time';
+      }
+      show();
+    }));
+  };
   if (timing) timing.onclick = () => {
     const on = !timing.classList.contains('on');
     exports?.Program.SetGpuTiming(on);

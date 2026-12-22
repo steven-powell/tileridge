@@ -48,6 +48,11 @@ public static class UiText
         "Optional hardware features. Each one reports whether this machine actually offers it, "
         + "rather than silently doing nothing.";
 
+    public const string AutoGpuTip =
+        "Let the renderer choose these to suit the device it is drawing with. Balanced takes what "
+        + "the device can do without slowing the map down; quality adds ray-traced shadows where "
+        + "it can trace at all. Anything you set afterwards stands.";
+
     public const string ReadoutTitle = "Readout";
     public const string ReadoutTip =
         "What the renderer did with the last frame, and where the pointer is on the ground.";

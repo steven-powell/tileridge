@@ -36,6 +36,15 @@ public class WebUniformLayoutTests
     public void TheBrowserReadsDaylightFromTheSlotTheSceneStructPutsItIn() =>
         Assert.Equal(26, FloatIndexOf(new SceneFrameUniforms { Daylight = Marker }));
 
+    /// <summary>
+    /// The browser does not read this one — WebGL cannot trace a ray — but its place still has
+    /// to be at the end, because everything before it is read by index and a field inserted
+    /// anywhere else silently shifts the light direction and the fade into the wrong slots.
+    /// </summary>
+    [Fact]
+    public void TheShadowFlagIsAppendedAfterEverythingTheBrowserReads() =>
+        Assert.Equal(27, FloatIndexOf(new SceneFrameUniforms { ReceivesShadows = Marker }));
+
     [Fact]
     public void TheBrowserReadsTheVectorOpacityFromTheSlotTheStructPutsItIn() =>
         Assert.Equal(25, FloatIndexOf(new TileFrameUniforms { VectorOpacity = Marker }));
@@ -44,7 +53,7 @@ public class WebUniformLayoutTests
     public void TheStructsAreTheSizeTheBrowserExpects()
     {
         Assert.Equal(26 * 4, Unsafe.SizeOf<TileFrameUniforms>());
-        Assert.Equal(27 * 4, Unsafe.SizeOf<SceneFrameUniforms>());
+        Assert.Equal(28 * 4, Unsafe.SizeOf<SceneFrameUniforms>());
     }
 
     /// <summary>

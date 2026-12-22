@@ -105,6 +105,21 @@ public class TileRidgeVulkanControl : Control, ICustomHitTest, IDisposable, ITil
     /// </summary>
     public bool HitTest(Point point) => new Rect(Bounds.Size).Contains(point);
 
+    /// <summary>
+    /// Have the graphics-card settings chosen to suit whatever device this control ends up on,
+    /// as soon as it has one. <see cref="GpuPreset.Off"/> by default, which changes nothing.
+    ///
+    /// <para>Balanced takes everything the device can do without changing how fast the map
+    /// feels; Quality adds ray-traced shadows where the device can trace. The preset runs once
+    /// per context, so anything set on <c>Engine.Gpu</c> afterwards stands.</para>
+    /// </summary>
+    public GpuPreset AutoConfigureGpu
+    {
+        get => _engine.AutoConfigureGpu;
+        set => _engine.AutoConfigureGpu = value;
+    }
+
+
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnAttachedToVisualTree(e);

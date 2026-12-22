@@ -2,6 +2,25 @@ using Silk.NET.OpenGL;
 
 namespace TileRidge.Gl;
 
+/// <summary>
+/// Broadly what kind of device is drawing, which the limits alone do not say.
+///
+/// A software rasteriser reports 8x multisampling and 16x anisotropy as happily as a card does,
+/// and will then take a second a frame delivering them. Anything choosing settings on the
+/// device's behalf has to know the difference.
+/// </summary>
+public enum GpuClass
+{
+    /// <summary>Not established. Treated as a real but unremarkable GPU.</summary>
+    Unknown,
+    /// <summary>A CPU rasteriser: llvmpipe, SwiftShader, WARP, Microsoft Basic Render Driver.</summary>
+    Software,
+    /// <summary>On the same die as the processor, sharing its memory bandwidth.</summary>
+    Integrated,
+    /// <summary>A card of its own, with its own memory.</summary>
+    Discrete,
+}
+
 /// <summary>What the host's context actually gave us. Decided at runtime, never assumed.</summary>
 public sealed record GlCapabilities(
     string Version,
@@ -27,6 +46,53 @@ public sealed record GlCapabilities(
     /// <summary>Highest sample count a multisampled renderbuffer may ask for; 0 when unknown.</summary>
     public int MaxSamples { get; init; }
 
+    /// <summary>
+    /// What kind of device this is, as well as the backend can tell.
+    ///
+    /// Vulkan asks the device and gets a real answer. GL and WebGL have only the renderer string,
+    /// so outside Vulkan this is a reading of a name — reliable for spotting a software
+    /// rasteriser, which announces itself, and a guess beyond that.
+    /// </summary>
+    public GpuClass DeviceClass { get; init; } = GpuClass.Unknown;
+
+    /// <summary>
+    /// Whether this device can trace a ray against an acceleration structure, for cast shadows.
+    ///
+    /// Vulkan with <c>VK_KHR_ray_query</c> only. No OpenGL or WebGL context can, whatever card
+    /// is underneath, so the other two backends always report false.
+    /// </summary>
+    public bool SupportsRayQuery { get; init; }
+
+    /// <summary>
+    /// Whether this backend draws procedural building facades. A property of the backend rather
+    /// than of the card: the shader exists in the Vulkan scene pass and nowhere else yet.
+    /// </summary>
+    public bool SupportsBuildingFacades { get; init; }
+
+    /// <summary>
+    /// Reads a GL or WebGL renderer string for the kind of device behind it.
+    ///
+    /// Only the software names are dependable — a rasteriser says so in its name, because it has
+    /// no brand to protect. The rest is a short list of the marks a desktop card puts in its
+    /// name, and anything unrecognised comes back Unknown rather than guessed at.
+    /// </summary>
+    public static GpuClass ClassifyRenderer(string renderer)
+    {
+        if (string.IsNullOrWhiteSpace(renderer)) return GpuClass.Unknown;
+        var r = renderer.ToLowerInvariant();
+
+        string[] software = ["llvmpipe", "softpipe", "swiftshader", "basic render", "warp", "mesa offscreen", "software adapter"];
+        foreach (var name in software) if (r.Contains(name, StringComparison.Ordinal)) return GpuClass.Software;
+
+        string[] integrated = ["intel(r) uhd", "intel(r) hd", "intel(r) iris", "uhd graphics", "iris xe", "vega 8", "radeon graphics", "apple m"];
+        foreach (var name in integrated) if (r.Contains(name, StringComparison.Ordinal)) return GpuClass.Integrated;
+
+        string[] discrete = ["geforce", "quadro", "radeon rx", "radeon pro", "firepro", "nvidia rtx", "arc a", "tesla"];
+        foreach (var name in discrete) if (r.Contains(name, StringComparison.Ordinal)) return GpuClass.Discrete;
+
+        return GpuClass.Unknown;
+    }
+
     /// <summary>True when this context reports the extension, spelled exactly as GL spells it.</summary>
     public bool Has(string extension) => Extensions.Contains(extension);
 
@@ -39,18 +105,36 @@ public sealed record GlCapabilities(
     /// <summary>
     /// GPU-side timing. Core since GL 3.3, an extension under GLES, and absent on ANGLE's
     /// D3D11 path — which is exactly why this is asked rather than assumed.
+    ///
+    /// Settable, like the memory query, because Vulkan times a frame with timestamp queries and
+    /// has no GL version or extension to say so. A capability that under-claims is as misleading
+    /// as one that over-claims: this record is what a caller reads before asking for anything.
     /// </summary>
-    public bool SupportsTimerQuery =>
-        (!IsGles && (MajorVersion > 3 || (MajorVersion == 3 && MinorVersion >= 3)))
-        || Has("GL_ARB_timer_query")
-        || Has("GL_EXT_disjoint_timer_query")
-        || Has("EXT_disjoint_timer_query_webgl2");
+    public bool SupportsTimerQuery
+    {
+        get => _timerQuery
+            ?? ((!IsGles && (MajorVersion > 3 || (MajorVersion == 3 && MinorVersion >= 3)))
+                || Has("GL_ARB_timer_query")
+                || Has("GL_EXT_disjoint_timer_query")
+                || Has("EXT_disjoint_timer_query_webgl2"));
+        init => _timerQuery = value;
+    }
+    private readonly bool? _timerQuery;
 
     /// <summary>
-    /// NVIDIA's memory report. Nothing else on this machine can say how much VRAM is free,
-    /// and no portable GL query exists, so this is vendor-only by nature rather than by choice.
+    /// Whether the device will say how much video memory is free.
+    ///
+    /// Under GL that is NVIDIA's extension and nothing else: no portable query exists and no
+    /// other vendor offers one. Vulkan has <c>VK_EXT_memory_budget</c> and sets this directly,
+    /// which is why it can be set as well as derived — a backend that knows should not have to
+    /// pretend to a GL extension to say so.
     /// </summary>
-    public bool SupportsGpuMemoryInfo => Has("GL_NVX_gpu_memory_info");
+    public bool SupportsGpuMemoryInfo
+    {
+        get => _gpuMemoryInfo ?? Has("GL_NVX_gpu_memory_info");
+        init => _gpuMemoryInfo = value;
+    }
+    private readonly bool? _gpuMemoryInfo;
 
     /// <summary>GLSL header matching this context, so one shader body serves desktop GL and GLES.</summary>
     public string ShaderHeader => IsGles
@@ -131,11 +215,13 @@ public sealed record GlCapabilities(
         try { gl.GetFloat((GLEnum)0x84FF /* MAX_TEXTURE_MAX_ANISOTROPY */, out aniso); } catch { }
         if (gl.GetError() != GLEnum.NoError) aniso = 1f;
 
-        return new GlCapabilities(version, Get(StringName.Renderer), Get(StringName.Vendor), sl,
+        var renderer = Get(StringName.Renderer);
+        return new GlCapabilities(version, renderer, Get(StringName.Vendor), sl,
             isGles, major, minor, maxTex, aniso)
         {
             Extensions = exts,
             MaxSamples = maxSamples,
+            DeviceClass = ClassifyRenderer(renderer),
         };
     }
 
@@ -171,7 +257,9 @@ public sealed record GlCapabilities(
         $"ext {Extensions.Count} | aniso max {MaxAnisotropy:0.#}x | " +
         (MaxSamples > 0 ? $"msaa max {MaxSamples}x" : "msaa none") + " | " +
         (SupportsTimerQuery ? "gpu timer yes" : "gpu timer no") + " | " +
-        (SupportsGpuMemoryInfo ? "vram query yes" : "vram query no");
+        (SupportsGpuMemoryInfo ? "vram query yes" : "vram query no") + " | " +
+        $"{DeviceClass.ToString().ToLowerInvariant()}" +
+        (SupportsRayQuery ? " | ray query yes" : "");
 
     public override string ToString() =>
         $"{(IsGles ? "GLES" : "GL")} {MajorVersion}.{MinorVersion} | {Version} | {Renderer} | {Vendor} | GLSL {ShadingLanguageVersion} | maxTex={MaxTextureSize} aniso={MaxAnisotropy}";

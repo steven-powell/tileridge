@@ -552,8 +552,22 @@ public class MainWindow : Window
             Text = "", Margin = new Thickness(0, 2, 0, 0),
         };
 
+        var autoBox = new ComboBox
+        {
+            ItemsSource = new[] { "Settings: mine", "Settings: balanced", "Settings: quality" },
+            SelectedIndex = 0,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            Margin = new Thickness(0, 4, 0, 0),
+        };
+        autoBox.ToolTip = UiText.AutoGpuTip;
+
+        // Set while the controls are being written from the engine, so that showing what the
+        // preset chose does not read as the user choosing it and send it straight back.
+        var writingBack = false;
+
         void ApplyGpu()
         {
+            if (writingBack) return;
             _map.Engine.Gpu.Multisampling = msaaBox.SelectedIndex switch { 1 => 2, 2 => 4, 3 => 8, 4 => 16, _ => 0 };
             _map.Engine.Gpu.Anisotropy = (float)anisoSlider.Value;
             _map.Engine.Gpu.GpuTiming = gpuTimeCheck.IsChecked == true;
@@ -566,8 +580,33 @@ public class MainWindow : Window
         gpuTimeCheck.Unchecked += (_, _) => ApplyGpu();
         vramCheck.Checked += (_, _) => ApplyGpu();
         vramCheck.Unchecked += (_, _) => ApplyGpu();
+        autoBox.SelectionChanged += (_, _) =>
+            _map.Engine.AutoConfigureGpu = autoBox.SelectedIndex switch
+            {
+                1 => TileRidge.Gl.GpuPreset.Balanced,
+                2 => TileRidge.Gl.GpuPreset.Quality,
+                _ => TileRidge.Gl.GpuPreset.Off,
+            };
+        // The preset writes over the settings without touching a control, so the controls have
+        // to be told, or they would show stale numbers and undo it on the next slider move.
+        _map.Engine.GpuPresetApplied += _ => Dispatcher.BeginInvoke(() =>
+        {
+            writingBack = true;
+            try
+            {
+                var gpu = _map.Engine.Gpu;
+                msaaBox.SelectedIndex = gpu.Multisampling switch { 2 => 1, 4 => 2, 8 => 3, 16 => 4, _ => 0 };
+                anisoSlider.Value = gpu.Anisotropy;
+                gpuTimeCheck.IsChecked = gpu.GpuTiming;
+                vramCheck.IsChecked = gpu.SizeCachesFromVideoMemory;
+                anisoLabel.Text = $"Anisotropy {gpu.Anisotropy:F0}x";
+                gpuStatus.Text = _map.Engine.GpuFeatures.Summary;
+            }
+            finally { writingBack = false; }
+        });
 
         panel.Group(UiText.GpuTitle, UiText.GpuTip, expanded: false);
+        panel.Add(autoBox);
         panel.Add(msaaBox);
         panel.Add(anisoLabel);
         panel.Add(anisoSlider);

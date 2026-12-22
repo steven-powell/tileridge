@@ -1,6 +1,32 @@
 namespace TileRidge.Gl;
 
 /// <summary>
+/// How hard to push the device when the settings are chosen for you.
+///
+/// Used with <see cref="GpuOptions.ApplyRecommended"/>, and by the controls' AutoConfigureGpu
+/// property, which does the same thing once the context exists.
+/// </summary>
+public enum GpuPreset
+{
+    /// <summary>Choose nothing. The settings are whatever they were.</summary>
+    Off,
+
+    /// <summary>
+    /// Everything the device can do without changing how fast the map feels: full anisotropy,
+    /// multisampling scaled to the kind of device, facades where the backend draws them, and
+    /// caches sized from video memory where the driver reports it.
+    ///
+    /// Not ray-traced shadows. They are the one setting here that costs real frame time — a pan
+    /// over a city measured 32.9 ms a frame against 21.3 — so they are a choice, not a default.
+    /// Not GPU timing either: that is a diagnostic, and it holds a frame back to read a query.
+    /// </summary>
+    Balanced,
+
+    /// <summary>Balanced, and ray-traced shadows where the device can trace at all.</summary>
+    Quality,
+}
+
+/// <summary>
 /// Graphics-card features the renderer can be asked to use, all off or conservative by default.
 ///
 /// Every one of these is optional because the four hosts do not get the same context: WPF reaches
@@ -30,10 +56,79 @@ public sealed class GpuOptions
     /// </summary>
     public int Version { get; private set; }
 
+    private int _quiet;
+
     private void Raise()
     {
         Version++;
-        Changed?.Invoke();
+        if (_quiet == 0) Changed?.Invoke();
+    }
+
+    /// <summary>
+    /// Chooses settings to suit a device, and says which preset it used.
+    ///
+    /// Each setting is still set through its own property, so the clamping and the "did this
+    /// actually change" test are the ordinary ones, and the result is reported through
+    /// <see cref="GpuFeatureReport"/> like any other request — a preset asking for something the
+    /// context cannot give is a disappointment reported with a reason, not a silent miss.
+    ///
+    /// This writes over whatever is set, so where both are wanted, call it first and set the
+    /// exceptions afterwards. The hosts do exactly that: the preset runs once when a context
+    /// arrives, and anything set after it stands.
+    /// </summary>
+    /// <param name="capabilities">What the device reports. Pass the live device's, not a guess.</param>
+    /// <param name="preset">How hard to push it. <see cref="GpuPreset.Off"/> changes nothing.</param>
+    /// <returns>The preset applied, so a caller can report it.</returns>
+    public GpuPreset ApplyRecommended(GlCapabilities capabilities, GpuPreset preset = GpuPreset.Balanced)
+    {
+        ArgumentNullException.ThrowIfNull(capabilities);
+        if (preset == GpuPreset.Off) return GpuPreset.Off;
+
+        var before = Version;
+        _quiet++;
+        try
+        {
+            // Anisotropy is the one setting that is a plain win on a tilted map: it costs a
+            // little bandwidth and it is what keeps the ground legible where it recedes. Full
+            // strength wherever there is a card to pay for it — a software rasteriser will
+            // accept 16x and then fetch sixteen samples per pixel on the processor.
+            Anisotropy = capabilities.SupportsAnisotropy && capabilities.DeviceClass != GpuClass.Software
+                ? capabilities.MaxAnisotropy
+                : 1f;
+
+            // Multisampling costs memory and fill rate in proportion to the window area, so it
+            // is scaled to what the device is rather than to what it says it will accept. A
+            // software rasteriser will accept 8x and then take a second over it.
+            Multisampling = capabilities.SupportsMultisampling
+                ? capabilities.DeviceClass switch
+                {
+                    GpuClass.Software => 0,
+                    GpuClass.Discrete => Math.Min(4, capabilities.MaxSamples),
+                    _ => Math.Min(2, capabilities.MaxSamples),   // integrated, and anything unrecognised
+                }
+                : 0;
+
+            // Fragment-shader arithmetic and no textures, so it costs almost nothing and is most
+            // of what makes a block of extrusions read as buildings.
+            BuildingFacades = capabilities.SupportsBuildingFacades ? 1f : 0f;
+
+            // Only NVIDIA's GL driver answers the free-memory query. Where it does, the caches
+            // can be sized from the room that actually exists instead of from a fixed guess.
+            SizeCachesFromVideoMemory = capabilities.SupportsGpuMemoryInfo;
+
+            // A diagnostic, not a quality setting.
+            GpuTiming = false;
+
+            RayTracedShadows = preset == GpuPreset.Quality && capabilities.SupportsRayQuery ? 0.75f : 0f;
+        }
+        finally
+        {
+            _quiet--;
+        }
+        // One notification for the lot, rather than one per setting: every host turns this into
+        // a request to draw, and six requests draw exactly the same frame as one.
+        if (Version != before) Changed?.Invoke();
+        return preset;
     }
 
     /// <summary>
@@ -64,7 +159,7 @@ public sealed class GpuOptions
     ///
     /// This is the one setting that earns its keep on a tilted map specifically: it is what keeps
     /// the ground legible where it recedes towards the horizon, which plain mipmapping blurs to
-    /// mush. 8 is the long-standing default; this card allows 16.
+    /// mush. 8 is the default; most desktop cards allow 16.
     /// </summary>
     public float Anisotropy
     {
@@ -161,13 +256,25 @@ public sealed class GpuOptions
 }
 
 /// <summary>One feature's state: what was asked for, what is running, and why if those differ.</summary>
-public readonly record struct GpuFeatureStatus(string Name, string Requested, string Active, string Reason)
+/// <param name="Name">Short name, stable enough to look up by.</param>
+/// <param name="Requested">What was asked for, or "off".</param>
+/// <param name="Active">
+/// What is running, in the same spelling as <paramref name="Requested"/> when the request was
+/// honoured. That the two are comparable is the whole mechanism: anything else reads as a
+/// disappointment. A figure worth reporting alongside goes in <paramref name="Detail"/>.
+/// </param>
+/// <param name="Reason">Why they differ. Empty when they do not.</param>
+/// <param name="Detail">Something worth saying either way, such as how much memory was found.</param>
+public readonly record struct GpuFeatureStatus(
+    string Name, string Requested, string Active, string Reason, string Detail = "")
 {
     public bool IsOn => Active != "off";
     public bool Disappointed => Requested != Active;
 
     public override string ToString() =>
-        Disappointed ? $"{Name}: asked {Requested}, got {Active} ({Reason})" : $"{Name}: {Active}";
+        Disappointed ? $"{Name}: asked {Requested}, got {Active} ({Reason})"
+        : Detail.Length > 0 ? $"{Name}: {Active}, {Detail}"
+        : $"{Name}: {Active}";
 }
 
 /// <summary>

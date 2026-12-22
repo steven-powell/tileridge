@@ -10,6 +10,7 @@ using System.Text;
 using System.Globalization;
 using TileRidge.Scene;
 using TileRidge.Terrain;
+using TileRidge.Gl;
 using TileRidge.Tiles;
 
 // Renders the map offscreen and writes PNGs, so rendering changes can be reviewed as images.
@@ -1989,6 +1990,120 @@ engine.TextureCacheSize = ceilingBefore;
 engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
 failures += Check("the cache ceiling setting itself is untouched by any of this",
     engine.TextureCacheSize == ceilingBefore, $"{ceilingBefore} -> {engine.TextureCacheSize}");
+
+// --- choosing the settings for this device ---
+//
+// The invariant that matters, and the one that has already drifted once: a preset must only ask
+// for things this context can give. Anything it asks for and does not get comes back in
+// Unavailable with a reason, so that list being empty is the whole check — it catches both a
+// policy that is too bold for the device and a capability flag that claims more than the
+// backend delivers.
+Console.WriteLine($"   device: {caps.DeviceClass}, {caps.Renderer}");
+foreach (var preset in new[] { GpuPreset.Balanced, GpuPreset.Quality })
+{
+    engine.AutoConfigureGpu = GpuPreset.Off;
+    engine.Gpu.Multisampling = 0;
+    engine.Gpu.Anisotropy = 1f;
+    engine.Gpu.GpuTiming = true;          // so the preset turning it off is visible
+    engine.AutoConfigureGpu = preset;
+    engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+    var chosen = engine.GpuFeatures;
+    var refused = string.Join("; ", chosen.Unavailable.Select(f => f.ToString()));
+    Console.WriteLine($"   {preset,-8} -> msaa {engine.Gpu.Multisampling}x aniso {engine.Gpu.Anisotropy:0.#}x"
+        + $" timing {engine.Gpu.GpuTiming} shadows {engine.Gpu.RayTracedShadows:0.##}  [{chosen.Summary}]");
+    failures += Check($"the {preset.ToString().ToLowerInvariant()} preset asks this context for nothing it cannot give",
+        refused.Length == 0, refused.Length == 0 ? "nothing was refused" : refused);
+    failures += Check($"the {preset.ToString().ToLowerInvariant()} preset leaves GPU timing off",
+        !engine.Gpu.GpuTiming, $"gpu timing {engine.Gpu.GpuTiming}");
+    failures += Check($"the {preset.ToString().ToLowerInvariant()} preset asks for no ray tracing on a GL context",
+        engine.Gpu.RayTracedShadows == 0f, $"shadows {engine.Gpu.RayTracedShadows}");
+}
+
+// Applied once per context, so a setting made afterwards is not taken away again on the next
+// frame. This is the rule the documentation states, and it is cheap to get wrong.
+engine.Gpu.Multisampling = 8;
+for (int i = 0; i < 3; i++) engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+failures += Check("a setting made after the preset is left alone",
+    engine.Gpu.Multisampling == 8, $"multisampling {engine.Gpu.Multisampling}x");
+
+engine.AutoConfigureGpu = GpuPreset.Off;
+engine.Gpu.Multisampling = 0;
+engine.Gpu.Anisotropy = 8f;
+engine.Gpu.GpuTiming = false;
+engine.Gpu.SizeCachesFromVideoMemory = false;
+engine.Gpu.RayTracedShadows = 0f;
+engine.Gpu.BuildingFacades = 0f;
+engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+
+// --- the capability record against what asking actually gets you ---
+//
+// The other direction from the preset check. "Nothing was refused" catches a record that claims
+// too much; this catches one that claims too little, which is just as misleading now that the
+// record is what a caller reads before deciding what to ask for. Vulkan reported no timer query
+// while timing worked perfectly, for exactly this want of a check.
+{
+    var claims = new (string Feature, bool Claimed, Action TurnOn)[]
+    {
+        ("msaa",            caps.SupportsMultisampling,  () => engine.Gpu.Multisampling = 4),
+        ("anisotropy",      caps.SupportsAnisotropy,     () => engine.Gpu.Anisotropy = 8f),
+        ("gpu timing",      caps.SupportsTimerQuery,     () => engine.Gpu.GpuTiming = true),
+        ("vram sizing",     caps.SupportsGpuMemoryInfo,  () => engine.Gpu.SizeCachesFromVideoMemory = true),
+        ("ray shadows",     caps.SupportsRayQuery,       () => engine.Gpu.RayTracedShadows = 0.5f),
+        ("building facades", caps.SupportsBuildingFacades, () => engine.Gpu.BuildingFacades = 1f),
+    };
+    foreach (var (feature, claimed, turnOn) in claims)
+    {
+        engine.Gpu.Multisampling = 0;
+        engine.Gpu.Anisotropy = 1f;
+        engine.Gpu.GpuTiming = false;
+        engine.Gpu.SizeCachesFromVideoMemory = false;
+        engine.Gpu.RayTracedShadows = 0f;
+        engine.Gpu.BuildingFacades = 0f;
+        turnOn();
+        for (int i = 0; i < 3; i++) engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+        var status = engine.GpuFeatures.Features.FirstOrDefault(f => f.Name == feature);
+        var worked = status.Name is not null && !status.Disappointed;
+        Console.WriteLine($"   {feature,-17} capability says {(claimed ? "yes" : "no "),-3}  asking got {(worked ? "it" : "refused")}   [{status}]");
+        failures += Check($"the capability record tells the truth about {feature}",
+            claimed == worked,
+            claimed ? $"claimed, and asking {(worked ? "worked" : "was REFUSED")}"
+                    : $"not claimed, and asking {(worked ? "WORKED anyway" : "was refused")}");
+    }
+    engine.Gpu.Multisampling = 0;
+    engine.Gpu.Anisotropy = 8f;
+    engine.Gpu.GpuTiming = false;
+    engine.Gpu.SizeCachesFromVideoMemory = false;
+    engine.Gpu.RayTracedShadows = 0f;
+    engine.Gpu.BuildingFacades = 0f;
+    engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+}
+
+// --- a preset survives a context coming back ---
+//
+// Avalonia drops the context on a tab switch and hands the same card back. Re-running the
+// preset there would quietly take away everything set since, which is the opposite of the
+// documented rule, so this goes through the real detach path rather than asserting the flag.
+{
+    engine.AutoConfigureGpu = GpuPreset.Balanced;
+    engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+    var chosen = engine.Gpu.Multisampling;
+    engine.Gpu.Multisampling = chosen == 8 ? 4 : 8;      // something the preset would not choose
+    var mine = engine.Gpu.Multisampling;
+    engine.ShutdownGl();
+    engine.InitializeGl(gl);
+    engine.SetTerrainSource(TerrainSource.AwsTerrarium(ua));
+    for (int i = 0; i < 3; i++) engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+    Console.WriteLine($"   preset chose {chosen}x, set {mine}x by hand, after re-attach: {engine.Gpu.Multisampling}x");
+    failures += Check("the same device coming back does not undo what was set after the preset",
+        engine.Gpu.Multisampling == mine, $"{mine}x -> {engine.Gpu.Multisampling}x");
+    engine.AutoConfigureGpu = GpuPreset.Off;
+    engine.Gpu.Multisampling = 0;
+    engine.Gpu.Anisotropy = 8f;
+    engine.Gpu.RayTracedShadows = 0f;
+    engine.Gpu.BuildingFacades = 0f;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+}
 
 // --- losing and regaining the context while multisampling is on ---
 //

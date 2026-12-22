@@ -835,7 +835,11 @@ public sealed class TileRidgeEngine : IDisposable
             BaseShadeMetres: 0f,
             // Markers deliberately keep their colour after dark: a pin is a label, not a thing
             // the sun is shining on.
-            Daylight: 1f);
+            Daylight: 1f,
+            // And for the same reason they are not shadowed. A pin is sized in pixels so that it
+            // stays legible; one that goes dark because a tower is between it and the sun reads
+            // as a fault rather than as light.
+            ReceivesShadows: 0f);
 
         _markerDraws.Clear();
         _markerDraws.Add(new SceneDrawRecord(_pinMesh, _pinBuffer, _markerInstances.Count));
@@ -928,6 +932,14 @@ public sealed class TileRidgeEngine : IDisposable
         _overlay.InitializeGl(device);
         _vector.InitializeGl(device);
         _heights = new TileHeightBuffers(device, TextureCacheSize);
+        // A context has arrived. The preset is due again only if this is a different device from
+        // the one it last ran against: a tab switch in Avalonia drops the context and gives the
+        // same card back, and re-running would quietly undo everything set since.
+        if (_autoPreset != GpuPreset.Off
+            && (_autoPresetDevice is null || _autoPresetDevice != DeviceSignature(device.Capabilities)))
+        {
+            _autoPresetPending = true;
+        }
         Initialized?.Invoke(device.Capabilities);
     }
 
@@ -988,6 +1000,68 @@ public sealed class TileRidgeEngine : IDisposable
     /// what the context actually honoured — these are the request, not the outcome.
     /// </summary>
     public GpuOptions Gpu { get; }
+
+    /// <summary>
+    /// Have the graphics-card settings chosen to suit the device, once a context exists.
+    ///
+    /// The point of it is that the four hosts do not get the same context — WPF reaches the
+    /// desktop driver, Avalonia goes through ANGLE onto Direct3D 11, the web heads are WebGL2
+    /// and the Vulkan control is a card of its own — so a set of numbers good on one of them is
+    /// a guess on the next. Reading the device and then setting <see cref="Gpu"/> is otherwise
+    /// something every host has to write for itself.
+    ///
+    /// <para>Applied once per device: on the first frame after a context arrives, and again only
+    /// if a later context turns out to be a different device. A tab switch in Avalonia drops the
+    /// context and hands the same card back, and re-running there would quietly undo everything
+    /// set since. Anything set afterwards stands. Setting this property re-arms it and asks for
+    /// a frame, so it takes effect at once rather than when the map next happens to redraw.</para>
+    ///
+    /// <para><see cref="GpuPreset.Off"/> by default: a renderer that quietly changes settings on
+    /// you is worse than one that does nothing. <see cref="GpuPresetApplied"/> says when it ran,
+    /// and <see cref="GpuFeatures"/> what the context made of it.</para>
+    /// </summary>
+    public GpuPreset AutoConfigureGpu
+    {
+        get => _autoPreset;
+        set
+        {
+            if (value == _autoPreset) return;
+            _autoPreset = value;
+            _autoPresetPending = true;
+            // The preset is applied in a frame, and every host draws on demand: without this it
+            // sits there doing nothing until something else happens to redraw. The same reason
+            // GpuOptions.Changed asks for a frame, and the same path.
+            InvalidateRequested?.Invoke();
+        }
+    }
+    private GpuPreset _autoPreset = GpuPreset.Off;
+    private bool _autoPresetPending;
+
+    /// <summary>
+    /// The device the preset was last applied to, so a context that comes back the same does not
+    /// have the application's own settings taken off it again.
+    ///
+    /// Avalonia drops the context on a tab switch and gives it back on the way in, which is not
+    /// a new device and must not behave like one. Compared by what a policy actually reads;
+    /// record equality is no use because Extensions is a set.
+    /// </summary>
+    private (string Renderer, GpuClass Class, int MaxSamples, float MaxAnisotropy, bool Vram, bool RayQuery, bool Facades)? _autoPresetDevice;
+
+    private static (string, GpuClass, int, float, bool, bool, bool) DeviceSignature(GlCapabilities c) =>
+        (c.Renderer, c.DeviceClass, c.MaxSamples, c.MaxAnisotropy,
+         c.SupportsGpuMemoryInfo, c.SupportsRayQuery, c.SupportsBuildingFacades);
+
+    /// <summary>The preset last applied by <see cref="AutoConfigureGpu"/>, or Off if none has been.</summary>
+    public GpuPreset AppliedGpuPreset { get; private set; } = GpuPreset.Off;
+
+    /// <summary>
+    /// Raised on the render thread, just after a preset has written over <see cref="Gpu"/>.
+    ///
+    /// Anything showing those settings has to be told: the settings changed without the thing
+    /// displaying them being touched, and a panel left showing its own old values would both lie
+    /// and overwrite the preset the next time anyone moved a slider.
+    /// </summary>
+    public event Action<GpuPreset>? GpuPresetApplied;
 
     /// <summary>
     /// A simulated sun. Off by default; when on it drives the light from the time of day and
@@ -1115,6 +1189,19 @@ public sealed class TileRidgeEngine : IDisposable
             return LastFrame = default;
 
         var device = _device;
+        // Before the options are handed over, and outside any render pass: applying a preset
+        // changes settings, which asks the host for a frame, and a request raised inside a pass
+        // is the one WPF discards.
+        if (_autoPresetPending)
+        {
+            _autoPresetPending = false;
+            if (_autoPreset != GpuPreset.Off)
+            {
+                AppliedGpuPreset = Gpu.ApplyRecommended(device.Capabilities, _autoPreset);
+                _autoPresetDevice = DeviceSignature(device.Capabilities);
+                GpuPresetApplied?.Invoke(AppliedGpuPreset);
+            }
+        }
         device.ApplyGpuOptions(Gpu);
         try
         {

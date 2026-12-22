@@ -7,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using TileRidge.Avalonia;
+using TileRidge.Gl;
 using System.IO;
 using TileRidge.Camera;
 using TileRidge.Scene;
@@ -657,20 +658,64 @@ public sealed class MapSamplePanel
             Text = "", Margin = new Thickness(0, 2, 0, 0),
         };
 
+        var autoBox = new ComboBox { Width = 180 };
+        ToolTip.SetTip(autoBox, UiText.AutoGpuTip);
+        foreach (var label in new[] { "Settings: mine", "Settings: balanced", "Settings: quality" })
+            autoBox.Items.Add(label);
+        autoBox.SelectedIndex = 0;
+
+        // Set while the widgets are being written from the engine, so that putting the preset's
+        // choices on screen does not read as the user moving them and send them straight back.
+        var writingBack = false;
+        // The shadow and facade sliders belong to sections built further down, and the preset
+        // sets those two as well. They add themselves here rather than being read back from a
+        // place that cannot see them.
+        var alsoReadBack = new List<Action>();
+
         void ApplyGpu()
         {
+            if (writingBack) return;
             _map.Engine.Gpu.Multisampling = msaaBox.SelectedIndex switch { 1 => 2, 2 => 4, 3 => 8, 4 => 16, _ => 0 };
             _map.Engine.Gpu.Anisotropy = (float)anisoSlider.Value;
             _map.Engine.Gpu.GpuTiming = gpuTimeCheck.IsChecked == true;
             _map.Engine.Gpu.SizeCachesFromVideoMemory = vramCheck.IsChecked == true;
             anisoLabel.Text = $"Anisotropy {anisoSlider.Value:F0}x";
         }
+
+        // The preset writes over Gpu without touching a widget, so the widgets have to be told.
+        // Without this the panel would both show the wrong numbers and undo the preset the
+        // moment anyone moved any one slider, because ApplyGpu sets all four at once.
+        void ReadBackGpu()
+        {
+            writingBack = true;
+            try
+            {
+                var gpu = _map.Engine.Gpu;
+                msaaBox.SelectedIndex = gpu.Multisampling switch { 2 => 1, 4 => 2, 8 => 3, 16 => 4, _ => 0 };
+                anisoSlider.Value = gpu.Anisotropy;
+                gpuTimeCheck.IsChecked = gpu.GpuTiming;
+                vramCheck.IsChecked = gpu.SizeCachesFromVideoMemory;
+                anisoLabel.Text = $"Anisotropy {gpu.Anisotropy:F0}x";
+                foreach (var more in alsoReadBack) more();
+            }
+            finally { writingBack = false; }
+        }
+
         msaaBox.SelectionChanged += (_, _) => ApplyGpu();
         anisoSlider.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) ApplyGpu(); };
         gpuTimeCheck.IsCheckedChanged += (_, _) => ApplyGpu();
         vramCheck.IsCheckedChanged += (_, _) => ApplyGpu();
+        autoBox.SelectionChanged += (_, _) =>
+            _map.Engine.AutoConfigureGpu = autoBox.SelectedIndex switch
+            {
+                1 => GpuPreset.Balanced,
+                2 => GpuPreset.Quality,
+                _ => GpuPreset.Off,
+            };
+        _map.Engine.GpuPresetApplied += _ => Dispatcher.UIThread.Post(ReadBackGpu);
 
         panel.Group("Graphics card", UiText.GpuTip, expanded: false);
+        panel.Add(autoBox);
         panel.Add(msaaBox);
         panel.Add(anisoLabel);
         panel.Add(anisoSlider);
@@ -888,10 +933,15 @@ public sealed class MapSamplePanel
         ToolTip.SetTip(shadowSlider, UiText.ShadowTip);
         shadowSlider.PropertyChanged += (_, e) =>
         {
-            if (e.Property != RangeBase.ValueProperty) return;
+            if (e.Property != RangeBase.ValueProperty || writingBack) return;
             _map.Engine.Gpu.RayTracedShadows = (float)shadowSlider.Value;
             shadowLabel.Text = shadowSlider.Value <= 0.001 ? "Off" : $"Strength {shadowSlider.Value:F2}";
         };
+        alsoReadBack.Add(() =>
+        {
+            shadowSlider.Value = _map.Engine.Gpu.RayTracedShadows;
+            shadowLabel.Text = shadowSlider.Value <= 0.001 ? "Off" : $"Strength {shadowSlider.Value:F2}";
+        });
         panel.Add(shadowLabel);
         panel.Add(shadowSlider);
 
@@ -906,10 +956,15 @@ public sealed class MapSamplePanel
         ToolTip.SetTip(facadeSlider, UiText.FacadeTip);
         facadeSlider.PropertyChanged += (_, e) =>
         {
-            if (e.Property != RangeBase.ValueProperty) return;
+            if (e.Property != RangeBase.ValueProperty || writingBack) return;
             _map.Engine.Gpu.BuildingFacades = (float)facadeSlider.Value;
             facadeLabel.Text = facadeSlider.Value <= 0.001 ? "Off" : $"Strength {facadeSlider.Value:F2}";
         };
+        alsoReadBack.Add(() =>
+        {
+            facadeSlider.Value = _map.Engine.Gpu.BuildingFacades;
+            facadeLabel.Text = facadeSlider.Value <= 0.001 ? "Off" : $"Strength {facadeSlider.Value:F2}";
+        });
         panel.Add(facadeLabel);
         panel.Add(facadeSlider);
 

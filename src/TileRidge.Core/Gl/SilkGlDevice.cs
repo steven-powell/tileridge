@@ -244,10 +244,11 @@ public sealed class SilkGlDevice : IGlDevice
         features.Add(new GpuFeatureStatus(
             "vram sizing",
             _gpu.SizeCachesFromVideoMemory ? "on" : "off",
-            _gpu.SizeCachesFromVideoMemory && vram is not null ? $"{vram.Value.FreeMb} MB free" : "off",
+            _gpu.SizeCachesFromVideoMemory && vram is not null ? "on" : "off",
             _gpu.SizeCachesFromVideoMemory && vram is null
                 ? "only NVIDIA's driver reports free video memory"
-                : ""));
+                : "",
+            vram is not null ? $"{vram.Value.FreeMb} MB free" : ""));
 
         _report = new GpuFeatureReport(features);
     }
