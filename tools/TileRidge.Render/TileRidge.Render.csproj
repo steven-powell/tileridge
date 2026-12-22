@@ -22,6 +22,21 @@
     <None Include="../../PACKAGE.md" Pack="true" PackagePath="README.md" Visible="false" />
   </ItemGroup>
 
+  <!-- SkiaSharp.NativeAssets.Win32 ships an 85 MB native .pdb beside each libSkiaSharp.dll, for
+       three Windows architectures. A tool package carries every runtime it might ever need, so
+       those three symbol files alone were 63 MB of a 88 MB package, and effectively all of the
+       symbol package. They are dropped here rather than from the packed file list, so that
+       deps.json is written without them too and the manifest never names a file that is not
+       there. The native libraries themselves stay: the renderer decodes every tile through them. -->
+  <Target Name="DropNativeSymbolsFromToolPackage" AfterTargets="ResolvePackageAssets">
+    <ItemGroup>
+      <_NativeSymbols Include="@(RuntimeTargetsCopyLocalItems)" Condition="'%(Extension)' == '.pdb'" />
+      <_NativeSymbols Include="@(NativeCopyLocalItems)" Condition="'%(Extension)' == '.pdb'" />
+      <RuntimeTargetsCopyLocalItems Remove="@(_NativeSymbols)" />
+      <NativeCopyLocalItems Remove="@(_NativeSymbols)" />
+    </ItemGroup>
+  </Target>
+
   <ItemGroup>
     <PackageReference Include="SkiaSharp" Version="4.151.2" />
     <PackageReference Include="Silk.NET.Windowing" Version="2.23.0" />
