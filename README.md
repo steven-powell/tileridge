@@ -9,6 +9,21 @@ into an ASP.NET page), and headlessly, as a console renderer that writes video f
 
 ![perspectives](docs/perspectives.png)
 
+## Packages
+
+| Package | What it is |
+|---|---|
+| `TileRidge.Core` | The engine: camera, tiles, terrain, hillshading, 3D buildings, traffic, markers, shapes. OpenGL; no UI framework. |
+| `TileRidge.Avalonia` | An Avalonia control, drawing with OpenGL. |
+| `TileRidge.Wpf` | A WPF control, drawing with OpenGL through GLWpfControl. |
+| `TileRidge.Vulkan` | The Vulkan backend: procedural facades, and ray-traced shadows where the card has `VK_KHR_ray_query`. |
+| `TileRidge.Avalonia.Vulkan` | An Avalonia control drawing with Vulkan. |
+| `TileRidge.Web` | A WebGL2 control for WebAssembly. Ships its JavaScript as static web assets, so a host page finds it at `_content/TileRidge.Web/`. |
+| `TileRidge.Render` | The headless renderer, as a .NET global tool: `dotnet tool install -g TileRidge.Render`, then `tileridge-render`. |
+
+Build them with `dotnet pack -c Release -o artifacts/nuget`. Tests, samples and the other tools
+are not packable, so that packs exactly the seven above.
+
 ## Why this is a renderer rather than a Mapsui back end
 
 Mapsui's `Viewport` is `(CenterX, CenterY, Resolution, Rotation, Width, Height)`. There is no

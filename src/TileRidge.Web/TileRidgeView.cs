@@ -31,7 +31,6 @@ public sealed partial class TileRidgeView : IDisposable
     public double ZoomPerNotch { get; set; } = 1.3;
 
     /// <summary>
-    /// <summary>
     /// While this is on, dragging with the left button no longer pans: a click puts a point on
     /// the ground instead.
     /// </summary>
@@ -43,6 +42,7 @@ public sealed partial class TileRidgeView : IDisposable
     /// <summary>A click on the ground while <see cref="DrawMode"/> is on.</summary>
     public event Action<Mapsui.MPoint>? GroundClicked;
 
+    /// <summary>
     /// How far the pointer may travel between press and release and still count as a click rather
     /// than a pan, in CSS pixels.
     /// </summary>

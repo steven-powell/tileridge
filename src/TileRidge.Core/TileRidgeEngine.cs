@@ -904,11 +904,6 @@ public sealed class TileRidgeEngine : IDisposable
     }
 
     /// <summary>
-    /// Draws one frame into the host's framebuffer.
-    /// Sizes are physical pixels; <paramref name="pixelDensity"/> converts to the device-independent
-    /// units the camera and Mapsui both use.
-    /// </summary>
-    /// <summary>
     /// Optional graphics-card features: multisampling, anisotropy, GPU timing, VRAM-sized caches.
     ///
     /// All off or conservative by default. Read <see cref="GpuFeatures"/> afterwards to find out
@@ -1031,6 +1026,11 @@ public sealed class TileRidgeEngine : IDisposable
     /// <summary>What the backend did with <see cref="Gpu"/> on the last frame.</summary>
     public GpuFeatureReport GpuFeatures => _device?.GpuFeatures ?? GpuFeatureReport.Empty;
 
+    /// <summary>
+    /// Draws one frame into the host's framebuffer.
+    /// Sizes are physical pixels; <paramref name="pixelDensity"/> converts to the device-independent
+    /// units the camera and Mapsui both use.
+    /// </summary>
     public FrameStats RenderFrame(int framebuffer, int pixelWidth, int pixelHeight, double pixelDensity, double deltaSeconds)
     {
         if (_device is null || _base.Textures is null)

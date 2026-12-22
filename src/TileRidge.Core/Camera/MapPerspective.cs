@@ -1,6 +1,6 @@
 namespace TileRidge.Camera;
 
-/// <summary>A named viewing perspective. These are the presets; <see cref="Pitch"/> is continuous.</summary>
+/// <summary>A named viewing perspective. These are the presets; <see cref="MapCamera.Pitch"/> is continuous.</summary>
 public enum MapPerspective
 {
     /// <summary>Classic top-down 2D, orthographic. Pixel-exact with Mapsui.</summary>

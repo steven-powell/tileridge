@@ -64,7 +64,7 @@ public readonly record struct ShapeColour(float R, float G, float B, float A = 1
 /// Something drawn on the map that is not a tile: a line, a ring, a circle or a rectangle.
 ///
 /// Coordinates are world Web Mercator, the same as <see cref="MapMarker"/> and the camera, so a
-/// caller holding latitude and longitude goes through <see cref="MapShapes"/>, which converts.
+/// caller holding latitude and longitude goes through <see cref="TileRidge.Geo.MapShapes"/>, which converts.
 ///
 /// A shape is draped on the ground: its outline and its fill follow the terrain rather than
 /// cutting through it. <see cref="HeightMetres"/> lifts it clear of the surface, and

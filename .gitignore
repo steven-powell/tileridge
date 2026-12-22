@@ -21,3 +21,7 @@ publish/
 # repository root unless you pass a directory. Verified on each run, not reviewed as source.
 /gl*.png
 /vk*.png
+
+# dotnet pack output. The packages are build products: they are rebuilt by
+# `dotnet pack -c Release -o artifacts/nuget` and published from there.
+artifacts/

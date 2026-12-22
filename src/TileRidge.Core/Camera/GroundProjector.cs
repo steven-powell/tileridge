@@ -73,7 +73,7 @@ public readonly struct GroundProjector
     /// Map units that cover one pixel of horizontal screen movement at a given point and height.
     /// Null at or beyond the horizon, where the question has no answer.
     ///
-    /// This is what sizes a marker so it stays the same size on screen. <see cref="ResolutionAt"/>
+    /// This is what sizes a marker so it stays the same size on screen. <see cref="ResolutionAt(double, double)"/>
     /// cannot do that job: it takes the larger of two ground-axis displacements, so its answer
     /// swings by about root two between a bearing of 0 and 45 degrees, and a pin sized from it
     /// would visibly grow and shrink as the camera turned. The Jacobian below is exact at any

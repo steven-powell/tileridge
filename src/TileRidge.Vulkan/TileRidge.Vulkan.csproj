@@ -5,6 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>TileRidge.Vulkan</RootNamespace>
+    <Description>The Vulkan backend for the TileRidge 3D map renderer, with procedural building facades and ray-traced shadows where the card supports VK_KHR_ray_query.</Description>
+    <PackageTags>map;maps;3d;terrain;opengl;vulkan;webgl;mapsui;brutile;gis;tiles;vulkan;raytracing;shadows</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <!-- Committed, so a clone builds without the Vulkan SDK. Shaders/compile.cmd regenerates

@@ -10,4 +10,33 @@
     <SilkVersion>2.23.0</SilkVersion>
     <AvaloniaVersion>12.2.2</AvaloniaVersion>
   </PropertyGroup>
+
+  <!-- Packaging. Nothing is packable unless it opts in: src/Directory.Build.props turns it on
+       for the libraries, and tools/TileRidge.Render turns it on as a dotnet tool. Tests,
+       samples and the other tools stay out of `dotnet pack`. -->
+  <PropertyGroup>
+    <IsPackable>false</IsPackable>
+    <Version>0.1.0</Version>
+    <Authors>Steve Powell</Authors>
+    <Copyright>Copyright (c) 2026 Steve Powell</Copyright>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/steven-powell/tileridge</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/steven-powell/tileridge.git</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <PackageTags>map;maps;3d;terrain;opengl;vulkan;webgl;mapsui;brutile;gis;tiles</PackageTags>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <!-- This codebase documents in prose: types and the interesting members carry XML comments,
+         routine ones do not, and some explanatory comments sit on things the compiler does not
+         attach docs to. The three advisory warnings for that are off, so that a genuinely broken
+         comment - an unresolved cref, malformed XML - still shows up.
+           CS1591 member has no XML comment
+           CS1573 some parameters documented, others not
+           CS1587 XML comment not on a language element docs are collected from -->
+    <NoWarn>$(NoWarn);CS1591;CS1573;CS1587</NoWarn>
+  </PropertyGroup>
 </Project>

@@ -9,6 +9,8 @@
     <!-- Ships its wwwroot as static web assets, so a host page finds the JS at
          _content/TileRidge.Web/tileridge-webgl.js without copying anything by hand. -->
     <StaticWebAssetBasePath>_content/TileRidge.Web</StaticWebAssetBasePath>
+    <Description>A WebGL2 control for the TileRidge 3D map renderer on WebAssembly: Avalonia in the browser, or a plain canvas you can drop into an ASP.NET page.</Description>
+    <PackageTags>map;maps;3d;terrain;opengl;vulkan;webgl;mapsui;brutile;gis;tiles;webassembly;wasm;browser;blazor</PackageTags>
   </PropertyGroup>
 
   <ItemGroup>

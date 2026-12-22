@@ -3,6 +3,8 @@
     <TargetFramework>net9.0-windows</TargetFramework>
     <UseWPF>true</UseWPF>
     <RootNamespace>TileRidge.Wpf</RootNamespace>
+    <Description>A WPF control for the TileRidge 3D map renderer, drawing with OpenGL through GLWpfControl.</Description>
+    <PackageTags>map;maps;3d;terrain;opengl;vulkan;webgl;mapsui;brutile;gis;tiles;wpf;control;opengl</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="OpenTK.GLWpfControl" Version="4.3.6" />

@@ -7,7 +7,21 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>TileRidge.Render</RootNamespace>
     <AssemblyName>TileRidge.Render</AssemblyName>
+
+    <!-- Shipped as a global tool: `dotnet tool install -g TileRidge.Render`, then `tileridge-render`.
+         It needs a GPU, like any renderer, and the Vulkan backend additionally needs a Vulkan driver. -->
+    <IsPackable>true</IsPackable>
+    <PackAsTool>true</PackAsTool>
+    <ToolCommandName>tileridge-render</ToolCommandName>
+    <PackageId>TileRidge.Render</PackageId>
+    <Description>A headless renderer for TileRidge: flies a camera along a GeoJSON or GPX path and writes video frames, as PNGs or as raw RGBA on stdout for ffmpeg. OpenGL or Vulkan.</Description>
+    <PackageTags>map;maps;3d;terrain;video;render;ffmpeg;opengl;vulkan;dotnet-tool;cli</PackageTags>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
   </PropertyGroup>
+  <ItemGroup>
+    <None Include="../../PACKAGE.md" Pack="true" PackagePath="README.md" Visible="false" />
+  </ItemGroup>
+
   <ItemGroup>
     <PackageReference Include="SkiaSharp" Version="4.151.2" />
     <PackageReference Include="Silk.NET.Windowing" Version="2.23.0" />

@@ -2,6 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <RootNamespace>TileRidge</RootNamespace>
+    <Description>A 3D map renderer over Mapsui and BruTile: tilted and 2D perspectives, real terrain from elevation tiles, hillshading, streamed 3D buildings, markers and shapes. OpenGL by default; the engine itself has no UI framework dependency.</Description>
+    <PackageTags>map;maps;3d;terrain;opengl;vulkan;webgl;mapsui;brutile;gis;tiles;opengl;terrain;hillshade;buildings</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Silk.NET.OpenGL" Version="$(SilkVersion)" />

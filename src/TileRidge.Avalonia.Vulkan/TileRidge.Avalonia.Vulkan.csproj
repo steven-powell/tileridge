@@ -5,6 +5,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <RootNamespace>TileRidge.Avalonia.Vulkan</RootNamespace>
+    <Description>An Avalonia control for the TileRidge 3D map renderer, drawing with Vulkan. Needs the Avalonia host to run in Vulkan rendering mode.</Description>
+    <PackageTags>map;maps;3d;terrain;opengl;vulkan;webgl;mapsui;brutile;gis;tiles;avalonia;control;vulkan</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />

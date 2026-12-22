@@ -2,6 +2,8 @@
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
     <RootNamespace>TileRidge.Avalonia</RootNamespace>
+    <Description>An Avalonia control for the TileRidge 3D map renderer, drawing with OpenGL. Pan, wheel zoom, and right-drag to tilt and rotate.</Description>
+    <PackageTags>map;maps;3d;terrain;opengl;vulkan;webgl;mapsui;brutile;gis;tiles;avalonia;control;opengl</PackageTags>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" Version="$(AvaloniaVersion)" />
