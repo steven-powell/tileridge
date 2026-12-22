@@ -1,6 +1,6 @@
 # Third-party notices
 
-MapGl's own source is under the MIT licence in [LICENSE](LICENSE). That licence does **not** cover
+TileRidge's own source is under the MIT licence in [LICENSE](LICENSE). That licence does **not** cover
 everything in this repository: the baked map data below carries its own terms, and the tile
 services the samples use are not licensed by this project at all.
 
@@ -21,7 +21,7 @@ express patent grant and a requirement to preserve its notices; the rest are MIT
 ## Map data in this repository
 
 `samples/Shared/cities/*.json` holds building footprints, heights and street centrelines baked
-from OpenStreetMap by `tools/MapGl.BakeCity`.
+from OpenStreetMap by `tools/TileRidge.BakeCity`.
 
 > © OpenStreetMap contributors, available under the
 > [Open Database Licence](https://opendatacommons.org/licenses/odbl/) (ODbL).
@@ -34,6 +34,28 @@ The reading this repository works from — not legal advice, and the
 modified version of that data, or a database derived from it, means releasing it under ODbL with
 attribution, while using the data to *render* a map produces a "Produced Work", which need only
 carry the attribution above.
+
+## Other data and images committed here
+
+Besides the baked city data above, these files are redistributed in this repository and are **not**
+covered by the MIT licence:
+
+| File | Source | Licence |
+|---|---|---|
+| `samples/Shared/places/places.bin.gz` | [GeoNames](https://www.geonames.org/) `cities15000`, baked by `tools/TileRidge.BakePlaces` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
+| `tests/TileRidge.Core.Tests/assets/openfreemap-whitehorse-14-2045-4691.pbf` | an unmodified vector tile from [OpenFreeMap](https://openfreemap.org/) | ODbL, as OpenStreetMap data |
+| `tests/TileRidge.Core.Tests/assets/usgs-nodata.jpg` | the blank "no data" tile USGS returns outside coverage | work of the US federal government; public domain |
+
+The GeoNames credit is written into `places.bin.gz` itself and read back by `PlaceIndex`, so it
+travels with the file rather than depending on anyone remembering it.
+
+The screenshots under `docs/` are frames this renderer produced, so the rendering is this
+project's, but the imagery drawn in them is the tile providers':
+
+| Image | Imagery shown |
+|---|---|
+| `docs/perspectives.png`, `docs/terrain.png`, `docs/city-shadows.png`, `docs/render-vulkan.png` | OpenStreetMap — (c) OpenStreetMap contributors |
+| `docs/city.png`, `docs/robson-orbit.png` | Esri World Imagery — *Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community* |
 
 ## Tile services the samples use
 
@@ -87,6 +109,10 @@ to them; each is the provider's to license, and the terms are theirs to change.
   services' `copyrightText` fields read *"USDA, USGS The National Map: Orthoimagery"* and a longer
   dataset list beginning *"USGS The National Map"*; the constants on `Basemaps` are shortened from
   those and shown in the samples as a courtesy rather than as a requirement.
+- **OpenFreeMap** — the streamed 3D buildings. Its tiles are built with
+  [OpenMapTiles](https://openmaptiles.org/) from OpenStreetMap data and carry the same ODbL terms;
+  the required string is `BuildingSources.OpenFreeMapAttribution`. The service is free and asks
+  only that you credit it and OpenStreetMap.
 - **AWS Terrain Tiles** (Mapzen Terrarium) — open data via the
   [AWS Open Data programme](https://registry.opendata.aws/terrain-tiles/), carrying data from SRTM,
   GMTED2010, NED, Natural Earth and others. See the dataset page for the full source list and its
