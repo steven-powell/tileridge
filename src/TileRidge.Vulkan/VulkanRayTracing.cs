@@ -174,7 +174,10 @@ public sealed unsafe partial class VulkanGlDevice
     private void RememberMeshSource(uint handle, ReadOnlySpan<float> positionsAndNormals)
     {
         if (!_c.SupportsRayQuery) return;      // nothing would ever read it
-        const int Stride = 7;                  // position 3, normal 3, ground 1
+        // The scene vertex layout, taken from where it is defined rather than repeated: this
+        // bake reads positions out of the drawn vertices, so a stride that drifts from the real
+        // one silently builds an acceleration structure from the wrong floats.
+        var Stride = TileRidge.Scene.MeshBuilder.Stride;
         var vertices = positionsAndNormals.Length / Stride;
         if (vertices == 0) return;
         var kept = new float[vertices * 4];

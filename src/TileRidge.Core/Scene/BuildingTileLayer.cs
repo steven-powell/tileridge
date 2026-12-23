@@ -30,6 +30,15 @@ public sealed class BuildingTileLayer : IDisposable
     /// </summary>
     public bool Visible { get; set; } = true;
 
+    /// <summary>
+    /// Work out what each building is for while decoding its tile, so it can be coloured by it.
+    ///
+    /// Off by default because it costs a second decode of the tile's point and land layers and
+    /// a point-in-polygon pass, and a renderer that pays for something nobody asked for is
+    /// worse than one that waits. The engine turns it on with the palette.
+    /// </summary>
+    public bool ClassifyBuildings { get; set; }
+
     /// <summary>A tile's worth of buildings, decoded and ready to become a mesh.</summary>
     private sealed class Decoded
     {
@@ -225,6 +234,16 @@ public sealed class BuildingTileLayer : IDisposable
         if (!TilePyramid.TryGetExtent(_schema, key, out var extent)) return null;
 
         var buildings = VectorTileReader.ReadBuildings(bytes, out var tileExtent);
+        // What each building is for, from the tenants and the land in this same tile. Decoded
+        // here, off the GL thread, with everything else about the tile; the join is a few
+        // milliseconds on a dense tile and would be a stutter on the thread that draws.
+        BuildingStyle[]? styles = null;
+        if (ClassifyBuildings && buildings.Count > 0)
+        {
+            var (points, areas) = VectorTileReader.ReadLandUse(bytes, out _);
+            if (points.Count > 0 || areas.Count > 0)
+                styles = BuildingClassifier.Classify(buildings, points, areas);
+        }
         List<Mapsui.MPoint[]>? streets = null;
         if (KeepStreets)
         {
@@ -236,7 +255,7 @@ public sealed class BuildingTileLayer : IDisposable
         // roads are still worth having.
         if (buildings.Count == 0 && streets is null) return null;
         if (tileExtent <= 0) tileExtent = 4096;
-        return Build(key, extent, buildings, tileExtent, streets);
+        return Build(key, extent, buildings, tileExtent, streets, styles);
     }
 
     /// <summary>
@@ -266,7 +285,7 @@ public sealed class BuildingTileLayer : IDisposable
     }
 
     private Decoded? Build(TileKey key, Extent extent, List<TileBuilding> buildings, int tileExtent,
-                           List<Mapsui.MPoint[]>? streets = null)
+                           List<Mapsui.MPoint[]>? streets = null, BuildingStyle[]? styles = null)
     {
         var mesh = new MeshBuilder();
         var sample = _sampleGround;
@@ -280,10 +299,16 @@ public sealed class BuildingTileLayer : IDisposable
         var scaleX = extent.Width / tileExtent;
         var scaleY = extent.Height / tileExtent;
 
-        foreach (var building in buildings)
+        for (var index = 0; index < buildings.Count; index++)
         {
+            var building = buildings[index];
             if (building.HeightMetres < MinHeightMetres) continue;
             if (!VectorTileReader.IsOwnedByTile(building.Ring, tileExtent)) continue;
+
+            // Into every vertex of this building and no other. A tile is one mesh drawn as one
+            // instance, so this is the only channel through which one building can differ from
+            // its neighbours.
+            mesh.Style = styles is not null && index < styles.Length ? (float)styles[index] : 0f;
 
             ring.Clear();
             double cx = 0, cy = 0;

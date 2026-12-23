@@ -56,4 +56,12 @@ public readonly record struct SceneFrameUniforms(
     ///
     /// Appended last, for the same reason as the two fields above.
     /// </summary>
-    float ReceivesShadows = 1f);
+    float ReceivesShadows = 1f,
+    /// <summary>
+    /// 1 to colour each building by the style in its vertices, 0 to use the instance colour.
+    ///
+    /// Appended last, for the same reason as the fields above: both desktop devices read this
+    /// struct as a flat run of floats and the browser reads it by index, so a field inserted
+    /// anywhere else silently shifts every one after it.
+    /// </summary>
+    float StyleColouring = 0f);

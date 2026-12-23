@@ -12,6 +12,7 @@ public static class SceneShaders
         in vec3 aPos;                 // model space, metres: x east, y north, z up
         in vec3 aNormal;
         in float aGround;             // metres of ground elevation under this vertex
+        in float aStyle;              // low 7 bits a building style, bit 8 set on a roof
         in vec3 iPos;                 // metres from the scene anchor; z is ground height
         in float iYaw;                // radians, clockwise from north
         in float iScale;
@@ -23,6 +24,10 @@ public static class SceneShaders
         uniform float uGroundUnitsPerMetre;   // ground height, which carries the exaggeration
         uniform float uFadeStart;
         uniform float uFadeEnd;
+        // One colour per building style. Sent per frame rather than written into the mesh, so
+        // that changing a colour does not mean rebuilding every resident tile.
+        uniform vec3 uStylePalette[8];
+        uniform float uStyleColouring;        // 1 to colour by style, 0 to leave the instance alone
 
         out vec3 vNormal;
         out vec3 vColor;
@@ -48,7 +53,11 @@ public static class SceneShaders
             float z = (iPos.z + aGround) * uGroundUnitsPerMetre + r.z * uUnitsPerMetre;
 
             vNormal = n;
-            vColor = iColor;
+            // The style's colour where the mesh carries one and colouring is on, otherwise the
+            // instance's. A building tile is one instance for thousands of buildings, so this is
+            // the only way one of them can differ from its neighbours.
+            int style = int(mod(aStyle, 128.0));
+            vColor = mix(iColor, uStylePalette[style], uStyleColouring * step(0.5, float(style)));
             // Metres up the object for anything sized in metres, which is what the shading below
             // wants. Markers are sized in map units instead, and switch that shading off.
             vUp = p.z;

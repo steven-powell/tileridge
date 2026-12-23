@@ -264,6 +264,21 @@ public sealed class WebGlDevice : IGlDevice
         return WebGlInterop.DrawScene(frameBytes, AsWritable(MemoryMarshal.AsBytes(draws)), draws.Length);
     }
 
+    /// <summary>Held until the scene program exists, then sent; it is set long before one does.</summary>
+    private float[]? _stylePalette;
+
+    public void SetStylePalette(ReadOnlySpan<float> rgb)
+    {
+        _stylePalette = rgb.ToArray();
+        if (_sceneReady) SendStylePalette();
+    }
+
+    private void SendStylePalette()
+    {
+        if (_stylePalette is null) return;
+        WebGlInterop.SetStylePalette(MemoryMarshal.AsBytes(_stylePalette.AsSpan()));
+    }
+
     private bool _sceneReady;
 
     /// <summary>
@@ -276,6 +291,8 @@ public sealed class WebGlDevice : IGlDevice
         _sceneReady = true;
         var header = Capabilities.ShaderHeader;
         WebGlInterop.CreateSceneProgram(header + SceneShaders.Vertex, header + SceneShaders.Fragment);
+        // Set before the program existed, so send it now that it does.
+        SendStylePalette();
     }
 
     public void Forget() { }

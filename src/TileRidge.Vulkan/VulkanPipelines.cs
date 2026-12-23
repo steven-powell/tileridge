@@ -42,7 +42,7 @@ public sealed unsafe partial class VulkanGlDevice
         // set 0: the tile pass's per-frame block, and where ray tracing is available the
         // structure the shadow rays are traced against. Declared whether or not shadows are on:
         // a binding nothing reads costs nothing, and it keeps one layout for both pipelines.
-        var frameBindings = stackalloc DescriptorSetLayoutBinding[2];
+        var frameBindings = stackalloc DescriptorSetLayoutBinding[3];
         frameBindings[0] = new DescriptorSetLayoutBinding
         {
             Binding = 0,
@@ -57,10 +57,22 @@ public sealed unsafe partial class VulkanGlDevice
             DescriptorCount = 1,
             StageFlags = ShaderStageFlags.FragmentBit,
         };
+        // Binding 2: the building-style palette, read by the scene pass's vertex shader. The
+        // tile pass shares this layout and does not declare it, which costs nothing — one
+        // layout for both pipelines is simpler than two that have to be kept in step.
+        frameBindings[2] = new DescriptorSetLayoutBinding
+        {
+            Binding = 2,
+            DescriptorType = DescriptorType.UniformBuffer,
+            DescriptorCount = 1,
+            StageFlags = ShaderStageFlags.VertexBit,
+        };
         var fci = new DescriptorSetLayoutCreateInfo
         {
             SType = StructureType.DescriptorSetLayoutCreateInfo,
-            BindingCount = _c.SupportsRayQuery ? 2u : 1u,
+            // Binding 1 is the acceleration structure, which only exists where the device can
+            // trace; the palette after it is always declared, so the count skips nothing.
+            BindingCount = 3,
             PBindings = frameBindings,
         };
         VulkanContext.Check(_vk.CreateDescriptorSetLayout(_c.Device, &fci, null, out _tileFrameLayout), "frame layout");
@@ -121,6 +133,9 @@ public sealed unsafe partial class VulkanGlDevice
         VulkanContext.Check(_vk.CreatePipelineLayout(_c.Device, &slci, null, out _sceneLayout), "scene pipeline layout");
     }
 
+    /// <summary>The scene vertex, taken from where it is defined rather than spelled out again.</summary>
+    private static readonly uint MeshStrideBytes = (uint)(TileRidge.Scene.MeshBuilder.Stride * sizeof(float));
+
     private const uint TilePushBytes = 80;     // five vec4
     private const uint ScenePushBytes = 128;   // mat4 plus four vec4 — exactly the guaranteed limit
 
@@ -168,10 +183,10 @@ public sealed unsafe partial class VulkanGlDevice
         // ---- scene pipeline ----
         var sceneBindings = stackalloc VertexInputBindingDescription[2]
         {
-            new() { Binding = 0, Stride = 7 * sizeof(float), InputRate = VertexInputRate.Vertex },
+            new() { Binding = 0, Stride = MeshStrideBytes, InputRate = VertexInputRate.Vertex },
             new() { Binding = 1, Stride = 8 * sizeof(float), InputRate = VertexInputRate.Instance },
         };
-        var sceneAttrs = stackalloc VertexInputAttributeDescription[7]
+        var sceneAttrs = stackalloc VertexInputAttributeDescription[8]
         {
             new() { Location = 0, Binding = 0, Format = Format.R32G32B32Sfloat, Offset = 0 },                 // aPos
             new() { Location = 1, Binding = 0, Format = Format.R32G32B32Sfloat, Offset = 3 * sizeof(float) }, // aNormal
@@ -180,9 +195,10 @@ public sealed unsafe partial class VulkanGlDevice
             new() { Location = 4, Binding = 1, Format = Format.R32Sfloat,       Offset = 3 * sizeof(float) }, // iYaw
             new() { Location = 5, Binding = 1, Format = Format.R32Sfloat,       Offset = 4 * sizeof(float) }, // iScale
             new() { Location = 6, Binding = 1, Format = Format.R32G32B32Sfloat, Offset = 5 * sizeof(float) }, // iColor
+            new() { Location = 7, Binding = 0, Format = Format.R32Sfloat,       Offset = 7 * sizeof(float) }, // aStyle
         };
         _scenePipeline = BuildPipeline(sceneVert, sceneFrag, entry, _sceneLayout,
-            sceneBindings, 2, sceneAttrs, 7, samples,
+            sceneBindings, 2, sceneAttrs, 8, samples,
             // Solids have an inside that should never be drawn.
             cull: CullModeFlags.BackBit, depthWrite: true, blend: true);
 
@@ -190,7 +206,7 @@ public sealed unsafe partial class VulkanGlDevice
         {
             var sceneFragRt = Module("scene_rt.frag.spv");
             _scenePipelineRt = BuildPipeline(sceneVert, sceneFragRt, entry, _sceneLayout,
-                sceneBindings, 2, sceneAttrs, 7, samples,
+                sceneBindings, 2, sceneAttrs, 8, samples,
                 cull: CullModeFlags.BackBit, depthWrite: true, blend: true);
             _vk.DestroyShaderModule(_c.Device, sceneFragRt, null);
         }

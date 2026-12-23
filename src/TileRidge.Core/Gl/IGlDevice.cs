@@ -150,6 +150,17 @@ public interface IGlDevice : IDisposable
 
     /// <summary>Uploads a mesh of interleaved position and normal, with 32-bit indices.</summary>
     uint CreateMesh(ReadOnlySpan<float> positionsAndNormals, ReadOnlySpan<uint> indices);
+
+    /// <summary>
+    /// The colour of each building style, as rgb triples, for the scene pass to look up.
+    ///
+    /// Set when it changes rather than every frame, because it changes when someone moves a
+    /// colour picker and not otherwise. Deliberately not a field of
+    /// <see cref="SceneFrameUniforms"/>: that struct goes to the card as raw bytes and is walked
+    /// by index in JavaScript, so an array reference inside it would change its size and shift
+    /// every uniform after it — which is exactly what happened on the first attempt.
+    /// </summary>
+    void SetStylePalette(ReadOnlySpan<float> rgb) { }
     void DeleteMesh(uint handle);
 
     /// <summary>A buffer of <see cref="SceneInstance"/>, rewritten as things move.</summary>

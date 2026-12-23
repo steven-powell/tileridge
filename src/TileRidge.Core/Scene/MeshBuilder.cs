@@ -10,7 +10,7 @@ namespace TileRidge.Scene;
 /// </summary>
 public sealed class MeshBuilder
 {
-    private readonly List<float> _vertices = new();   // interleaved position, normal, ground
+    private readonly List<float> _vertices = new();   // interleaved position, normal, ground, style
     private readonly List<uint> _indices = new();
 
     /// <summary>
@@ -23,8 +23,30 @@ public sealed class MeshBuilder
     /// </summary>
     public float Ground { get; set; }
 
-    /// <summary>Floats per vertex: three of position, three of normal, one of ground height.</summary>
-    public const int Stride = 7;
+    /// <summary>
+    /// A style written into every vertex added from now on, the same way as <see cref="Ground"/>.
+    ///
+    /// Per vertex rather than per instance because a building tile is one mesh drawn once: its
+    /// thousands of buildings share an instance, so an instance colour can only say one thing
+    /// about all of them. This is the only channel through which a single building in a tile can
+    /// differ from its neighbours.
+    ///
+    /// The low seven bits are a <see cref="BuildingStyle"/>; the eighth is set on a roof. Whole
+    /// numbers only — it is compared against integers in the shader.
+    /// </summary>
+    public float Style { get; set; }
+
+    /// <summary>Added to <see cref="Style"/> to mark a vertex as part of a roof rather than a wall.</summary>
+    public const float RoofBit = 128f;
+
+    /// <summary>
+    /// Floats per vertex: three of position, three of normal, one of ground height, one of style.
+    ///
+    /// Shared by every producer and consumer of a scene mesh — the mesh builder, the model
+    /// importer, the three backends' attribute setup and the acceleration-structure bake — so
+    /// that the layout is stated once rather than spelled out in six places that can drift.
+    /// </summary>
+    public const int Stride = 8;
 
     public int VertexCount => _vertices.Count / Stride;
     public int TriangleCount => _indices.Count / 3;
@@ -310,5 +332,6 @@ public sealed class MeshBuilder
         _vertices.Add(p.X); _vertices.Add(p.Y); _vertices.Add(p.Z);
         _vertices.Add(n.X); _vertices.Add(n.Y); _vertices.Add(n.Z);
         _vertices.Add(Ground);
+        _vertices.Add(Style);
     }
 }

@@ -30,7 +30,11 @@ public sealed class SilkGlDevice : IGlDevice
     // is a round trip to the driver every time it is asked. The scene pass used to ask for all
     // seven on every call, and the building layer calls it once per resident tile: around three
     // hundred needless round trips a frame.
-    private uint _aPos, _aNormal, _aGround, _iPos, _iYaw, _iScale, _iColor;
+    private uint _aPos, _aNormal, _aGround, _aStyle, _iPos, _iYaw, _iScale, _iColor;
+    private int _uStylePalette = -1, _uStyleColouring = -1;
+    private float[]? _stylePalette;
+
+    public void SetStylePalette(ReadOnlySpan<float> rgb) => _stylePalette = rgb.ToArray();
     private int _uViewProj, _uAnchor, _uUnitsPerMetre, _uGroundUnits, _uLightDir,
                 _uFadeStart, _uFadeEnd, _uBaseShade, _uSceneDaylight;
     private readonly Dictionary<uint, (uint Vbo, uint Ebo, int IndexCount)> _meshes = new();
@@ -311,6 +315,9 @@ public sealed class SilkGlDevice : IGlDevice
         _aPos = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "aPos");
         _aNormal = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "aNormal");
         _aGround = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "aGround");
+        _aStyle = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "aStyle");
+        _uStylePalette = _gl.GetUniformLocation(_sceneProgram.Handle, "uStylePalette");
+        _uStyleColouring = _gl.GetUniformLocation(_sceneProgram.Handle, "uStyleColouring");
         _iPos = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "iPos");
         _iYaw = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "iYaw");
         _iScale = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "iScale");
@@ -751,7 +758,13 @@ public sealed class SilkGlDevice : IGlDevice
         _gl.Uniform1(_uBaseShade, frame.BaseShadeMetres);
         _gl.Uniform1(_uSceneDaylight, frame.Daylight);
 
-        uint aPos = _aPos, aNormal = _aNormal, aGround = _aGround;
+        if (_uStylePalette >= 0 && _stylePalette is not null)
+        {
+            fixed (float* p = _stylePalette) _gl.Uniform3(_uStylePalette, BuildingPalette.Count, p);
+        }
+        if (_uStyleColouring >= 0) _gl.Uniform1(_uStyleColouring, frame.StyleColouring);
+
+        uint aPos = _aPos, aNormal = _aNormal, aGround = _aGround, aStyle = _aStyle;
         uint iPos = _iPos, iYaw = _iYaw, iScale = _iScale, iColor = _iColor;
 
         // Divisors belong to the attribute, not the buffer, so they are set once here rather
@@ -759,6 +772,7 @@ public sealed class SilkGlDevice : IGlDevice
         _gl.VertexAttribDivisor(aPos, 0);
         _gl.VertexAttribDivisor(aNormal, 0);
         _gl.VertexAttribDivisor(aGround, 0);
+        _gl.VertexAttribDivisor(aStyle, 0);
         _gl.VertexAttribDivisor(iPos, 1);
         _gl.VertexAttribDivisor(iYaw, 1);
         _gl.VertexAttribDivisor(iScale, 1);
@@ -766,6 +780,7 @@ public sealed class SilkGlDevice : IGlDevice
         _gl.EnableVertexAttribArray(aPos);
         _gl.EnableVertexAttribArray(aNormal);
         _gl.EnableVertexAttribArray(aGround);
+        _gl.EnableVertexAttribArray(aStyle);
         _gl.EnableVertexAttribArray(iPos);
         _gl.EnableVertexAttribArray(iYaw);
         _gl.EnableVertexAttribArray(iScale);
@@ -781,6 +796,7 @@ public sealed class SilkGlDevice : IGlDevice
             _gl.VertexAttribPointer(aPos, 3, VertexAttribPointerType.Float, false, meshStride, (void*)0);
             _gl.VertexAttribPointer(aNormal, 3, VertexAttribPointerType.Float, false, meshStride, (void*)(3 * sizeof(float)));
             _gl.VertexAttribPointer(aGround, 1, VertexAttribPointerType.Float, false, meshStride, (void*)(6 * sizeof(float)));
+            _gl.VertexAttribPointer(aStyle, 1, VertexAttribPointerType.Float, false, meshStride, (void*)(7 * sizeof(float)));
 
             _gl.BindBuffer(BufferTargetARB.ArrayBuffer, d.InstanceBuffer);
             int stride = sizeof(SceneInstance);

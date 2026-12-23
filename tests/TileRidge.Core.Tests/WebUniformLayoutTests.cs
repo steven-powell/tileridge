@@ -46,6 +46,30 @@ public class WebUniformLayoutTests
         Assert.Equal(27, FloatIndexOf(new SceneFrameUniforms { ReceivesShadows = Marker }));
 
     [Fact]
+    public void TheBrowserReadsStyleColouringFromTheSlotTheStructPutsItIn() =>
+        Assert.Equal(28, FloatIndexOf(new SceneFrameUniforms { StyleColouring = Marker }));
+
+    /// <summary>
+    /// Nothing in this struct may be a reference.
+    ///
+    /// It goes to the card as raw bytes and is walked by index in JavaScript. The first attempt
+    /// at the style palette put a float[] in here, which added a pointer, changed the size and
+    /// shifted every uniform after the matrix — the daylight and shadow tests above caught it,
+    /// and this says the rule rather than the symptom.
+    /// </summary>
+    [Fact]
+    public void TheSceneUniformsAreNothingButFloats() =>
+        Assert.Equal(29 * sizeof(float), Unsafe.SizeOf<SceneFrameUniforms>());
+
+    /// <summary>
+    /// A scene vertex is walked in JavaScript at a stride written out by hand, and every field
+    /// after a wrongly placed one is read from the neighbouring vertex.
+    /// </summary>
+    [Fact]
+    public void TheBrowserWalksSceneVerticesAtTheStrideTheMeshBuilderWrites() =>
+        Assert.Equal(32, TileRidge.Scene.MeshBuilder.Stride * 4);
+
+    [Fact]
     public void TheBrowserReadsTheVectorOpacityFromTheSlotTheStructPutsItIn() =>
         Assert.Equal(25, FloatIndexOf(new TileFrameUniforms { VectorOpacity = Marker }));
 
@@ -53,7 +77,7 @@ public class WebUniformLayoutTests
     public void TheStructsAreTheSizeTheBrowserExpects()
     {
         Assert.Equal(26 * 4, Unsafe.SizeOf<TileFrameUniforms>());
-        Assert.Equal(28 * 4, Unsafe.SizeOf<SceneFrameUniforms>());
+        Assert.Equal(29 * 4, Unsafe.SizeOf<SceneFrameUniforms>());
     }
 
     /// <summary>

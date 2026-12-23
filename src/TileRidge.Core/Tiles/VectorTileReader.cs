@@ -4,6 +4,16 @@ using System.Numerics;
 namespace TileRidge.Tiles;
 
 /// <summary>A building footprint read from a vector tile, in tile-local coordinates.</summary>
+/// <summary>Something standing at a point in a tile, with the class that says what it is.</summary>
+/// <param name="Point">Where it is, in tile-local coordinates.</param>
+/// <param name="Class">The schema's class: restaurant, hotel, school, and several hundred more.</param>
+public readonly record struct TilePoi(Vector2 Point, string Class);
+
+/// <summary>A piece of ground in a tile and what it is for.</summary>
+/// <param name="Ring">Its outline, in tile-local coordinates.</param>
+/// <param name="Class">residential, industrial, retail, commercial, school, and so on.</param>
+public readonly record struct TileLandUse(Vector2[] Ring, string Class);
+
 public readonly record struct TileBuilding(
     /// <summary>The outer ring. Holes are not returned; see the remarks on <see cref="VectorTileReader"/>.</summary>
     Vector2[] Ring,
@@ -41,6 +51,8 @@ public static class VectorTileReader
 
     /// <summary>The layer names the known free sources use for roads and paths.</summary>
     private static readonly string[] TransportLayers = ["transportation", "transport", "road", "roads"];
+    private static readonly string[] PoiLayers = ["poi"];
+    private static readonly string[] LandUseLayers = ["landuse"];
 
     /// <summary>
     /// The road classes worth putting traffic on.
@@ -85,6 +97,107 @@ public static class VectorTileReader
             ReadLayer(layer, result, ref extent);
         }
         return result;
+    }
+
+    /// <summary>
+    /// Reads what stands on the ground and what the ground is for, in the same tile-local
+    /// coordinates as the buildings.
+    ///
+    /// Both come out of the tile already fetched for the footprints, so this costs a decode and
+    /// no network at all. They exist because the building layer carries no type: a footprint is
+    /// a height and nothing else, and what a building is has to be read off its tenants and the
+    /// land under it.
+    /// </summary>
+    public static (List<TilePoi> Points, List<TileLandUse> Areas) ReadLandUse(
+        ReadOnlySpan<byte> tile, out int extent)
+    {
+        extent = 4096;
+        var points = new List<TilePoi>();
+        var areas = new List<TileLandUse>();
+        if (tile.Length == 0) return (points, areas);
+
+        var reader = new Protobuf(tile);
+        while (reader.Next(out var field, out var wire))
+        {
+            if (field != 3 || wire != WireType.Bytes) { reader.Skip(wire); continue; }
+            var layer = reader.Bytes();
+            var isPoi = LayerNameIsOneOf(layer, PoiLayers);
+            var isLand = !isPoi && LayerNameIsOneOf(layer, LandUseLayers);
+            if (!isPoi && !isLand) continue;
+            ReadClassLayer(layer, isPoi, points, areas, ref extent);
+        }
+        return (points, areas);
+    }
+
+    private static void ReadClassLayer(
+        ReadOnlySpan<byte> layer, bool isPoi,
+        List<TilePoi> points, List<TileLandUse> areas, ref int extent)
+    {
+        var keys = new List<string>();
+        var values = new List<object?>();
+        var featureSpans = new List<(int Start, int Length)>();
+        var localExtent = 4096;
+
+        var reader = new Protobuf(layer);
+        while (reader.Next(out var field, out var wire))
+        {
+            switch (field, wire)
+            {
+                case (3, WireType.Bytes): keys.Add(reader.String()); break;
+                case (4, WireType.Bytes): values.Add(ReadValue(reader.Bytes())); break;
+                case (5, WireType.Varint): localExtent = (int)reader.Varint(); break;
+                case (2, WireType.Bytes):
+                    reader.BytesRange(out var featureStart, out var featureLength);
+                    if (featureLength > 0) featureSpans.Add((featureStart, featureLength));
+                    break;
+                default: reader.Skip(wire); break;
+            }
+        }
+        extent = localExtent;
+
+        foreach (var (start, length) in featureSpans)
+        {
+            var feature = layer.Slice(start, length);
+            var tags = new List<int>();
+            int geometryType = 0, geomStart = -1, geomLength = 0;
+            var f = new Protobuf(feature);
+            while (f.Next(out var field, out var wire))
+            {
+                switch (field, wire)
+                {
+                    case (2, WireType.Bytes):
+                        var packed = new Protobuf(f.Bytes());
+                        while (packed.HasMore) tags.Add((int)packed.Varint());
+                        break;
+                    case (3, WireType.Varint): geometryType = (int)f.Varint(); break;
+                    case (4, WireType.Bytes): f.BytesRange(out geomStart, out geomLength); break;
+                    default: f.Skip(wire); break;
+                }
+            }
+            if (geomStart < 0) continue;
+
+            string? cls = null;
+            for (int i = 0; i + 1 < tags.Count; i += 2)
+            {
+                var k = tags[i];
+                var v = tags[i + 1];
+                if (k >= keys.Count || v >= values.Count) continue;
+                if (keys[k] == "class" && values[v] is string sv) { cls = sv; break; }
+            }
+            if (cls is null) continue;
+
+            const int Point = 1, Polygon = 3;
+            var geometry = feature.Slice(geomStart, geomLength);
+            if (isPoi && geometryType == Point)
+            {
+                foreach (var p in ReadPoints(geometry)) points.Add(new TilePoi(p, cls));
+            }
+            else if (!isPoi && geometryType == Polygon)
+            {
+                foreach (var ring in ReadRings(geometry))
+                    if (ring.Length >= 3) areas.Add(new TileLandUse(ring, cls));
+            }
+        }
     }
 
     /// <summary>
@@ -346,6 +459,35 @@ public static class VectorTileReader
 
         foreach (var ring in ReadRings(feature.Slice(geomStart, geomLength)))
             into.Add(new TileBuilding(ring, height, minHeight));
+    }
+
+    /// <summary>
+    /// Decodes the geometry command stream into points.
+    ///
+    /// Its own loop rather than borrowing the ring decoder: a point feature is a MoveTo and
+    /// nothing else, and the ring decoder throws away anything with fewer than three vertices or
+    /// a negative area, so every point in the tile came back as none at all.
+    /// </summary>
+    private static List<Vector2> ReadPoints(ReadOnlySpan<byte> geometry)
+    {
+        var points = new List<Vector2>();
+        int x = 0, y = 0;
+        var reader = new Protobuf(geometry);
+        while (reader.HasMore)
+        {
+            var header = reader.Varint();
+            var command = (int)(header & 0x7);
+            var count = (int)(header >> 3);
+            const int MoveTo = 1;
+            if (command != MoveTo) return points;    // anything else is not a point feature
+            for (int i = 0; i < count && reader.HasMore; i++)
+            {
+                x += ZigZag(reader.Varint());
+                y += ZigZag(reader.Varint());
+                points.Add(new Vector2(x, y));
+            }
+        }
+        return points;
     }
 
     /// <summary>

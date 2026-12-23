@@ -49,6 +49,27 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
     private readonly Dictionary<uint, GpuBuffer> _buffers = new();
     private readonly Dictionary<uint, (GpuBuffer Vertices, GpuBuffer Indices, int IndexCount)> _meshes = new();
     private uint _nextHandle = 1;
+    private GpuBuffer _stylePaletteUbo;
+
+    /// <summary>Eight vec4 of palette, which is what std140 makes of eight rgb entries.</summary>
+    private const ulong StylePaletteBytes = 8 * 4 * sizeof(float);
+
+    /// <summary>
+    /// Writes the palette into its mapped buffer, as vec4 rather than packed rgb: a std140
+    /// array pads every element to sixteen bytes, and a packed one would read every colour but
+    /// the first from the wrong offset.
+    /// </summary>
+    public void SetStylePalette(ReadOnlySpan<float> rgb)
+    {
+        if (_stylePaletteUbo.Mapped == 0) return;
+        var dst = new Span<float>((void*)_stylePaletteUbo.Mapped, 8 * 4);
+        for (var i = 0; i < 8 && i * 3 + 2 < rgb.Length; i++)
+        {
+            dst[i * 4] = rgb[i * 3];
+            dst[i * 4 + 1] = rgb[i * 3 + 1];
+            dst[i * 4 + 2] = rgb[i * 3 + 2];
+        }
+    }
 
     // Destroyed only once the frame that might still be using them has finished.
     private readonly List<Action> _retireNow = new();
@@ -142,10 +163,15 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
 
         _tileFrameUbo = _alloc.CreateBuffer(TileFrameBytes, BufferUsageFlags.UniformBufferBit,
             MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+        // Eight vec4: rgb per building style, with the first entry's w carrying whether to use
+        // them at all. vec4 rather than vec3 because a std140 array pads each element to 16
+        // bytes anyway, and a packed vec3 array would read every colour but the first wrong.
+        _stylePaletteUbo = _alloc.CreateBuffer(StylePaletteBytes, BufferUsageFlags.UniformBufferBit,
+            MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
 
         var poolSizes = stackalloc DescriptorPoolSize[2]
         {
-            new() { Type = DescriptorType.UniformBuffer, DescriptorCount = 1 },
+            new() { Type = DescriptorType.UniformBuffer, DescriptorCount = 2 },
             new() { Type = DescriptorType.AccelerationStructureKhr, DescriptorCount = 1 },
         };
         var dpci = new DescriptorPoolCreateInfo
@@ -177,7 +203,18 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
             DescriptorType = DescriptorType.UniformBuffer,
             PBufferInfo = &bufferInfo,
         };
-        _vk.UpdateDescriptorSets(_c.Device, 1, &write, 0, null);
+        var paletteInfo = new DescriptorBufferInfo { Buffer = _stylePaletteUbo.Handle, Offset = 0, Range = StylePaletteBytes };
+        var paletteWrite = new WriteDescriptorSet
+        {
+            SType = StructureType.WriteDescriptorSet,
+            DstSet = _tileFrameSet,
+            DstBinding = 2,
+            DescriptorCount = 1,
+            DescriptorType = DescriptorType.UniformBuffer,
+            PBufferInfo = &paletteInfo,
+        };
+        var frameWrites = stackalloc WriteDescriptorSet[2] { write, paletteWrite };
+        _vk.UpdateDescriptorSets(_c.Device, 2, frameWrites, 0, null);
 
         var qpci = new QueryPoolCreateInfo
         {

@@ -10,6 +10,13 @@ layout(location = 3) in vec3 iPos;      // metres from the scene anchor; z is gr
 layout(location = 4) in float iYaw;     // radians, clockwise from north
 layout(location = 5) in float iScale;
 layout(location = 6) in vec3 iColor;
+layout(location = 7) in float aStyle;   // low 7 bits a building style, bit 8 set on a roof
+
+// One colour per building style, and whether to use them. A separate binding rather than more
+// push constants: the push block is already 128 bytes, which is all any device guarantees.
+layout(set = 0, binding = 2) uniform ScenePalette {
+    vec4 colours[8];      // rgb per style; w is 1 in the first entry when colouring is on
+} palette;
 
 // 128 bytes, exactly the limit every implementation guarantees.
 layout(push_constant) uniform ScenePush {
@@ -45,7 +52,12 @@ void main()
 
     vNormal = n;
     vWorld = vec3(world, z);
-    vColor = iColor;
+    // The style's colour where the mesh carries one and colouring is on, otherwise the
+    // instance's. A building tile is one instance for thousands of buildings, so this is the
+    // only way one of them can differ from its neighbours.
+    int style = int(mod(aStyle, 128.0));
+    float useStyle = palette.colours[0].w * step(0.5, float(style));
+    vColor = mix(iColor, palette.colours[style].rgb, useStyle);
     vUp = p.z;
     vModel = p;
     float d = length(world);

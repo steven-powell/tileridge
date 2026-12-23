@@ -296,6 +296,7 @@ public sealed unsafe partial class VulkanGlDevice
         _alloc.Destroy(_indexBuffer);
         _alloc.Destroy(_flatHeights);
         _alloc.Destroy(_tileFrameUbo);
+        _alloc.Destroy(_stylePaletteUbo);
         _alloc.Dispose();
 
         DestroyPipelines();

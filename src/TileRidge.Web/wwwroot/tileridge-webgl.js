@@ -429,6 +429,9 @@ export function drawTiles(frame, tiles, count) {
 // of position, then yaw, scale and three of colour, 32 bytes in all.
 
 let sceneProgram = null, sceneVao = null;
+// Eight rgb triples, one per building style. Set when it changes rather than every frame: it
+// changes when someone moves a colour picker, and not otherwise.
+let stylePalette = null;
 const su = {};          // scene uniform locations by name
 const sa = {};          // scene attribute locations by name
 const meshes = [null];  // { vbo, ebo, count }
@@ -444,13 +447,19 @@ export function createSceneProgram(vsSrc, fsSrc) {
   sceneProgram = p;
   sceneVao = gl.createVertexArray();
   for (const n of ['uViewProj', 'uAnchor', 'uUnitsPerMetre', 'uGroundUnitsPerMetre',
-                   'uLightDir', 'uFadeStart', 'uFadeEnd', 'uBaseShadeMetres', 'uDaylight']) {
+                   'uLightDir', 'uFadeStart', 'uFadeEnd', 'uBaseShadeMetres', 'uDaylight',
+                   'uStylePalette', 'uStyleColouring']) {
     su[n] = gl.getUniformLocation(p, n);
   }
-  for (const n of ['aPos', 'aNormal', 'aGround', 'iPos', 'iYaw', 'iScale', 'iColor']) {
+  for (const n of ['aPos', 'aNormal', 'aGround', 'aStyle', 'iPos', 'iYaw', 'iScale', 'iColor']) {
     sa[n] = gl.getAttribLocation(p, n);
   }
   return 1;
+}
+
+export function setStylePalette(rgb) {
+  // Bytes on the wire, floats here: the interop only marshals a byte view.
+  stylePalette = new Float32Array(rgb.slice().buffer);
 }
 
 export function createMesh(vertices, indices, indexCount) {
@@ -498,7 +507,7 @@ export function deleteInstances(h) { if (h > 0) { gl.deleteBuffer(objs[h]); drop
 export function drawScene(frame, draws, count) {
   if (!sceneProgram || count === 0) return 0;
 
-  const f = new Float32Array(frame.slice().buffer);   // 16 matrix floats then 11 scalars
+  const f = new Float32Array(frame.slice().buffer);   // 16 matrix floats then the scalars
   const d = new Uint32Array(draws.slice().buffer);
 
   gl.enable(gl.DEPTH_TEST);
@@ -522,10 +531,13 @@ export function drawScene(frame, draws, count) {
   gl.uniform1f(su.uFadeEnd, f[24]);
   gl.uniform1f(su.uBaseShadeMetres, f[25]);
   gl.uniform1f(su.uDaylight, f[26]);
+  // f[27] is ReceivesShadows, which WebGL cannot act on: it has no ray query.
+  gl.uniform1f(su.uStyleColouring, f[28]);
+  if (stylePalette) gl.uniform3fv(su.uStylePalette, stylePalette);
 
   let drawn = 0;
   const STRIDE = 32;             // bytes per SceneInstance
-  const MESH_STRIDE = 28;        // bytes per mesh vertex: position, normal, ground height
+  const MESH_STRIDE = 32;        // bytes per mesh vertex: position, normal, ground height, style
   for (let i = 0; i < count; i++) {
     const mesh = meshes[d[i * 3]];
     const instanceBuffer = d[i * 3 + 1];
@@ -542,6 +554,9 @@ export function drawScene(frame, draws, count) {
     gl.enableVertexAttribArray(sa.aGround);
     gl.vertexAttribPointer(sa.aGround, 1, gl.FLOAT, false, MESH_STRIDE, 24);
     gl.vertexAttribDivisor(sa.aGround, 0);
+    gl.enableVertexAttribArray(sa.aStyle);
+    gl.vertexAttribPointer(sa.aStyle, 1, gl.FLOAT, false, MESH_STRIDE, 28);
+    gl.vertexAttribDivisor(sa.aStyle, 0);
 
     gl.bindBuffer(gl.ARRAY_BUFFER, objs[instanceBuffer]);
     gl.enableVertexAttribArray(sa.iPos);

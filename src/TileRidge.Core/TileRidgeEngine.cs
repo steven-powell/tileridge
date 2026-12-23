@@ -323,6 +323,28 @@ public sealed class TileRidgeEngine : IDisposable
         };
         _terrainProvider = new TerrainProvider(TerrainOptions);
         BuildingTiles = new BuildingTileLayer(OnTileReady);
+        // After BuildingTiles, because the handler below reaches into it. Written the other way
+        // round the compiler says so, and a colour set during construction would have thrown.
+        // Built, then given its handler, rather than both at once: the handler reads the
+        // palette it belongs to, and inside an object initialiser that property is not assigned
+        // yet.
+        var palette = new BuildingPalette();
+        // The palette lives on the card, not in the meshes, so moving a colour is a buffer
+        // write rather than a rebuild of every resident tile.
+        palette.Changed = () =>
+        {
+            _palettePending = true;
+            // Turning colouring on has to make the tiles carry a style, and they only get one
+            // while they are decoded. Tiles already resident were decoded without it, so they
+            // are dropped and come back from the disk cache with styles in them.
+            if (palette.Enabled && !BuildingTiles.ClassifyBuildings)
+            {
+                BuildingTiles.ClassifyBuildings = true;
+                BuildingTiles.Clear();
+            }
+            InvalidateRequested?.Invoke();
+        };
+        BuildingColours = palette;
         _terrainProvider.HeightsChanged += OnTileReady;
         Sun.Moved += OnSunChanged;
         // New elevation can move a pin, so re-resolve the ground under every one of them.
@@ -546,7 +568,8 @@ public sealed class TileRidgeEngine : IDisposable
             LightX: lx, LightY: ly, LightZ: lz,
             FadeStart: (float)(maxGround * 0.65), FadeEnd: (float)maxGround,
             BaseShadeMetres: (float)BuildingBaseShadeMetres,
-            Daylight: Daylight);
+            Daylight: Daylight,
+            StyleColouring: BuildingColours.Enabled ? 1f : 0f);
 
         var drawn = _sceneDraws.Count > 0
             ? device.DrawScene(frame, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_sceneDraws))
@@ -604,7 +627,8 @@ public sealed class TileRidgeEngine : IDisposable
                 LightX: lx, LightY: ly, LightZ: lz,
                 FadeStart: (float)(maxGround * 0.65), FadeEnd: (float)maxGround,
                 BaseShadeMetres: (float)BuildingBaseShadeMetres,
-                Daylight: Daylight);
+                Daylight: Daylight,
+                StyleColouring: BuildingColours.Enabled ? 1f : 0f);
             drawn += device.DrawScene(frame,
                 System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_buildingDraws));
         }
@@ -942,6 +966,8 @@ public sealed class TileRidgeEngine : IDisposable
         _overlay.InitializeGl(device);
         _vector.InitializeGl(device);
         _heights = new TileHeightBuffers(device, TextureCacheSize);
+        // The palette lives on the device, so a new one has not been told it.
+        _palettePending = true;
         // A context has arrived. The preset is due again only if this is a different device from
         // the one it last ran against: a tab switch in Avalonia drops the context and gives the
         // same card back, and re-running would quietly undo everything set since.
@@ -1012,6 +1038,22 @@ public sealed class TileRidgeEngine : IDisposable
     public GpuOptions Gpu { get; }
 
     /// <summary>
+    /// Colour buildings by what they are — housing, shops, works, schools — rather than all the
+    /// same, and the colour each of those gets.
+    ///
+    /// <code>
+    /// engine.BuildingColours.Enabled = true;
+    /// engine.BuildingColours[BuildingStyle.Industrial] = new ShapeColour(0.9f, 0.8f, 0.3f);
+    /// </code>
+    ///
+    /// <para>There is no building type in the streamed tiles, so what a building is gets read
+    /// off what stands on its footprint and what land it sits on, both of which are in the same
+    /// tile. That classifies nearly everything in a suburb or an industrial district and about
+    /// a third of a dense city centre; the rest stays the colour it has always been.</para>
+    /// </summary>
+    public BuildingPalette BuildingColours { get; }
+
+    /// <summary>
     /// Have the graphics-card settings chosen to suit the device, once a context exists.
     ///
     /// The point of it is that the four hosts do not get the same context — WPF reaches the
@@ -1046,6 +1088,7 @@ public sealed class TileRidgeEngine : IDisposable
     }
     private GpuPreset _autoPreset = GpuPreset.Off;
     private bool _autoPresetPending;
+    private bool _palettePending = true;
 
     /// <summary>
     /// The device the preset was last applied to, so a context that comes back the same does not
@@ -1202,6 +1245,13 @@ public sealed class TileRidgeEngine : IDisposable
         // Before the options are handed over, and outside any render pass: applying a preset
         // changes settings, which asks the host for a frame, and a request raised inside a pass
         // is the one WPF discards.
+        if (_palettePending)
+        {
+            _palettePending = false;
+            var rgb = new float[BuildingPalette.Count * 3];
+            BuildingColours.CopyTo(rgb);
+            device.SetStylePalette(rgb);
+        }
         if (_autoPresetPending)
         {
             _autoPresetPending = false;

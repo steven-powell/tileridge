@@ -387,6 +387,10 @@ public sealed unsafe partial class VulkanGlDevice
                                  SceneShadowOffsetMetres * MathF.Max(frame.UnitsPerMetre, 1e-6f),
                                  frame.FadeEnd * 1.5f, 0f),
         };
+        // Whether to colour by style rides in the first palette entry's unused w, rather than
+        // costing another binding or the one spare float in a push block already at the limit.
+        ((float*)_stylePaletteUbo.Mapped)[3] = frame.StyleColouring;
+
         _vk.CmdBindPipeline(_drawCmd, PipelineBindPoint.Graphics,
             ShadowsThisFrame ? _scenePipelineRt : _scenePipeline);
         // Bound again for this layout. The tile pass bound the same set, but the two layouts

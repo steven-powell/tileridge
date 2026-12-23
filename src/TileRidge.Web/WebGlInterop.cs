@@ -70,6 +70,11 @@ internal static partial class WebGlInterop
         [JSMarshalAs<JSType.MemoryView>] Span<byte> draws,
         int count);
 
+    // Bytes rather than floats: the interop generator marshals a MemoryView of bytes and
+    // nothing else, so the reinterpreting happens on the JavaScript side.
+    [JSImport("setStylePalette", Module)]
+    internal static partial void SetStylePalette([JSMarshalAs<JSType.MemoryView>] Span<byte> rgb);
+
     [JSImport("createSceneProgram", Module)]
     internal static partial int CreateSceneProgram(string vertexSource, string fragmentSource);
 
