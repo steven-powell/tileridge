@@ -65,7 +65,9 @@ public sealed unsafe partial class VulkanGlDevice
             Binding = 2,
             DescriptorType = DescriptorType.UniformBuffer,
             DescriptorCount = 1,
-            StageFlags = ShaderStageFlags.VertexBit,
+            // Both stages: the vertex shader reads the palette, the fragment shader reads the
+            // eye and the colour behind the map, which sit in the same buffer after it.
+            StageFlags = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
         };
         var fci = new DescriptorSetLayoutCreateInfo
         {

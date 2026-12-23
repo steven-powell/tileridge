@@ -51,8 +51,15 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
     private uint _nextHandle = 1;
     private GpuBuffer _stylePaletteUbo;
 
-    /// <summary>Eight vec4 of palette, which is what std140 makes of eight rgb entries.</summary>
-    private const ulong StylePaletteBytes = 8 * 4 * sizeof(float);
+    /// <summary>
+    /// Eight vec4 of palette, which is what std140 makes of eight rgb entries, and two more:
+    /// where the eye is with the reflection strength, and the colour behind the map.
+    ///
+    /// Those three live here rather than in the push block because that block is already at
+    /// 128 bytes, the limit every Vulkan implementation guarantees.
+    /// </summary>
+    private const int SceneExtraVec4s = 10;
+    private const ulong StylePaletteBytes = SceneExtraVec4s * 4 * sizeof(float);
 
     /// <summary>
     /// Writes the palette into its mapped buffer, as vec4 rather than packed rgb: a std140

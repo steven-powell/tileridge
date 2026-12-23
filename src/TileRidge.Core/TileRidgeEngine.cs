@@ -94,6 +94,19 @@ public sealed class TileRidgeEngine : IDisposable
     /// <summary>Elevation data, when a terrain source has been set.</summary>
     public TerrainProvider Terrain => _terrainProvider;
 
+    /// <summary>
+    /// Where the eye is, in the space a scene vertex is drawn in: map units from the render
+    /// origin, which is the point the camera is centred on.
+    ///
+    /// Worked out here rather than in each pass, because a reflection computed against the
+    /// wrong eye looks plausible and is wrong, which is the hardest kind of fault to see.
+    /// </summary>
+    private (float X, float Y, float Z) EyeInSceneSpace()
+    {
+        var (ex, ey, ez) = Camera.Eye;
+        return ((float)(ex - Camera.CenterX), (float)(ey - Camera.CenterY), (float)ez);
+    }
+
     /// <summary>Background colour, shown where no tile covers the view (sky, world edge).</summary>
     public (float R, float G, float B, float A) BackgroundColor { get; set; } = (0.09f, 0.11f, 0.14f, 1f);
 
@@ -567,6 +580,7 @@ public sealed class TileRidgeEngine : IDisposable
         // The district's own coordinates were divided by the stretch at its anchor, so they have
         // to be multiplied back by the same one - not by whatever the camera happens to be over.
         var units = scene.UnitsPerMetre;
+        var eye = EyeInSceneSpace();
         var frame = new SceneFrameUniforms(
             Camera.GetViewProjection((Camera.CenterX, Camera.CenterY)),
             AnchorX: (float)(scene.Anchor.X - Camera.CenterX),
@@ -577,7 +591,10 @@ public sealed class TileRidgeEngine : IDisposable
             FadeStart: (float)(maxGround * 0.65), FadeEnd: (float)maxGround,
             BaseShadeMetres: (float)BuildingBaseShadeMetres,
             Daylight: Daylight,
-            StyleColouring: BuildingColours.Enabled ? 1f : 0f);
+            StyleColouring: BuildingColours.Enabled ? 1f : 0f,
+            EyeX: eye.X, EyeY: eye.Y, EyeZ: eye.Z,
+            Reflections: Gpu.Reflections,
+            SkyR: BackgroundColor.R, SkyG: BackgroundColor.G, SkyB: BackgroundColor.B);
 
         var drawn = _sceneDraws.Count > 0
             ? device.DrawScene(frame, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_sceneDraws))
@@ -622,6 +639,7 @@ public sealed class TileRidgeEngine : IDisposable
         var groundUnits = MercatorElevation.UnitsPerMetre(Camera.CenterY) * exaggerationNow;
 
         int drawn = 0;
+        var eye = EyeInSceneSpace();
         foreach (var (draw, anchorX, anchorY) in BuildingTiles.Draws())
         {
             _buildingDraws.Clear();
@@ -636,7 +654,10 @@ public sealed class TileRidgeEngine : IDisposable
                 FadeStart: (float)(maxGround * 0.65), FadeEnd: (float)maxGround,
                 BaseShadeMetres: (float)BuildingBaseShadeMetres,
                 Daylight: Daylight,
-                StyleColouring: BuildingColours.Enabled ? 1f : 0f);
+                StyleColouring: BuildingColours.Enabled ? 1f : 0f,
+            EyeX: eye.X, EyeY: eye.Y, EyeZ: eye.Z,
+            Reflections: Gpu.Reflections,
+            SkyR: BackgroundColor.R, SkyG: BackgroundColor.G, SkyB: BackgroundColor.B);
             drawn += device.DrawScene(frame,
                 System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_buildingDraws));
         }
@@ -656,6 +677,7 @@ public sealed class TileRidgeEngine : IDisposable
     /// </summary>
     private int DrawShapes(IGlDevice device, float lx, float ly, float lz, double maxGround)
     {
+        var eyeHere = EyeInSceneSpace();
         if (Shapes.Count == 0)
         {
             if (_shapeDraws.Count > 0) { Shapes.ReleaseResources(device); _shapeDraws.Clear(); }
@@ -692,7 +714,15 @@ public sealed class TileRidgeEngine : IDisposable
             // away it is, and whatever the hour.
             FadeStart: (float)(maxGround * 1e6), FadeEnd: (float)(maxGround * 1e6 + 1),
             BaseShadeMetres: 0f,
-            Daylight: 1f);
+            Daylight: 1f,
+            // Frame-wide: on Vulkan every scene pass writes these into one buffer that the card
+            // reads when the frame runs, so a pass that leaves them at zero switches them off
+            // for the pass that needed them. Colouring is safe to send from here because the
+            // shader gates it on the vertex's own style, and nothing but a building has one.
+            StyleColouring: BuildingColours.Enabled ? 1f : 0f,
+            EyeX: eyeHere.X, EyeY: eyeHere.Y, EyeZ: eyeHere.Z,
+            Reflections: Gpu.Reflections,
+            SkyR: BackgroundColor.R, SkyG: BackgroundColor.G, SkyB: BackgroundColor.B);
 
         return device.DrawScene(frame, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_shapeDraws));
     }
@@ -724,6 +754,7 @@ public sealed class TileRidgeEngine : IDisposable
     /// </summary>
     private int DrawPlacedModels(IGlDevice device, float lx, float ly, float lz, double maxGround)
     {
+        var eyeHere = EyeInSceneSpace();
         if (PlacedModels.Count == 0) return 0;
         ResolveModelGround();
 
@@ -766,7 +797,11 @@ public sealed class TileRidgeEngine : IDisposable
             // No base darkening: that ramp exists to ground an extruded footprint, and a model
             // has a shape of its own at its base.
             BaseShadeMetres: 0f,
-            Daylight: Daylight);
+            Daylight: Daylight,
+            StyleColouring: BuildingColours.Enabled ? 1f : 0f,
+            EyeX: eyeHere.X, EyeY: eyeHere.Y, EyeZ: eyeHere.Z,
+            Reflections: Gpu.Reflections,
+            SkyR: BackgroundColor.R, SkyG: BackgroundColor.G, SkyB: BackgroundColor.B);
 
         _modelDraws.Clear();
         foreach (var (part, instances) in _modelBatches)
@@ -822,6 +857,7 @@ public sealed class TileRidgeEngine : IDisposable
 
     private int DrawMarkers(IGlDevice device, float lx, float ly, float lz, double maxGround)
     {
+        var eyeHere = EyeInSceneSpace();
         if (Markers.Count == 0) return 0;
 
         ResolveMarkerGround();
@@ -881,7 +917,11 @@ public sealed class TileRidgeEngine : IDisposable
             // And for the same reason they are not shadowed. A pin is sized in pixels so that it
             // stays legible; one that goes dark because a tower is between it and the sun reads
             // as a fault rather than as light.
-            ReceivesShadows: 0f);
+            ReceivesShadows: 0f,
+            StyleColouring: BuildingColours.Enabled ? 1f : 0f,
+            EyeX: eyeHere.X, EyeY: eyeHere.Y, EyeZ: eyeHere.Z,
+            Reflections: Gpu.Reflections,
+            SkyR: BackgroundColor.R, SkyG: BackgroundColor.G, SkyB: BackgroundColor.B);
 
         _markerDraws.Clear();
         _markerDraws.Add(new SceneDrawRecord(_pinMesh, _pinBuffer, _markerInstances.Count));

@@ -32,6 +32,9 @@ bool facadesChangeTheWall = false;
 bool facadesFadeWithDistance = false;
 bool facadesLightUpAtNight = false;
 bool roofsAreInView = false;
+bool reflectionsBrightenGlass = false, reflectionsFollowTheSun = false;
+bool reflectionsOffChangesNothing = false;
+bool reflectionsVaryWithAngle = false;
 bool roofsStayDark = false;
 long warmerPixelsReported = 0;
 bool exaggerationSurvives = false;
@@ -90,6 +93,7 @@ var comparisonFacades = scene ? 1f : 0f;
 void Configure(TileRidgeEngine engine)
 {
     engine.Gpu.BuildingFacades = comparisonFacades;
+    engine.Gpu.Reflections = comparisonFacades;
     engine.SetTileSource(MapsuiInterop.OpenStreetMapSource(Ua).WithDiskCache());
     engine.SetTerrainSource(TerrainSource.AwsTerrarium(Ua).WithDiskCache());
     engine.SetTerrainEnabled(true);
@@ -369,6 +373,7 @@ var vkPixels = new byte[Width * Height * 4];
     // it at zero here while OpenGL still had facades is exactly the mistake that made the two
     // frames 54.92% different.
     engine.Gpu.BuildingFacades = comparisonFacades;
+    engine.Gpu.Reflections = comparisonFacades;
     engine.Gpu.Anisotropy = 16f;
 
     // Multisampling: hard-edge counts at 0x, 4x and 8x, the same measurement the GL checks use.
@@ -1005,6 +1010,81 @@ if (scene)
         + $" {crawlPlain:P2} of the frame flat-shaded, {crawlTextured:P2} with facades");
     engine.Camera.Resolution = resolutionWas;
 
+    // ---- reflections ----
+    //
+    // Directional, the way the hillshade check is: a reflection is of something, so moving what
+    // it reflects has to move it. A check that only asked "did the picture change" would pass
+    // on a flat tint added to every pane, which is the thing most likely to be built by mistake.
+    Console.WriteLine();
+    Console.WriteLine("--- reflections on glass ---");
+    engine.Gpu.BuildingFacades = 1f;
+    var azimuthWas = engine.TerrainOptions.LightAzimuthDegrees;
+
+    // Four frames, not two. Moving the sun moves the hillshade and the wall shading as well,
+    // so comparing two lit frames measures mostly those: the first version of this check
+    // reported 256,135 pixels "following the sun" while reflections were doing nothing at all.
+    // What has to move is the reflection's own contribution, which is the difference the
+    // feature makes at one sun angle, compared against the difference it makes at another.
+    engine.Gpu.Reflections = 0f;
+    var reflectOff = Shot();
+    engine.Gpu.Reflections = 1f;
+    var reflectEast = Shot();
+
+    engine.TerrainOptions.LightAzimuthDegrees = azimuthWas + 180;
+    engine.Gpu.Reflections = 0f;
+    var offWest = Shot();
+    engine.Gpu.Reflections = 1f;
+    var reflectWest = Shot();
+    engine.TerrainOptions.LightAzimuthDegrees = azimuthWas;
+
+    long litByReflection = 0, movedWithTheSun = 0;
+    for (var i = 0; i < reflectOff.Length; i += 4)
+    {
+        if (reflectEast[i] > reflectOff[i] + 12) litByReflection++;
+        var contributionEast = reflectEast[i] - reflectOff[i];
+        var contributionWest = reflectWest[i] - offWest[i];
+        if (Math.Abs(contributionEast - contributionWest) > 12) movedWithTheSun++;
+    }
+    Console.WriteLine($"    {litByReflection} pixels brighten when glass reflects, and on"
+        + $" {movedWithTheSun} of them the reflection itself changes when the sun crosses over");
+
+    // Fresnel's own signature: a pane seen face on barely reflects and the same pane seen along
+    // the wall is a mirror, so the strength has to vary widely across a street of towers. A
+    // check that only asked "does glass brighten" passes just as well when every pane is fully
+    // mirrored, which is what an inverted normal gives — it reads as a bright city rather than
+    // as a fault, and nothing but looking at the picture caught it. With the normal inverted
+    // this reads 1.0; with Fresnel working the brightest panes are several times the median.
+    var contributions = new List<int>();
+    for (var i = 0; i < reflectOff.Length; i += 4)
+    {
+        var c = reflectEast[i] - reflectOff[i];
+        if (c > 2) contributions.Add(c);
+    }
+    double spread = 0;
+    if (contributions.Count > 50)
+    {
+        contributions.Sort();
+        var median = contributions[contributions.Count / 2];
+        var high = contributions[(int)(contributions.Count * 0.98)];
+        spread = median > 0 ? (double)high / median : 0;
+    }
+    Console.WriteLine($"    the strongest reflections are {spread:F1} times the median,"
+        + " which is the angle dependence Fresnel gives");
+    reflectionsVaryWithAngle = spread > 1.8;
+    reflectionsBrightenGlass = litByReflection > 3000;
+    reflectionsFollowTheSun = movedWithTheSun > 3000;
+
+    // And nothing at all with the strength at zero, which is what every other backend and
+    // every unchanged frame depends on.
+    engine.Gpu.Reflections = 0f;
+    var reflectOffAgain = Shot();
+    long driftWithReflectionsOff = 0;
+    for (var i = 0; i < reflectOff.Length; i += 4)
+        if (reflectOff[i] != reflectOffAgain[i]) driftWithReflectionsOff++;
+    Console.WriteLine($"    with reflections off the frame is unchanged on"
+        + $" {reflectOff.Length / 4 - driftWithReflectionsOff} of {reflectOff.Length / 4} pixels");
+    reflectionsOffChangesNothing = driftWithReflectionsOff == 0;
+
     // Night: windows light up, and none of that light lands on a roof. Roofs are found as the
     // pixels that a straight-down light leaves brightest, which is what an upward face is.
     engine.SetDaylightForTest(0f);
@@ -1340,6 +1420,7 @@ if (scene)
         // With facades on, so the lit windows and the brighter night floor — both tied to the
         // facade strength — are in the picture being compared rather than switched off.
         engine.Gpu.BuildingFacades = comparisonFacades;
+        engine.Gpu.Reflections = comparisonFacades;
         engine.SetDaylightForTest(0f);
         // Settled until the picture stops moving. The shadow section above pulled the camera
         // out and back, so the tiles for this view have to come round again; thirty frames read
@@ -1506,6 +1587,20 @@ if (scene)
             : "the pattern crawls when the camera moves a fraction of a pixel");
     failures += Check("windows light up at night, and not on the roofs",
         facadesLightUpAtNight, facadesLightUpAtNight ? "lit panes found" : "no lit windows");
+    failures += Check("glass reflects something, so it brightens",
+        reflectionsBrightenGlass,
+        reflectionsBrightenGlass ? "panes catch the light" : "nothing brightened");
+    failures += Check("and the reflection moves when what it reflects moves",
+        reflectionsFollowTheSun,
+        reflectionsFollowTheSun ? "crossing the sun over changes which glass catches it"
+                                : "a flat tint: the picture does not follow the sun");
+    failures += Check("glass reflects more at a grazing angle than face on",
+        reflectionsVaryWithAngle,
+        reflectionsVaryWithAngle ? "the strength varies with the angle, as Fresnel does"
+                                 : "every pane reflects alike: the surface normal is inverted");
+    failures += Check("reflections at zero leave the frame exactly as it was",
+        reflectionsOffChangesNothing,
+        reflectionsOffChangesNothing ? "bit for bit" : "the frame moved with the feature off");
     failures += Check("roofs are in sight from above and drawn by the facade shader",
         roofsAreInView, roofsAreInView ? "the picture changes when facades come on"
                                        : "nothing changed, so the check above measured nothing");

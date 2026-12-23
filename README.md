@@ -285,6 +285,32 @@ placed the building — but never depends on it.
 
 After dark the windows light up, each at its own brightness, and roofs stay dark.
 
+### Reflections
+
+![Glass catching the light across a street of towers](docs/glass.png)
+
+```csharp
+engine.Gpu.Reflections = 0.7;    // 0..1; needs BuildingFacades, since only glass reflects
+```
+
+Glass reflects what is around it, and only as much of it as the angle gives: a pane seen face
+on is mostly transparent and shows the room behind, the same pane seen along the wall is a
+mirror. The coated glass of a curtain wall reflects several times what a house window does,
+which is why a tower is a mirror from across the street and a window is not.
+
+What it reflects is built from the colour behind the map rather than from an invented blue, so
+glass can never be brighter than the sky beside it — paler towards the horizon, brighter
+towards the sun, and almost nothing at night, when the lit windows carry the building instead.
+
+On Vulkan with `VK_KHR_ray_query` the reflected ray is traced against the same structure the
+shadows use, so a pane pointed at the tower opposite reflects the tower rather than the sky.
+A ray query returns what was hit and how far away, not its colour, so this is not a mirror
+image: it is the difference between a street of glass and a street of mirrors.
+
+It is deliberately restrained at the angles a map is usually seen from. Looking steeply down at
+a city, most walls are near enough face on that Fresnel gives a sheen rather than a mirror; the
+reflection shows most at a low tilt and on the sun side.
+
 ## Ray-traced shadows
 
 ![Manhattan, towers shadowing the avenues and each other](docs/city-shadows.png)

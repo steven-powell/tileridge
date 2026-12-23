@@ -389,7 +389,14 @@ public sealed unsafe partial class VulkanGlDevice
         };
         // Whether to colour by style rides in the first palette entry's unused w, rather than
         // costing another binding or the one spare float in a push block already at the limit.
-        ((float*)_stylePaletteUbo.Mapped)[3] = frame.StyleColouring;
+        var extras = (float*)_stylePaletteUbo.Mapped;
+        extras[3] = frame.StyleColouring;
+        // The two vec4 after the palette: where the eye is with the reflection strength, and
+        // the colour behind the map. In the buffer rather than the push block, which is full.
+        extras[32] = frame.EyeX; extras[33] = frame.EyeY; extras[34] = frame.EyeZ;
+        extras[35] = frame.Reflections;
+        extras[36] = frame.SkyR; extras[37] = frame.SkyG; extras[38] = frame.SkyB;
+        extras[39] = 0f;
 
         _vk.CmdBindPipeline(_drawCmd, PipelineBindPoint.Graphics,
             ShadowsThisFrame ? _scenePipelineRt : _scenePipeline);

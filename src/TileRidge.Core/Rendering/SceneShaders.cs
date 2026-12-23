@@ -37,6 +37,7 @@ public static class SceneShaders
         out float vRoof;                      // 1 on a roof face, 0 on a wall
         out float vVariant;                   // which facade this building wears
         out vec2 vWall;                       // bays across and storeys up, whole at the corners
+        out vec3 vWorld;                      // map units from the render origin, for reflections
 
         void main()
         {
@@ -66,6 +67,7 @@ public static class SceneShaders
             vColor = mix(iColor, uStylePalette[style], uStyleColouring * step(0.5, float(style)));
             vVariant = floor(mod(aStyle / 8.0, 8.0));
             vWall = aWall;
+            vWorld = vec3(world, z);
             // Bit eight of the style says roof. A pitched roof's normal still points most of the
             // way up, so deciding roof from the normal alone gives a 32-degree slope most but
             // not all of the roof treatment; this makes it exact.
@@ -87,6 +89,10 @@ public static class SceneShaders
         in float vRoof;
         in float vVariant;
         in vec2 vWall;
+        in vec3 vWorld;
+        uniform vec3 uEye;            // where the eye is, in the same space as vWorld
+        uniform float uReflections;   // how strongly glass reflects, 0 to 1
+        uniform vec3 uSky;            // the colour behind the map, which a reflection must agree with
         uniform vec3 uLightDir;
 
         /// Strength of the procedural facade, 0 to 1. Zero leaves buildings flat-shaded.
@@ -138,9 +144,10 @@ public static class SceneShaders
         ///
         /// The coordinates come from the mesh, not from projecting the position onto an axis:
         /// one unit is one bay across and one storey up, whole at every corner and at the eaves.
-        float facade(float upness, out vec3 glow)
+        float facade(float upness, out vec3 glow, out float glass)
         {
             glow = vec3(0.0);
+            glass = 0.0;
 
             vec2 cell = vWall;
             float pxU = fwidth(cell.x);
@@ -149,7 +156,13 @@ public static class SceneShaders
             // Fade the pattern out as a pane approaches the size of a pixel. Below that there is
             // no detail to show, only noise, and a flat wall is the honest answer.
             float detail = 1.0 - smoothstep(0.35, 1.1, max(pxU, pxV));
-            if (detail <= 0.001) return 1.0;
+            // Past this the panes are smaller than a pixel and the pattern is gone, but the wall
+            // is still glass: a distant tower has to keep its sheen, or a skyline loses exactly
+            // the thing that makes it read as glass. Fall back to the variant's glass fraction.
+            float wideFar = step(0.5, vVariant) * (1.0 - step(1.5, vVariant));
+            float blankFar = step(2.5, vVariant);
+            float farGlass = mix(mix(0.42, 0.74, wideFar), 0.10, blankFar) * (1.0 - upness);
+            if (detail <= 0.001) { glass = farGlass; return 1.0; }
 
             // ---- roofs ----
             // No windows on a roof. A little large-scale mottle instead, so a block of flat
@@ -208,7 +221,32 @@ public static class SceneShaders
                      * (window * lit * brightness * night * detail * 0.62 * (1.0 - upness));
             }
 
+            // How much of this pixel is glass: the window mask near to, the variant's share far
+            // off, and never on a roof.
+            glass = mix(farGlass, window * (1.0 - upness), detail);
+
             return mix(wallFactor, roofFactor, upness);
+        }
+
+        /// What a ray leaving the surface sees, when nothing is in its way.
+        ///
+        /// Built from the colour behind the map rather than from an invented blue, because that
+        /// colour is what the backdrop actually draws: glass pointed at the sky has to match the
+        /// sky beside it. Paler towards the horizon, the way haze is, and brighter towards the
+        /// sun. Daylight scales it, so at night glass reflects almost nothing and the lit windows
+        /// carry the building instead.
+        vec3 environment(vec3 dir)
+        {
+            float up = clamp(dir.z, 0.0, 1.0);
+            // Haze: the same hue, lifted towards white, strongest along the horizon.
+            vec3 haze = mix(uSky, vec3(1.0), 0.32);
+            vec3 env = mix(haze, uSky * 1.6, pow(up, 0.65));
+            // The sun's own disc, broad and soft: a sheet of glass turned towards it goes bright
+            // across the whole pane rather than at one point.
+            float toSun = max(dot(dir, uLightDir), 0.0);
+            env += vec3(1.0, 0.93, 0.80) * pow(toSun, 48.0) * 1.6;
+            env += vec3(1.0, 0.95, 0.86) * pow(toSun, 6.0) * 0.30;
+            return env * clamp(uDaylight, 0.0, 1.0);
         }
 
         void main()
@@ -249,14 +287,46 @@ public static class SceneShaders
             // them get windows.
             vec3 glow = vec3(0.0);
             float detail = 1.0;
+            float glass = 0.0;
             if (uFacadeDetail > 0.0 && uBaseShadeMetres > 0.0)
             {
-                vec3 g;
-                detail = mix(1.0, facade(upness, g), uFacadeDetail);
+                vec3 g; float gl;
+                detail = mix(1.0, facade(upness, g, gl), uFacadeDetail);
                 glow = g * uFacadeDetail;
+                glass = gl * uFacadeDetail;
             }
 
             vec3 surface = vColor * (shade * occlusion + roof) * detail;
+
+            // Reflection. Only on glass, and only as much of it as the angle gives: a pane seen
+            // face on is mostly transparent and shows the room behind, while the same pane seen
+            // along the wall is a mirror. That rise towards grazing is Fresnel, and it is most of
+            // what separates glass from paint.
+            if (uReflections > 0.0 && glass > 0.0)
+            {
+                vec3 toEye = uEye - vWorld;
+                float lenToEye = length(toEye);
+                if (lenToEye > 1e-6)
+                {
+                    vec3 v = toEye / lenToEye;
+                    // Face the normal towards the eye: a wall meshed the other way round would
+                    // otherwise reflect the ground. Written out rather than with faceforward,
+                    // whose argument order is easy to get backwards — and when it is, every
+                    // pane comes out fully reflective instead of only the grazing ones, which
+                    // looks like a bright city rather than like a bug.
+                    vec3 fn = dot(n, v) < 0.0 ? -n : n;
+                    float cosA = clamp(dot(fn, v), 0.0, 1.0);
+                    // Schlick. Plain window glass reflects about 4% of what is in front of it;
+                    // the coated glass a curtain wall is made of reflects far more, which is
+                    // why a glass tower is a mirror from across the street and a house window
+                    // is not. Without the distinction the towers this is for barely change.
+                    float coated = step(0.5, vVariant) * (1.0 - step(1.5, vVariant));
+                    float f0 = mix(0.04, 0.10, coated);
+                    float fresnel = f0 + (1.0 - f0) * pow(1.0 - cosA, 5.0);
+                    vec3 env = environment(reflect(-v, fn));
+                    surface = mix(surface, env, clamp(fresnel * glass * uReflections, 0.0, 1.0));
+                }
+            }
             // Night. The directional term flattens as well as darkening, or a wall would go on
             // being lit from one side all night as the sun circled below the horizon.
             // Flat moonlight at night: the directional term goes away with the sun, or a

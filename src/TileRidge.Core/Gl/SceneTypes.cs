@@ -64,4 +64,23 @@ public readonly record struct SceneFrameUniforms(
     /// struct as a flat run of floats and the browser reads it by index, so a field inserted
     /// anywhere else silently shifts every one after it.
     /// </summary>
-    float StyleColouring = 0f);
+    float StyleColouring = 0f,
+    /// <summary>
+    /// Where the eye is, in the same space as a vertex's world position: map units from the
+    /// render origin, which is the point the camera is centred on.
+    ///
+    /// Needed for reflections, which depend on the angle between the eye and the surface and so
+    /// cannot be worked out from the light direction alone. Appended last, for the same reason
+    /// as the fields above: both desktop devices read this struct as a flat run of floats and
+    /// the browser reads it by index, so a field inserted anywhere else silently shifts every
+    /// one after it.
+    /// </summary>
+    float EyeX = 0f, float EyeY = 0f, float EyeZ = 0f,
+    /// <summary>Strength of reflections on glass, 0 to 1. Appended last, as above.</summary>
+    float Reflections = 0f,
+    /// <summary>
+    /// The colour behind the map, which is what a reflection off glass pointed at the sky has
+    /// to agree with. Taking it from the engine rather than inventing a blue means bright glass
+    /// can never sit under a dark backdrop. Appended last, as above.
+    /// </summary>
+    float SkyR = 0f, float SkyG = 0f, float SkyB = 0f);

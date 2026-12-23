@@ -59,7 +59,7 @@ public class WebUniformLayoutTests
     /// </summary>
     [Fact]
     public void TheSceneUniformsAreNothingButFloats() =>
-        Assert.Equal(29 * sizeof(float), Unsafe.SizeOf<SceneFrameUniforms>());
+        Assert.Equal(36 * sizeof(float), Unsafe.SizeOf<SceneFrameUniforms>());
 
     /// <summary>
     /// A scene vertex is walked in JavaScript at a stride written out by hand, and every field
@@ -69,6 +69,23 @@ public class WebUniformLayoutTests
     public void TheBrowserWalksSceneVerticesAtTheStrideTheMeshBuilderWrites() =>
         Assert.Equal(40, TileRidge.Scene.MeshBuilder.Stride * 4);
 
+    /// <summary>
+    /// The browser reads these by index, so each is found by the value it was given rather than
+    /// by counting fields: a field inserted above one of these would move it silently, and a
+    /// reflection drawn against a stale eye looks plausible and is wrong.
+    /// </summary>
+    [Fact]
+    public void TheBrowserReadsTheEyeAndTheSkyFromTheSlotsTheStructPutsThemIn()
+    {
+        Assert.Equal(29, FloatIndexOf(new SceneFrameUniforms { EyeX = Marker }));
+        Assert.Equal(30, FloatIndexOf(new SceneFrameUniforms { EyeY = Marker }));
+        Assert.Equal(31, FloatIndexOf(new SceneFrameUniforms { EyeZ = Marker }));
+        Assert.Equal(32, FloatIndexOf(new SceneFrameUniforms { Reflections = Marker }));
+        Assert.Equal(33, FloatIndexOf(new SceneFrameUniforms { SkyR = Marker }));
+        Assert.Equal(34, FloatIndexOf(new SceneFrameUniforms { SkyG = Marker }));
+        Assert.Equal(35, FloatIndexOf(new SceneFrameUniforms { SkyB = Marker }));
+    }
+
     [Fact]
     public void TheBrowserReadsTheVectorOpacityFromTheSlotTheStructPutsItIn() =>
         Assert.Equal(25, FloatIndexOf(new TileFrameUniforms { VectorOpacity = Marker }));
@@ -77,7 +94,7 @@ public class WebUniformLayoutTests
     public void TheStructsAreTheSizeTheBrowserExpects()
     {
         Assert.Equal(26 * 4, Unsafe.SizeOf<TileFrameUniforms>());
-        Assert.Equal(29 * 4, Unsafe.SizeOf<SceneFrameUniforms>());
+        Assert.Equal(36 * 4, Unsafe.SizeOf<SceneFrameUniforms>());
     }
 
     /// <summary>

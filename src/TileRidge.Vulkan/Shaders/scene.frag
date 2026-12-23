@@ -17,6 +17,7 @@ layout(location = 5) in vec3 vWorld;
 layout(location = 6) in float vRoof;
 layout(location = 7) in float vVariant;
 layout(location = 8) in vec2 vWall;
+layout(location = 9) in vec3 vWorldPos;
 
 layout(push_constant) uniform ScenePush {
     mat4 viewProj;
@@ -25,6 +26,15 @@ layout(push_constant) uniform ScenePush {
     vec4 fade;        // x = start, y = end, z = daylight, w = facade detail
     vec4 shadow;      // x = strength, y = normal offset in world units, z = ray length
 } pc;
+
+// Declared here as well as in the vertex stage, which reads the palette: this stage needs the
+// two vec4 after it, where the eye and the colour behind the map live. Same binding, same
+// layout, so one buffer serves both.
+layout(set = 0, binding = 2) uniform ScenePalette {
+    vec4 colours[8];
+    vec4 eye;             // xyz where the eye is in world space, w the reflection strength
+    vec4 sky;             // rgb behind the map, which a reflection off glass must agree with
+} palette;
 
 #ifdef RAY_QUERY
 // The same structure the terrain pass traces against: every building and every terrain tile the
@@ -50,6 +60,39 @@ float sunlight(vec3 n)
     return blocked ? 1.0 - pc.shadow.x : 1.0;
 #else
     return 1.0;
+#endif
+}
+
+/// How much of what this pane reflects is something solid rather than open sky, 0 to 1.
+///
+/// A ray query returns whether a ray hit and how far away, not what colour the thing it hit
+/// is — there is no shading at the hit. So this is not a mirror image: it says the glass is
+/// pointed at a building rather than at the sky, and the caller darkens the reflection by
+/// that. In a street of towers that is most of the difference between glass and a mirror,
+/// and it is the one thing a card without ray query cannot do here.
+///
+/// Fades with distance, so a tower far across the water does not flatten the whole pane.
+float reflectionBlocked(vec3 dir)
+{
+#ifdef RAY_QUERY
+    if (pc.shadow.x <= 0.0) return 0.0;
+    // Along the reflected ray, off the surface by the same offset the sun ray uses, or every
+    // pane finds the wall it is part of.
+    vec3 origin = vWorld + dir * pc.shadow.y;
+    // Shorter than the sun ray: what matters is the building over the road, and a long ray
+    // through a dense city hits something from nearly every pane, which flattens the lot.
+    float reach = pc.shadow.z * 0.25;
+    rayQueryEXT q;
+    rayQueryInitializeEXT(q, uOccluders,
+        gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT,
+        0xFFu, origin, 0.0, dir, reach);
+    rayQueryProceedEXT(q);
+    if (rayQueryGetIntersectionTypeEXT(q, true) == gl_RayQueryCommittedIntersectionNoneEXT)
+        return 0.0;
+    float t = rayQueryGetIntersectionTEXT(q, true);
+    return 1.0 - smoothstep(0.0, reach, t);
+#else
+    return 0.0;
 #endif
 }
 
@@ -92,9 +135,10 @@ float band(float x, float lo, float hi, float px)
 ///
 /// The coordinates come from the mesh, not from projecting the position onto an axis:
 /// one unit is one bay across and one storey up, whole at every corner and at the eaves.
-float facade(float upness, out vec3 glow)
+float facade(float upness, out vec3 glow, out float glass)
 {
     glow = vec3(0.0);
+    glass = 0.0;
 
     vec2 cell = vWall;
     float pxU = fwidth(cell.x);
@@ -103,7 +147,13 @@ float facade(float upness, out vec3 glow)
     // Fade the pattern out as a pane approaches the size of a pixel. Below that there is
     // no detail to show, only noise, and a flat wall is the honest answer.
     float detail = 1.0 - smoothstep(0.35, 1.1, max(pxU, pxV));
-    if (detail <= 0.001) return 1.0;
+    // Past this the panes are smaller than a pixel and the pattern is gone, but the wall
+    // is still glass: a distant tower has to keep its sheen, or a skyline loses exactly
+    // the thing that makes it read as glass. Fall back to the variant's glass fraction.
+    float wideFar = step(0.5, vVariant) * (1.0 - step(1.5, vVariant));
+    float blankFar = step(2.5, vVariant);
+    float farGlass = mix(mix(0.42, 0.74, wideFar), 0.10, blankFar) * (1.0 - upness);
+    if (detail <= 0.001) { glass = farGlass; return 1.0; }
 
     // ---- roofs ----
     // No windows on a roof. A little large-scale mottle instead, so a block of flat
@@ -162,7 +212,32 @@ float facade(float upness, out vec3 glow)
              * (window * lit * brightness * night * detail * 0.62 * (1.0 - upness));
     }
 
+    // How much of this pixel is glass: the window mask near to, the variant's share far
+    // off, and never on a roof.
+    glass = mix(farGlass, window * (1.0 - upness), detail);
+
     return mix(wallFactor, roofFactor, upness);
+}
+
+/// What a ray leaving the surface sees, when nothing is in its way.
+///
+/// Built from the colour behind the map rather than from an invented blue, because that
+/// colour is what the backdrop actually draws: glass pointed at the sky has to match the
+/// sky beside it. Paler towards the horizon, the way haze is, and brighter towards the
+/// sun. Daylight scales it, so at night glass reflects almost nothing and the lit windows
+/// carry the building instead.
+vec3 environment(vec3 dir)
+{
+    float up = clamp(dir.z, 0.0, 1.0);
+    // Haze: the same hue, lifted towards white, strongest along the horizon.
+    vec3 haze = mix(palette.sky.rgb, vec3(1.0), 0.32);
+    vec3 env = mix(haze, palette.sky.rgb * 1.6, pow(up, 0.65));
+    // The sun's own disc, broad and soft: a sheet of glass turned towards it goes bright
+    // across the whole pane rather than at one point.
+    float toSun = max(dot(dir, pc.light.xyz), 0.0);
+    env += vec3(1.0, 0.93, 0.80) * pow(toSun, 48.0) * 1.6;
+    env += vec3(1.0, 0.95, 0.86) * pow(toSun, 6.0) * 0.30;
+    return env * clamp(pc.fade.z, 0.0, 1.0);
 }
 
 void main()
@@ -194,14 +269,48 @@ void main()
     // height, which is zero for traffic, people and markers, so none of them get windows.
     vec3 glow = vec3(0.0);
     float detail = 1.0;
+    float glass = 0.0;
     if (pc.fade.w > 0.0 && pc.light.w > 0.0)
     {
-        vec3 g;
-        detail = mix(1.0, facade(upness, g), pc.fade.w);
+        vec3 g; float gl;
+        detail = mix(1.0, facade(upness, g, gl), pc.fade.w);
         glow = g * pc.fade.w;
+        glass = gl * pc.fade.w;
     }
 
     vec3 surface = vColor * (shade * occlusion + roof) * detail;
+
+    // Reflection. Only on glass, and only as much of it as the angle gives: a pane seen face on
+    // is mostly transparent and shows the room behind, while the same pane seen along the wall
+    // is a mirror. The same arithmetic as the shared shader, so the two agree pixel for pixel.
+    float reflectStrength = palette.eye.w;
+    if (reflectStrength > 0.0 && glass > 0.0)
+    {
+        vec3 toEye = palette.eye.xyz - vWorldPos;
+        float lenToEye = length(toEye);
+        if (lenToEye > 1e-6)
+        {
+            vec3 v = toEye / lenToEye;
+            // Written out rather than with faceforward, whose argument order is easy to get
+            // backwards — and when it is, every pane comes out fully reflective.
+            vec3 fn = dot(n, v) < 0.0 ? -n : n;
+            float cosA = clamp(dot(fn, v), 0.0, 1.0);
+            // Schlick. Plain window glass reflects about 4% of what is in front of it;
+            // the coated glass a curtain wall is made of reflects far more, which is
+            // why a glass tower is a mirror from across the street and a house window
+            // is not. Without the distinction the towers this is for barely change.
+            float coated = step(0.5, vVariant) * (1.0 - step(1.5, vVariant));
+            float f0 = mix(0.04, 0.10, coated);
+            float fresnel = f0 + (1.0 - f0) * pow(1.0 - cosA, 5.0);
+            vec3 env = environment(reflect(-v, fn));
+            // What the glass is pointed at, where this card can ask. A pane facing another
+            // tower reflects the tower, not the sky, and that is most of what tells a street
+            // of glass apart from a street of mirrors.
+            env = mix(env, env * 0.18, reflectionBlocked(reflect(-v, fn)));
+            surface = mix(surface, env, clamp(fresnel * glass * reflectStrength, 0.0, 1.0));
+        }
+    }
+
     // Night. The directional term flattens as well as darkening, or a wall would go on being
     // lit from one side all night as the sun circled below the horizon.
     // Flat moonlight at night: the directional term goes away with the sun, or a wall would

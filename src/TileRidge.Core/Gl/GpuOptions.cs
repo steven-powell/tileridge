@@ -113,6 +113,9 @@ public sealed class GpuOptions
             // software rasteriser, where every one of those windows is drawn by the processor.
             BuildingFacades = capabilities.SupportsBuildingFacades
                 && capabilities.DeviceClass != GpuClass.Software ? 1f : 0f;
+            // Rides on the facade and costs a handful of instructions on the pixels that
+            // already have a window in them, so it goes on wherever facades do.
+            Reflections = BuildingFacades > 0f ? 0.7f : 0f;
 
             // Only NVIDIA's GL driver answers the free-memory query. Where it does, the caches
             // can be sized from the room that actually exists instead of from a fixed guess.
@@ -238,6 +241,25 @@ public sealed class GpuOptions
     /// Vulkan only for now; OpenGL and WebGL report it unavailable rather than quietly doing
     /// nothing.
     /// </summary>
+    /// <summary>
+    /// How strongly glass reflects what is around it, 0 to 1.
+    ///
+    /// Reflections ride on the facade: a wall with no windows in it has no glass to reflect
+    /// with, so this does nothing while <see cref="BuildingFacades"/> is zero.
+    /// </summary>
+    public float Reflections
+    {
+        get => _reflections;
+        set
+        {
+            var v = Math.Clamp(value, 0f, 1f);
+            if (Math.Abs(v - _reflections) < 0.001f) return;
+            _reflections = v;
+            Raise();
+        }
+    }
+    private float _reflections;
+
     public float BuildingFacades
     {
         get => _facades;

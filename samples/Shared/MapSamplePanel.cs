@@ -1001,8 +1001,8 @@ public sealed class MapSamplePanel
         panel.Add(Header("Building facades"));
         panel.Add(Note("Windows, mullions, floor bands and a little grain, worked out "
                               + "in the shader from where each pixel sits on the wall — no "
-                              + "texture files. Some windows light up after dark. Vulkan only "
-                              + "so far; the other backends say so rather than doing nothing."));
+                              + "texture files. Some windows light up after dark. Every "
+                              + "backend draws them."));
         var facadeLabel = Note("Off");
         var facadeSlider = new Slider { Minimum = 0, Maximum = 1, Value = 0, Width = 180 };
         ToolTip.SetTip(facadeSlider, UiText.FacadeTip);
@@ -1019,6 +1019,26 @@ public sealed class MapSamplePanel
         });
         panel.Add(facadeLabel);
         panel.Add(facadeSlider);
+
+        panel.Add(Note("Glass reflects what is around it, and more of it the further round "
+                              + "the wall you are looking — a pane seen face on is mostly "
+                              + "transparent. Needs the facade above, since only glass reflects."));
+        var reflectLabel = Note("Off");
+        var reflectSlider = new Slider { Minimum = 0, Maximum = 1, Value = 0, Width = 180 };
+        ToolTip.SetTip(reflectSlider, UiText.ReflectionTip);
+        reflectSlider.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != RangeBase.ValueProperty || writingBack) return;
+            _map.Engine.Gpu.Reflections = (float)reflectSlider.Value;
+            reflectLabel.Text = reflectSlider.Value <= 0.001 ? "Off" : $"Strength {reflectSlider.Value:F2}";
+        };
+        alsoReadBack.Add(() =>
+        {
+            reflectSlider.Value = _map.Engine.Gpu.Reflections;
+            reflectLabel.Text = reflectSlider.Value <= 0.001 ? "Off" : $"Strength {reflectSlider.Value:F2}";
+        });
+        panel.Add(reflectLabel);
+        panel.Add(reflectSlider);
 
         panel.Add(Header("Relief shading"));
 

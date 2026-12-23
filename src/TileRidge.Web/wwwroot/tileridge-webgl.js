@@ -450,7 +450,8 @@ export function createSceneProgram(vsSrc, fsSrc) {
   sceneVao = gl.createVertexArray();
   for (const n of ['uViewProj', 'uAnchor', 'uUnitsPerMetre', 'uGroundUnitsPerMetre',
                    'uLightDir', 'uFadeStart', 'uFadeEnd', 'uBaseShadeMetres', 'uDaylight',
-                   'uStylePalette', 'uStyleColouring', 'uFacadeDetail']) {
+                   'uStylePalette', 'uStyleColouring', 'uFacadeDetail',
+                   'uEye', 'uReflections', 'uSky']) {
     su[n] = gl.getUniformLocation(p, n);
   }
   for (const n of ['aPos', 'aNormal', 'aGround', 'aStyle', 'aWall', 'iPos', 'iYaw', 'iScale', 'iColor']) {
@@ -539,6 +540,9 @@ export function drawScene(frame, draws, count) {
   gl.uniform1f(su.uDaylight, f[26]);
   // f[27] is ReceivesShadows, which WebGL cannot act on: it has no ray query.
   gl.uniform1f(su.uStyleColouring, f[28]);
+  gl.uniform3f(su.uEye, f[29], f[30], f[31]);
+  gl.uniform1f(su.uReflections, f[32]);
+  gl.uniform3f(su.uSky, f[33], f[34], f[35]);
   if (stylePalette) gl.uniform3fv(su.uStylePalette, stylePalette);
   gl.uniform1f(su.uFacadeDetail, facadeDetail);
 

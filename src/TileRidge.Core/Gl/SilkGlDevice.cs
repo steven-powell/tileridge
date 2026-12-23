@@ -32,6 +32,7 @@ public sealed class SilkGlDevice : IGlDevice
     // hundred needless round trips a frame.
     private uint _aPos, _aNormal, _aGround, _aStyle, _aWall, _iPos, _iYaw, _iScale, _iColor;
     private int _uFacadeDetail = -1;
+    private int _uEye = -1, _uReflections = -1, _uSky = -1;
     private int _uStylePalette = -1, _uStyleColouring = -1;
     private float[]? _stylePalette;
 
@@ -317,6 +318,9 @@ public sealed class SilkGlDevice : IGlDevice
         _aStyle = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "aStyle");
         _aWall = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "aWall");
         _uFacadeDetail = _gl.GetUniformLocation(_sceneProgram.Handle, "uFacadeDetail");
+        _uEye = _gl.GetUniformLocation(_sceneProgram.Handle, "uEye");
+        _uReflections = _gl.GetUniformLocation(_sceneProgram.Handle, "uReflections");
+        _uSky = _gl.GetUniformLocation(_sceneProgram.Handle, "uSky");
         _uStylePalette = _gl.GetUniformLocation(_sceneProgram.Handle, "uStylePalette");
         _uStyleColouring = _gl.GetUniformLocation(_sceneProgram.Handle, "uStyleColouring");
         _iPos = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "iPos");
@@ -765,6 +769,9 @@ public sealed class SilkGlDevice : IGlDevice
         }
         if (_uStyleColouring >= 0) _gl.Uniform1(_uStyleColouring, frame.StyleColouring);
         if (_uFacadeDetail >= 0) _gl.Uniform1(_uFacadeDetail, _gpu.BuildingFacades);
+        if (_uEye >= 0) _gl.Uniform3(_uEye, frame.EyeX, frame.EyeY, frame.EyeZ);
+        if (_uReflections >= 0) _gl.Uniform1(_uReflections, frame.Reflections);
+        if (_uSky >= 0) _gl.Uniform3(_uSky, frame.SkyR, frame.SkyG, frame.SkyB);
 
         uint aPos = _aPos, aNormal = _aNormal, aGround = _aGround, aStyle = _aStyle, aWall = _aWall;
         uint iPos = _iPos, iYaw = _iYaw, iScale = _iScale, iColor = _iColor;

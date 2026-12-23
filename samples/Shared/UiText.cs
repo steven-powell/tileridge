@@ -96,6 +96,10 @@ public static class UiText
     public const string SunSpeedTip = "How much faster than real time the clock runs.";
     public const string ShadowTip = "Shadows traced against the terrain and the buildings on the graphics card. Vulkan only.";
     public const string FacadeTip = "Windows, mullions and floor bands on the walls, lit after dark.";
+
+    public const string ReflectionTip =
+        "Glass reflects the sky and the sun, more of it the further round the wall you look. "
+        + "On Vulkan a pane pointed at another tower reflects the tower instead.";
     public const string DrawModeTip = "While this is on, clicking the map adds a point to the path instead of panning it.";
     public const string SaveTip = "Write the drawn path to a file. The extension chooses the format.";
 

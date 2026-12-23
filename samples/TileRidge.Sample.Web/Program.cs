@@ -169,7 +169,12 @@ internal static partial class Program
     [JSExport]
     internal static void SetFacades(double strength)
     {
-        if (_view is not null) _view.Engine.Gpu.BuildingFacades = (float)strength;
+        if (_view is null) return;
+        _view.Engine.Gpu.BuildingFacades = (float)strength;
+        // Reflections ride with the facade here rather than getting a control of their own:
+        // they only do anything where there is glass, and a second switch that does nothing
+        // until the first is on is worse than no switch.
+        _view.Engine.Gpu.Reflections = (float)strength * 0.7f;
     }
 
     /// <summary>What the facade strength is now, so the page can show what a preset chose.</summary>

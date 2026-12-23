@@ -17,6 +17,8 @@ layout(location = 8) in vec2 aWall;     // bays across this wall and storeys up 
 // push constants: the push block is already 128 bytes, which is all any device guarantees.
 layout(set = 0, binding = 2) uniform ScenePalette {
     vec4 colours[8];      // rgb per style; w is 1 in the first entry when colouring is on
+    vec4 eye;             // xyz where the eye is in world space, w the reflection strength
+    vec4 sky;             // rgb behind the map, which a reflection off glass must agree with
 } palette;
 
 // 128 bytes, exactly the limit every implementation guarantees.
@@ -41,6 +43,7 @@ layout(location = 5) out vec3 vWorld;
 layout(location = 6) out float vRoof;   // 1 on a roof face, 0 on a wall
 layout(location = 7) out float vVariant;
 layout(location = 8) out vec2 vWall;
+layout(location = 9) out vec3 vWorldPos;   // map units from the render origin, for reflections
 
 void main()
 {
@@ -70,6 +73,7 @@ void main()
     vRoof = step(128.0, aStyle);
     vVariant = floor(mod(aStyle / 8.0, 8.0));
     vWall = aWall;
+    vWorldPos = vec3(world, z);
     vUp = p.z;
     vModel = p;
     float d = length(world);
