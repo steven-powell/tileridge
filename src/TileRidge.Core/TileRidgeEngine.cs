@@ -292,6 +292,147 @@ public sealed class TileRidgeEngine : IDisposable
     public event Action<MapMarker>? MarkerClicked;
 
     /// <summary>
+    /// Raised once a frame, after it is drawn, whenever the view has moved since the last time
+    /// it was raised.
+    ///
+    /// Every way the camera can move ends up here: a drag, the wheel, an animation part way
+    /// through, a window resize, a bounds clamp, and a caller setting
+    /// <see cref="MapCamera.CenterX"/> by hand. That is why it is a frame-by-frame comparison
+    /// rather than a notification on each method - there is no single door the camera moves
+    /// through, and an application keeping its own drawing in step needs to hear about all of
+    /// them or none.
+    ///
+    /// Sub-pixel movement does not raise it; see <see cref="CameraView.DiffersFrom"/>.
+    /// </summary>
+    public event Action<CameraView>? ViewChanged;
+
+    private CameraView _lastRaisedView;
+    private bool _viewRaised;
+
+    /// <summary>Where the camera is now, as a value.</summary>
+    public CameraView View => CameraView.Of(Camera);
+
+    // ---- pointer -------------------------------------------------------------
+
+    /// <summary>
+    /// A single click anywhere on the map, with any button.
+    ///
+    /// Everything the host knows is on the event: where on the ground, which shape and which
+    /// marker are under it, which button, and the modifier keys. Setting
+    /// <see cref="MapPointerEventArgs.Handled"/> stops the map acting on it itself.
+    /// </summary>
+    public event Action<MapPointerEventArgs>? Clicked;
+
+    /// <summary>A double click. <see cref="Clicked"/> is not raised for it.</summary>
+    public event Action<MapPointerEventArgs>? DoubleClicked;
+
+    /// <summary>
+    /// The pointer moved. Raised on every move, so the hit tests on the event are worked out
+    /// only if they are read.
+    /// </summary>
+    public event Action<MapPointerEventArgs>? PointerMoved;
+
+    /// <summary>A button went down.</summary>
+    public event Action<MapPointerEventArgs>? PointerPressed;
+
+    /// <summary>A button came up.</summary>
+    public event Action<MapPointerEventArgs>? PointerReleased;
+
+    /// <summary>
+    /// The topmost shape at a screen position, or null.
+    ///
+    /// Tested against the ground, so it is exact for a shape lying on the terrain and reports
+    /// the footprint of one that has been lifted or extruded. See <see cref="ShapeHitTest"/>.
+    /// </summary>
+    /// <param name="tolerancePixels">
+    /// How near an outline counts as on it. A three-pixel line is hard to hit exactly, so the
+    /// default allows a few pixels either side.
+    /// </param>
+    public MapShape? ShapeAt(double screenX, double screenY, double tolerancePixels = 6)
+    {
+        if (Shapes.Count == 0) return null;
+        if (ScreenToGround(screenX, screenY) is not { } ground) return null;
+        return ShapeHitTest.At(Shapes.Shapes, ground, ToleranceUnits(ground, tolerancePixels));
+    }
+
+    /// <summary>Every shape at a screen position, topmost first.</summary>
+    public IReadOnlyList<MapShape> ShapesAt(double screenX, double screenY, double tolerancePixels = 6)
+    {
+        if (Shapes.Count == 0) return [];
+        if (ScreenToGround(screenX, screenY) is not { } ground) return [];
+        return ShapeHitTest.AllAt(Shapes.Shapes, ground, ToleranceUnits(ground, tolerancePixels));
+    }
+
+    /// <summary>
+    /// A pixel's worth of map units where the pointer is standing. On a tilted view that is not
+    /// the camera resolution: ground near the horizon covers far more per pixel than ground at
+    /// the bottom of the window, and a tolerance taken from the camera alone would be far too
+    /// tight up there and about right down here.
+    /// </summary>
+    private double ToleranceUnits(MPoint ground, double pixels)
+        => Math.Max(pixels, 0) * Camera.GroundResolutionAt(ground.X, ground.Y);
+
+    private MapPointerEventArgs PointerArgs(double x, double y, MapPointerButton button,
+                                            int clickCount, MapModifierKeys modifiers)
+    {
+        // One ground pick for the event, however many of its hit tests get read.
+        var ground = ScreenToGround(x, y);
+        return new MapPointerEventArgs(
+            x, y, ground, button, clickCount, modifiers,
+            shape: ground is null || Shapes.Count == 0
+                ? null
+                : () => ShapeHitTest.At(Shapes.Shapes, ground, ToleranceUnits(ground, 6)),
+            marker: () => MarkerAt(x, y));
+    }
+
+    /// <summary>
+    /// Reports a click from a host and returns the event, so the host can see whether the
+    /// application handled it.
+    /// </summary>
+    public MapPointerEventArgs RaiseClick(double screenX, double screenY,
+                                          MapPointerButton button = MapPointerButton.Left,
+                                          int clickCount = 1,
+                                          MapModifierKeys modifiers = MapModifierKeys.None)
+    {
+        var args = PointerArgs(screenX, screenY, button, clickCount, modifiers);
+        if (clickCount >= 2) DoubleClicked?.Invoke(args);
+        else Clicked?.Invoke(args);
+        return args;
+    }
+
+    /// <summary>Reports a pointer move from a host. Cheap when nothing is listening.</summary>
+    public MapPointerEventArgs? RaisePointerMoved(double screenX, double screenY,
+                                                  MapModifierKeys modifiers = MapModifierKeys.None)
+    {
+        if (PointerMoved is not { } handler) return null;
+        var args = PointerArgs(screenX, screenY, MapPointerButton.None, 0, modifiers);
+        handler(args);
+        return args;
+    }
+
+    /// <summary>Reports a button going down. Cheap when nothing is listening.</summary>
+    public MapPointerEventArgs? RaisePointerPressed(double screenX, double screenY,
+                                                    MapPointerButton button,
+                                                    MapModifierKeys modifiers = MapModifierKeys.None)
+    {
+        if (PointerPressed is not { } handler) return null;
+        var args = PointerArgs(screenX, screenY, button, 0, modifiers);
+        handler(args);
+        return args;
+    }
+
+    /// <summary>Reports a button coming up. Cheap when nothing is listening.</summary>
+    public MapPointerEventArgs? RaisePointerReleased(double screenX, double screenY,
+                                                     MapPointerButton button,
+                                                     MapModifierKeys modifiers = MapModifierKeys.None)
+    {
+        if (PointerReleased is not { } handler) return null;
+        var args = PointerArgs(screenX, screenY, button, 0, modifiers);
+        handler(args);
+        return args;
+    }
+
+    /// <summary>
     /// Reports a click at a screen position. Returns the marker hit, or null. Hosts call this
     /// rather than hit-testing themselves, so the event fires from one place on every host.
     /// </summary>
@@ -1342,6 +1483,7 @@ public sealed class TileRidgeEngine : IDisposable
             // A failed resolve left the host with nothing, and an outstanding GPU timing result
             // needs one more frame to be collected. Either way, ask for that frame.
             if (device.TakeNeedsRedraw()) InvalidateRequested?.Invoke();
+            RaiseViewChanged();
         }
     }
 
@@ -1867,6 +2009,122 @@ public sealed class TileRidgeEngine : IDisposable
         if (animate) Animator.AnimateTo(Camera, bearing: bearing);
         else Camera.Bearing = bearing;
         InvalidateRequested?.Invoke();
+    }
+
+    private void RaiseViewChanged()
+    {
+        if (ViewChanged is not { } handler) { _viewRaised = false; return; }
+        var now = CameraView.Of(Camera);
+        // The first frame a listener is attached for always counts: it has no idea where the
+        // map is yet, and waiting for the user to move it would leave its overlay in the wrong
+        // place until they did.
+        if (_viewRaised && !now.DiffersFrom(_lastRaisedView)) return;
+        _lastRaisedView = now;
+        _viewRaised = true;
+        handler(now);
+    }
+
+    // ---- framing -------------------------------------------------------------
+
+    /// <summary>
+    /// Moves and zooms so that a rectangle of ground fills the view, whatever the tilt and
+    /// bearing are.
+    ///
+    /// Worked out by trying resolutions rather than by arithmetic. At a tilt the ground in view
+    /// is a trapezium, not a rectangle, and it is not centred on the camera's own centre either -
+    /// so there is no closed form that is right for every pitch. Projecting the rectangle's own
+    /// corners and halving the interval is right for all of them, and twenty-four steps take it
+    /// from the whole world to a doorstep.
+    /// </summary>
+    /// <param name="extent">The ground to frame, in world Mercator.</param>
+    /// <param name="paddingFraction">
+    /// How much of the window to leave clear around it, as a fraction of the window. 0.08 leaves
+    /// a margin of 8% on each side.
+    /// </param>
+    /// <param name="animate">Fly there over <paramref name="durationSeconds"/> instead of cutting.</param>
+    /// <param name="durationSeconds">How long the flight takes when <paramref name="animate"/> is set.</param>
+    /// <returns>False when the extent is empty or the viewport has no size yet.</returns>
+    public bool FitTo(MRect extent, double paddingFraction = 0.08, bool animate = false,
+                      double durationSeconds = 0.6)
+    {
+        if (!Camera.HasSize) return false;
+        if (extent.Width <= 0 && extent.Height <= 0) return false;
+
+        var centreX = extent.Centroid.X;
+        var centreY = extent.Centroid.Y;
+        var padding = Math.Clamp(paddingFraction, 0, 0.45);
+
+        // A probe camera, so nothing that is watching sees the search happen.
+        var probe = Camera.Clone();
+        probe.Bounds = null;              // the search must not be clamped part way through
+        probe.CenterX = centreX;
+        probe.CenterY = centreY;
+
+        var marginX = Camera.Width * padding;
+        var marginY = Camera.Height * padding;
+        bool Fits(double resolution)
+        {
+            probe.Resolution = resolution;
+            var projector = new GroundProjector(probe);
+            foreach (var (x, y) in Corners(extent))
+            {
+                var (sx, sy, visible) = projector.ToScreen(x, y);
+                if (!visible) return false;               // behind the eye, or past the horizon
+                if (sx < marginX || sx > Camera.Width - marginX) return false;
+                if (sy < marginY || sy > Camera.Height - marginY) return false;
+            }
+            return true;
+        }
+
+        // Bracket first: out until it fits, in until it does not.
+        var hi = Math.Max(extent.Width, extent.Height) / Math.Max(Camera.Width, Camera.Height);
+        if (hi <= 0) hi = Camera.Resolution;
+        for (var i = 0; i < 40 && !Fits(hi); i++) hi *= 1.6;
+        if (!Fits(hi)) return false;
+        var lo = hi / 1024;
+        for (var i = 0; i < 24; i++)
+        {
+            var mid = Math.Sqrt(lo * hi);                 // geometric, because resolution is a scale
+            if (Fits(mid)) hi = mid; else lo = mid;
+        }
+
+        if (animate)
+            Animator.AnimateTo(Camera, centerX: centreX, centerY: centreY, resolution: hi,
+                               durationSeconds: durationSeconds);
+        else
+        {
+            Animator.Cancel();
+            Camera.CenterX = centreX;
+            Camera.CenterY = centreY;
+            Camera.Resolution = hi;
+        }
+        InvalidateRequested?.Invoke();
+        return true;
+
+        static IEnumerable<(double X, double Y)> Corners(MRect r)
+        {
+            yield return (r.MinX, r.MinY);
+            yield return (r.MaxX, r.MinY);
+            yield return (r.MaxX, r.MaxY);
+            yield return (r.MinX, r.MaxY);
+            yield return (r.Centroid.X, r.MinY);
+            yield return (r.Centroid.X, r.MaxY);
+            yield return (r.MinX, r.Centroid.Y);
+            yield return (r.MaxX, r.Centroid.Y);
+        }
+    }
+
+    /// <summary>
+    /// <see cref="FitTo(MRect, double, bool, double)"/> given longitudes and latitudes, in
+    /// degrees, in any order.
+    /// </summary>
+    public bool FitToLonLat(double lon1, double lat1, double lon2, double lat2,
+                            double paddingFraction = 0.08, bool animate = false,
+                            double durationSeconds = 0.6)
+    {
+        var a = TileRidge.Geo.GeoJson.ToMercator(Math.Min(lon1, lon2), Math.Min(lat1, lat2));
+        var b = TileRidge.Geo.GeoJson.ToMercator(Math.Max(lon1, lon2), Math.Max(lat1, lat2));
+        return FitTo(new MRect(a.X, a.Y, b.X, b.Y), paddingFraction, animate, durationSeconds);
     }
 
     /// <summary>Ground coordinate under a screen point, or null above the horizon.</summary>

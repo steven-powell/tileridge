@@ -390,13 +390,21 @@ public sealed class ShapeLayer
                     EastMetres = 0, NorthMetres = 0, UpMetres = 0,
                     YawRadians = 0, Scale = 1f,
                     Red = part.Colour.R, Green = part.Colour.G, Blue = part.Colour.B,
+                    Alpha = Math.Clamp(part.Colour.A, 0f, 1f),
                 });
                 part.Instance = device.CreateInstanceBuffer(
                     System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_oneInstance));
             }
         }
+        // Solid parts first, then the see-through ones. Order matters once the depth buffer is
+        // not being written: a translucent fill drawn before the outline on top of it would
+        // blend with whatever was behind instead of with the outline.
         foreach (var part in _parts)
-            if (part.Mesh != 0) into.Add(new SceneDrawRecord(part.Mesh, part.Instance, 1));
+            if (part.Mesh != 0 && part.Colour.A >= 0.999f)
+                into.Add(new SceneDrawRecord(part.Mesh, part.Instance, 1));
+        foreach (var part in _parts)
+            if (part.Mesh != 0 && part.Colour.A < 0.999f)
+                into.Add(new SceneDrawRecord(part.Mesh, part.Instance, 1, Translucent: true));
     }
 
     public void Forget()

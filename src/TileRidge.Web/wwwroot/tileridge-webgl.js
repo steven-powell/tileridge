@@ -547,12 +547,15 @@ export function drawScene(frame, draws, count) {
   gl.uniform1f(su.uFacadeDetail, facadeDetail);
 
   let drawn = 0;
-  const STRIDE = 32;             // bytes per SceneInstance
+  const STRIDE = 36;             // bytes per SceneInstance: 5 floats, then rgba
   const MESH_STRIDE = 40;        // position, normal, ground, style, wall bay and storey
   for (let i = 0; i < count; i++) {
-    const mesh = meshes[d[i * 3]];
-    const instanceBuffer = d[i * 3 + 1];
-    const instances = d[i * 3 + 2];
+    // Four words per record, not three: mesh, instance buffer, count, and whether these are
+    // see-through. The last is a bool in C#, which Sequential layout pads out to a whole word.
+    const mesh = meshes[d[i * 4]];
+    const instanceBuffer = d[i * 4 + 1];
+    const instances = d[i * 4 + 2];
+    const translucent = (d[i * 4 + 3] & 0xFF) !== 0;
     if (!mesh || instances === 0 || instanceBuffer === 0) continue;
 
     gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
@@ -583,14 +586,21 @@ export function drawScene(frame, draws, count) {
     gl.vertexAttribPointer(sa.iScale, 1, gl.FLOAT, false, STRIDE, 16);
     gl.vertexAttribDivisor(sa.iScale, 1);
     gl.enableVertexAttribArray(sa.iColor);
-    gl.vertexAttribPointer(sa.iColor, 3, gl.FLOAT, false, STRIDE, 20);
+    gl.vertexAttribPointer(sa.iColor, 4, gl.FLOAT, false, STRIDE, 20);
     gl.vertexAttribDivisor(sa.iColor, 1);
+
+    // A see-through thing reads the depth buffer but does not write it, or it would hide
+    // whatever is drawn after it; and it keeps its back faces, which are the far side you can
+    // see through the near one.
+    gl.depthMask(!translucent);
+    if (translucent) gl.disable(gl.CULL_FACE); else gl.enable(gl.CULL_FACE);
 
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ebo);
     gl.drawElementsInstanced(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0, instances);
     drawn += instances;
   }
 
+  gl.depthMask(true);
   gl.disable(gl.CULL_FACE);
   gl.bindVertexArray(null);
   gl.bindBuffer(gl.ARRAY_BUFFER, null);

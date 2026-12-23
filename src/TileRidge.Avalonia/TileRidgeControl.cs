@@ -179,22 +179,46 @@ public class TileRidgeControl : OpenGlControlBase, IDisposable, ICustomHitTest, 
         base.OnPointerPressed(e);
         Focus();
         var p = e.GetCurrentPoint(this);
-        _input.Pressed(p.Position, p.Properties.IsRightButtonPressed);
+        if (IsTouch(e)) _input.TouchDown(e.Pointer.Id, p.Position);
+        if (!_input.Pinching)
+            _input.Pressed(p.Position, ButtonOf(p.Properties), e.ClickCount, ModifiersOf(e.KeyModifiers));
         e.Pointer.Capture(this);
     }
 
     protected override void OnPointerMoved(PointerEventArgs e)
     {
         base.OnPointerMoved(e);
-        _input.Moved(e.GetPosition(this));
+        var position = e.GetPosition(this);
+        if (IsTouch(e) && _input.TouchMoved(e.Pointer.Id, position)) { e.Handled = true; return; }
+        _input.Moved(position, ModifiersOf(e.KeyModifiers));
     }
 
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
-        _input.Released(e.GetPosition(this));
+        if (IsTouch(e)) _input.TouchUp(e.Pointer.Id);
+        _input.Released(e.GetPosition(this), ModifiersOf(e.KeyModifiers));
         e.Pointer.Capture(null);
     }
+
+    // Avalonia's own button and modifier flags, in the engine's terms, so that an application
+    // listening to TileRidgeEngine.Clicked gets the same answer on every host.
+    private static TileRidge.Scene.MapPointerButton ButtonOf(PointerPointProperties p)
+        => p.IsRightButtonPressed ? TileRidge.Scene.MapPointerButton.Right
+         : p.IsMiddleButtonPressed ? TileRidge.Scene.MapPointerButton.Middle
+         : TileRidge.Scene.MapPointerButton.Left;
+
+    private static TileRidge.Scene.MapModifierKeys ModifiersOf(KeyModifiers k)
+    {
+        var m = TileRidge.Scene.MapModifierKeys.None;
+        if (k.HasFlag(KeyModifiers.Shift)) m |= TileRidge.Scene.MapModifierKeys.Shift;
+        if (k.HasFlag(KeyModifiers.Control)) m |= TileRidge.Scene.MapModifierKeys.Control;
+        if (k.HasFlag(KeyModifiers.Alt)) m |= TileRidge.Scene.MapModifierKeys.Alt;
+        if (k.HasFlag(KeyModifiers.Meta)) m |= TileRidge.Scene.MapModifierKeys.Meta;
+        return m;
+    }
+
+    private static bool IsTouch(PointerEventArgs e) => e.Pointer.Type == PointerType.Touch;
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {

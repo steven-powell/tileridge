@@ -815,7 +815,15 @@ public sealed class SilkGlDevice : IGlDevice
             _gl.VertexAttribPointer(iPos, 3, VertexAttribPointerType.Float, false, (uint)stride, (void*)0);
             _gl.VertexAttribPointer(iYaw, 1, VertexAttribPointerType.Float, false, (uint)stride, (void*)(3 * sizeof(float)));
             _gl.VertexAttribPointer(iScale, 1, VertexAttribPointerType.Float, false, (uint)stride, (void*)(4 * sizeof(float)));
-            _gl.VertexAttribPointer(iColor, 3, VertexAttribPointerType.Float, false, (uint)stride, (void*)(5 * sizeof(float)));
+            _gl.VertexAttribPointer(iColor, 4, VertexAttribPointerType.Float, false, (uint)stride, (void*)(5 * sizeof(float)));
+
+            // A see-through thing reads the depth buffer but does not write it: writing would
+            // let it hide whatever is drawn after it, and two of them would blot each other out
+            // in whichever order they happened to arrive.
+            _gl.DepthMask(!d.Translucent);
+            // And it has an inside worth seeing. Culling the back of a solid is right; culling
+            // the back of a glass wedge takes away the far wall you can see through the near one.
+            if (d.Translucent) _gl.Disable(EnableCap.CullFace); else _gl.Enable(EnableCap.CullFace);
 
             _gl.BindBuffer(BufferTargetARB.ElementArrayBuffer, mesh.Ebo);
             _gl.DrawElementsInstanced(PrimitiveType.Triangles, (uint)mesh.IndexCount,
@@ -823,6 +831,7 @@ public sealed class SilkGlDevice : IGlDevice
             drawn += d.InstanceCount;
         }
 
+        _gl.DepthMask(true);
         _gl.Disable(EnableCap.CullFace);
         _gl.BindVertexArray(0);
         _gl.BindBuffer(BufferTargetARB.ArrayBuffer, 0);

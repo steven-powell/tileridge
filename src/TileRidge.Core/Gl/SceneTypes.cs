@@ -14,10 +14,25 @@ namespace TileRidge.Gl;
 [StructLayout(LayoutKind.Sequential)]
 public struct SceneInstance
 {
+    /// <summary>
+    /// Opaque unless something says otherwise.
+    ///
+    /// The parameterless constructor is what makes that true: a struct's fields are zero by
+    /// default, so an alpha added without one would have turned every instance in the library
+    /// invisible at a stroke - every building, every car, every pin - and done it silently. With
+    /// it, <c>new SceneInstance { ... }</c> starts opaque and only a caller that sets
+    /// <see cref="Alpha"/> gets anything else. An array of them, which the runtime zeroes
+    /// without running any constructor, does not: every element has to be assigned.
+    /// </summary>
+    public SceneInstance() { }
+
     public float EastMetres, NorthMetres, UpMetres;
     public float YawRadians;
     public float Scale;
     public float Red, Green, Blue;
+
+    /// <summary>0 invisible, 1 solid.</summary>
+    public float Alpha = 1f;
 }
 
 /// <summary>A mesh to draw, and the instances of it.</summary>
@@ -25,7 +40,13 @@ public struct SceneInstance
 public readonly record struct SceneDrawRecord(
     uint Mesh,
     uint InstanceBuffer,
-    int InstanceCount);
+    int InstanceCount,
+    /// <summary>
+    /// True when these instances may be see-through, which changes how they are drawn: the
+    /// depth buffer is read but not written, so a translucent thing never hides what is behind
+    /// it from something drawn later. Everything solid leaves this alone.
+    /// </summary>
+    bool Translucent = false);
 
 /// <summary>State shared by everything in the scene for one frame.</summary>
 public readonly record struct SceneFrameUniforms(

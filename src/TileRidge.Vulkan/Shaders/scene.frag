@@ -18,6 +18,7 @@ layout(location = 6) in float vRoof;
 layout(location = 7) in float vVariant;
 layout(location = 8) in vec2 vWall;
 layout(location = 9) in vec3 vWorldPos;
+layout(location = 10) in float vAlpha;
 
 layout(push_constant) uniform ScenePush {
     mat4 viewProj;
@@ -390,5 +391,5 @@ void main()
     vec3 night = vColor * 0.42 * vec3(0.10, 0.12, 0.18) * cityFloor;
     // Lit windows are added after the night mix, because they are light coming out of the
     // building rather than sunlight falling on it: the darker it gets, the more they matter.
-    fragColor = vec4(mix(night, surface, pc.fade.z) + glow, vFade);
+    fragColor = vec4(mix(night, surface, pc.fade.z) + glow, vFade * vAlpha);
 }

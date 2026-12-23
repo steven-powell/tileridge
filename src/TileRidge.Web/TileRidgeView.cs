@@ -19,6 +19,8 @@ public sealed partial class TileRidgeView : IDisposable
     private (double X, double Y)? _lastDrag;
     private bool _pressed;
     private double _pointerTravel;
+    private TileRidge.Scene.MapPointerButton _pressButton = TileRidge.Scene.MapPointerButton.None;
+    private int _pressClicks = 1;
     private (double X, double Y)? _lastRightDrag;
     private bool _disposed;
 
@@ -101,7 +103,7 @@ public sealed partial class TileRidgeView : IDisposable
         engine.InvalidateRequested += Invalidate;
 
         // Hand JavaScript real delegates, so a host page wires nothing up itself.
-        Host.Attach(canvasId, OnFrame, OnPointer, OnWheel);
+        Host.Attach(canvasId, OnFrame, OnPointer, OnWheel, OnPinch);
         return view;
     }
 
@@ -190,13 +192,24 @@ public sealed partial class TileRidgeView : IDisposable
                        $"requested {b.RequestCount}/{o.RequestCount}");
     }
 
-    /// <param name="packed">Phase in the low byte, button in the next — three arguments is the limit.</param>
+    /// <param name="packed">
+    /// Phase in the low byte, then the button, the click count and the modifier keys — three
+    /// arguments is the limit, and two of them are the position.
+    /// </param>
     private static void OnPointer(int packed, double x, double y)
     {
         var v = _current;
         if (v is null || v._disposed) return;
 
         int phase = packed & 0xFF, button = (packed >> 8) & 0xFF;
+        var clicks = Math.Max((packed >> 16) & 0xFF, 1);
+        var modifiers = (TileRidge.Scene.MapModifierKeys)((packed >> 24) & 0xFF);
+        var mapButton = button switch
+        {
+            2 => TileRidge.Scene.MapPointerButton.Right,
+            1 => TileRidge.Scene.MapPointerButton.Middle,
+            _ => TileRidge.Scene.MapPointerButton.Left,
+        };
         const int Down = 0, Move = 1, Up = 2;
 
         // Where the pointer is on the ground, for a page that wants to show it. Only when
@@ -207,12 +220,33 @@ public sealed partial class TileRidgeView : IDisposable
 
         switch (phase)
         {
+            case Down:
+                v._engine.RaisePointerPressed(x, y, mapButton, modifiers);
+                break;
+            case Move:
+                v._engine.RaisePointerMoved(x, y, modifiers);
+                break;
+            case Up:
+                v._engine.RaisePointerReleased(x, y, v._pressButton, modifiers);
+                break;
+        }
+
+        switch (phase)
+        {
             case Down when button == 0:
                 v._lastDrag = (x, y);
                 v._pressed = true;
+                v._pressButton = mapButton;
+                v._pressClicks = clicks;
                 v._pointerTravel = 0;
                 break;
-            case Down when button == 2: v._lastRightDrag = (x, y); break;
+            case Down when button == 2:
+                v._lastRightDrag = (x, y);
+                v._pressed = true;
+                v._pressButton = mapButton;
+                v._pressClicks = clicks;
+                v._pointerTravel = 0;
+                break;
             case Move when v._lastDrag is { } from:
                 v._pointerTravel += Math.Sqrt((x - from.X) * (x - from.X) + (y - from.Y) * (y - from.Y));
                 // Drawing takes the drag: panning while placing points would move the map out
@@ -222,6 +256,7 @@ public sealed partial class TileRidgeView : IDisposable
                 break;
             case Move when v._lastRightDrag is { } rfrom:
                 // Right-drag tilts and rotates, as on the desktop.
+                v._pointerTravel += Math.Abs(x - rfrom.X) + Math.Abs(y - rfrom.Y);
                 v._engine.SetPitch(v.Camera.Pitch + (rfrom.Y - y) * 0.25);
                 v._engine.SetBearing(v.Camera.Bearing + (x - rfrom.X) * 0.3);
                 v._lastRightDrag = (x, y);
@@ -230,17 +265,35 @@ public sealed partial class TileRidgeView : IDisposable
                 // A press that barely moved is a click, not the end of a pan.
                 if (v._pressed && v._pointerTravel <= v.ClickSlopPixels)
                 {
-                    if (v.DrawMode)
+                    var args = v._engine.RaiseClick(x, y, v._pressButton, v._pressClicks, modifiers);
+                    // The map only acts on a left single click itself, and only if nobody took it.
+                    if (!args.Handled && v._pressButton == TileRidge.Scene.MapPointerButton.Left
+                        && v._pressClicks == 1)
                     {
-                        if (v._engine.ScreenToGround(x, y) is { } ground) v.GroundClicked?.Invoke(ground);
+                        if (v.DrawMode)
+                        {
+                            if (args.Ground is { } ground) v.GroundClicked?.Invoke(ground);
+                        }
+                        else v._engine.ClickAt(x, y);
                     }
-                    else v._engine.ClickAt(x, y);
                 }
                 v._pressed = false;
+                v._pressButton = TileRidge.Scene.MapPointerButton.None;
                 v._lastDrag = null;
                 v._lastRightDrag = null;
                 break;
         }
+    }
+
+    /// <summary>
+    /// Two fingers moving together or apart. The factor is the change in the gap between them,
+    /// which is what the map zooms by about the point halfway between.
+    /// </summary>
+    private static void OnPinch(double x, double y, double factor)
+    {
+        var v = _current;
+        if (v is null || v._disposed || factor <= 0) return;
+        v._engine.ZoomAt(factor, x, y);
     }
 
     private static void OnWheel(double x, double y, double notches)
@@ -275,7 +328,9 @@ internal static partial class Host
         [JSMarshalAs<JSType.Function<JSType.Number, JSType.Number, JSType.Number>>]
         Action<int, double, double> onPointer,
         [JSMarshalAs<JSType.Function<JSType.Number, JSType.Number, JSType.Number>>]
-        Action<double, double, double> onWheel);
+        Action<double, double, double> onWheel,
+        [JSMarshalAs<JSType.Function<JSType.Number, JSType.Number, JSType.Number>>]
+        Action<double, double, double> onPinch);
 
     [JSImport("devicePixelRatio", "tileridge-host")] internal static partial double DevicePixelRatio();
     [JSImport("baseUri", "tileridge-host")] internal static partial string BaseUri();

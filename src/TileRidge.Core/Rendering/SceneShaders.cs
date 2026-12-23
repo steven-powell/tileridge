@@ -17,7 +17,7 @@ public static class SceneShaders
         in vec3 iPos;                 // metres from the scene anchor; z is ground height
         in float iYaw;                // radians, clockwise from north
         in float iScale;
-        in vec3 iColor;
+        in vec4 iColor;              // rgb, then 0 invisible to 1 solid
 
         uniform mat4 uViewProj;
         uniform vec2 uAnchor;                 // scene anchor relative to the render origin
@@ -32,6 +32,7 @@ public static class SceneShaders
 
         out vec3 vNormal;
         out vec3 vColor;
+        out float vAlpha;
         out float vFade;
         out float vUp;                        // height of this vertex above its own object's base
         out float vRoof;                      // 1 on a roof face, 0 on a wall
@@ -64,7 +65,8 @@ public static class SceneShaders
             // Three bits, not seven: the palette has eight entries and the facade variant sits
             // in the bits just above the style. Masking wider reads off the end of the palette.
             int style = int(mod(aStyle, 8.0));
-            vColor = mix(iColor, uStylePalette[style], uStyleColouring * step(0.5, float(style)));
+            vColor = mix(iColor.rgb, uStylePalette[style], uStyleColouring * step(0.5, float(style)));
+            vAlpha = iColor.a;
             vVariant = floor(mod(aStyle / 8.0, 8.0));
             vWall = aWall;
             vWorld = vec3(world, z);
@@ -84,6 +86,7 @@ public static class SceneShaders
     public const string Fragment = """
         in vec3 vNormal;
         in vec3 vColor;
+        in float vAlpha;
         in float vFade;
         in float vUp;
         in float vRoof;
@@ -407,7 +410,7 @@ public static class SceneShaders
             vec3 night = vColor * 0.42 * vec3(0.10, 0.12, 0.18) * cityFloor;
             // Lit windows are added after the night mix: they are light coming out of the
             // building rather than sunlight falling on it.
-            fragColor = vec4(mix(night, surface, uDaylight) + glow, vFade);
+            fragColor = vec4(mix(night, surface, uDaylight) + glow, vFade * vAlpha);
         }
         """;
 }

@@ -9,6 +9,9 @@ public sealed unsafe partial class VulkanGlDevice
     private DescriptorSetLayout _tileTextureLayout;  // set 1: pushed, two samplers per tile
     private PipelineLayout _tileLayout, _sceneLayout;
     private Pipeline _tilePipeline, _tilePipelineRt, _scenePipeline, _scenePipelineRt;
+    // The same scene, for things you can see through: the depth buffer is read but not
+    // written, and the back faces stay, because the far side of a glass wedge is part of it.
+    private Pipeline _sceneGlassPipeline, _sceneGlassPipelineRt;
     private int _pipelineSamples = -1;
 
     private static byte[] Spv(string name)
@@ -190,7 +193,7 @@ public sealed unsafe partial class VulkanGlDevice
         var sceneBindings = stackalloc VertexInputBindingDescription[2]
         {
             new() { Binding = 0, Stride = MeshStrideBytes, InputRate = VertexInputRate.Vertex },
-            new() { Binding = 1, Stride = 8 * sizeof(float), InputRate = VertexInputRate.Instance },
+            new() { Binding = 1, Stride = 9 * sizeof(float), InputRate = VertexInputRate.Instance },
         };
         var sceneAttrs = stackalloc VertexInputAttributeDescription[9]
         {
@@ -200,7 +203,7 @@ public sealed unsafe partial class VulkanGlDevice
             new() { Location = 3, Binding = 1, Format = Format.R32G32B32Sfloat, Offset = 0 },                 // iPos
             new() { Location = 4, Binding = 1, Format = Format.R32Sfloat,       Offset = 3 * sizeof(float) }, // iYaw
             new() { Location = 5, Binding = 1, Format = Format.R32Sfloat,       Offset = 4 * sizeof(float) }, // iScale
-            new() { Location = 6, Binding = 1, Format = Format.R32G32B32Sfloat, Offset = 5 * sizeof(float) }, // iColor
+            new() { Location = 6, Binding = 1, Format = Format.R32G32B32A32Sfloat, Offset = 5 * sizeof(float) }, // iColor, with its alpha
             new() { Location = 7, Binding = 0, Format = Format.R32Sfloat,       Offset = 7 * sizeof(float) }, // aStyle
             new() { Location = 8, Binding = 0, Format = Format.R32G32Sfloat,    Offset = 8 * sizeof(float) }, // aWall
         };
@@ -209,12 +212,19 @@ public sealed unsafe partial class VulkanGlDevice
             // Solids have an inside that should never be drawn.
             cull: CullModeFlags.BackBit, depthWrite: true, blend: true);
 
+        _sceneGlassPipeline = BuildPipeline(sceneVert, sceneFrag, entry, _sceneLayout,
+            sceneBindings, 2, sceneAttrs, 9, samples,
+            cull: CullModeFlags.None, depthWrite: false, blend: true);
+
         if (_c.SupportsRayQuery)
         {
             var sceneFragRt = Module("scene_rt.frag.spv");
             _scenePipelineRt = BuildPipeline(sceneVert, sceneFragRt, entry, _sceneLayout,
                 sceneBindings, 2, sceneAttrs, 9, samples,
                 cull: CullModeFlags.BackBit, depthWrite: true, blend: true);
+            _sceneGlassPipelineRt = BuildPipeline(sceneVert, sceneFragRt, entry, _sceneLayout,
+                sceneBindings, 2, sceneAttrs, 9, samples,
+                cull: CullModeFlags.None, depthWrite: false, blend: true);
             _vk.DestroyShaderModule(_c.Device, sceneFragRt, null);
         }
 
@@ -337,6 +347,8 @@ public sealed unsafe partial class VulkanGlDevice
         if (_tilePipelineRt.Handle != 0) { _vk.DestroyPipeline(_c.Device, _tilePipelineRt, null); _tilePipelineRt = default; }
         if (_scenePipeline.Handle != 0) { _vk.DestroyPipeline(_c.Device, _scenePipeline, null); _scenePipeline = default; }
         if (_scenePipelineRt.Handle != 0) { _vk.DestroyPipeline(_c.Device, _scenePipelineRt, null); _scenePipelineRt = default; }
+        if (_sceneGlassPipeline.Handle != 0) { _vk.DestroyPipeline(_c.Device, _sceneGlassPipeline, null); _sceneGlassPipeline = default; }
+        if (_sceneGlassPipelineRt.Handle != 0) { _vk.DestroyPipeline(_c.Device, _sceneGlassPipelineRt, null); _sceneGlassPipelineRt = default; }
         _pipelineSamples = -1;
     }
 }

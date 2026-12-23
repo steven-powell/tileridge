@@ -9,7 +9,7 @@ layout(location = 2) in float aGround;  // metres of ground elevation under this
 layout(location = 3) in vec3 iPos;      // metres from the scene anchor; z is ground height
 layout(location = 4) in float iYaw;     // radians, clockwise from north
 layout(location = 5) in float iScale;
-layout(location = 6) in vec3 iColor;
+layout(location = 6) in vec4 iColor;   // rgb, then 0 invisible to 1 solid
 layout(location = 7) in float aStyle;   // bits 1-3 style, 4-6 facade variant, 8 set on a roof
 layout(location = 8) in vec2 aWall;     // bays across this wall and storeys up it
 
@@ -44,6 +44,7 @@ layout(location = 6) out float vRoof;   // 1 on a roof face, 0 on a wall
 layout(location = 7) out float vVariant;
 layout(location = 8) out vec2 vWall;
 layout(location = 9) out vec3 vWorldPos;   // map units from the render origin, for reflections
+layout(location = 10) out float vAlpha;
 
 void main()
 {
@@ -66,7 +67,8 @@ void main()
     // bits just above the style. Masking wider reads off the end of the palette.
     int style = int(mod(aStyle, 8.0));
     float useStyle = palette.colours[0].w * step(0.5, float(style));
-    vColor = mix(iColor, palette.colours[style].rgb, useStyle);
+    vColor = mix(iColor.rgb, palette.colours[style].rgb, useStyle);
+    vAlpha = iColor.a;
     // Bit eight of the style says roof. A pitched roof's normal still points most of the way
     // up, so deciding roof from the normal alone would give a 32-degree slope a share of the
     // window pattern and of the lit windows after dark.

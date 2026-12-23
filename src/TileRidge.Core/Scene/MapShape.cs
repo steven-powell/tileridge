@@ -22,13 +22,12 @@ public enum ShapeKind
 }
 
 /// <summary>
-/// A colour with an alpha, 0 to 1 each.
+/// A colour with an alpha, 0 to 1 each. 1 is solid, 0 is invisible.
 ///
-/// <para><b>The renderer ignores the alpha.</b> It is here because GeoJSON carries
-/// <c>stroke-opacity</c> and <c>fill-opacity</c>, and a file that goes in should come back out
-/// saying the same thing. Drawing it would mean an alpha channel on every scene instance, which
-/// all three backends read as a flat run of floats, so it is a change to the vertex format
-/// rather than a line of shader. A filled shape draws solid.</para>
+/// <para>A translucent shape is drawn with the depth buffer read but not written, so it never
+/// hides what is behind it and two of them do not blot each other out. What that costs is exact
+/// ordering between two translucent shapes that overlap and are at different heights: they blend
+/// in the order they were added, not in the order the camera sees them.</para>
 /// </summary>
 public readonly record struct ShapeColour(float R, float G, float B, float A = 1f)
 {

@@ -403,8 +403,11 @@ public sealed unsafe partial class VulkanGlDevice
         extras[36] = frame.SkyR; extras[37] = frame.SkyG; extras[38] = frame.SkyB;
         extras[39] = 0f;
 
-        _vk.CmdBindPipeline(_drawCmd, PipelineBindPoint.Graphics,
-            ShadowsThisFrame ? _scenePipelineRt : _scenePipeline);
+        var solidPipeline = ShadowsThisFrame ? _scenePipelineRt : _scenePipeline;
+        var glassPipeline = ShadowsThisFrame ? _sceneGlassPipelineRt : _sceneGlassPipeline;
+        if (glassPipeline.Handle == 0) glassPipeline = solidPipeline;
+        var boundGlass = false;
+        _vk.CmdBindPipeline(_drawCmd, PipelineBindPoint.Graphics, solidPipeline);
         // Bound again for this layout. The tile pass bound the same set, but the two layouts
         // declare different push-constant ranges and so are not compatible for set 0.
         var frameSet = _tileFrameSet;
@@ -426,6 +429,16 @@ public sealed unsafe partial class VulkanGlDevice
             // collected here is already an occluder for the very frame that draws it. Checked:
             // switching shadows on over a settled city needs exactly one frame.
             CollectBuildingOccluder(d, frame);
+
+            // Depth write and back-face culling are pipeline state here, not a pair of calls, so
+            // a see-through draw means a second pipeline rather than a flag. Bound only when the
+            // kind of draw changes, which for a map is once or twice a frame.
+            if (d.Translucent != boundGlass)
+            {
+                boundGlass = d.Translucent;
+                _vk.CmdBindPipeline(_drawCmd, PipelineBindPoint.Graphics,
+                    boundGlass ? glassPipeline : solidPipeline);
+            }
 
             sceneBuffers[0] = mesh.Vertices.Handle;
             sceneBuffers[1] = instances.Handle;

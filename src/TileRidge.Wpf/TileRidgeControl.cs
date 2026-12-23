@@ -171,19 +171,21 @@ public class TileRidgeControl : System.Windows.Controls.ContentControl, IDisposa
 
     private Point? _pressPoint;
     private double _pointerTravel;
+    private TileRidge.Scene.MapPointerButton _pressButton = TileRidge.Scene.MapPointerButton.None;
+    private int _pressClickCount = 1;
 
     protected override void OnMouseDown(MouseButtonEventArgs e)
     {
         base.OnMouseDown(e);
         Focus();
         var p = e.GetPosition(this);
+        _pressButton = ButtonOf(e.ChangedButton);
+        _pressClickCount = Math.Max(e.ClickCount, 1);
+        _engine.RaisePointerPressed(p.X, p.Y, _pressButton, Modifiers());
         if (e.ChangedButton == MouseButton.Right) _lastRightDragPoint = p;
-        else
-        {
-            _lastDragPoint = p;
-            _pressPoint = p;
-            _pointerTravel = 0;
-        }
+        else _lastDragPoint = p;
+        _pressPoint = p;
+        _pointerTravel = 0;
         CaptureMouse();
     }
 
@@ -196,6 +198,7 @@ public class TileRidgeControl : System.Windows.Controls.ContentControl, IDisposa
         {
             var dx = pos.X - rp.X;
             var dy = pos.Y - rp.Y;
+            _pointerTravel += Math.Abs(dx) + Math.Abs(dy);
             _engine.SetPitch(Camera.Pitch - dy * 0.25);
             _engine.SetBearing(Camera.Bearing + dx * 0.3);
             _lastRightDragPoint = pos;
@@ -215,6 +218,27 @@ public class TileRidgeControl : System.Windows.Controls.ContentControl, IDisposa
         // ray-marching the terrain for a readout nobody asked for would be work for nothing.
         if (PointerOverGround is { } listener)
             listener(pos, _engine.ScreenToGround(pos.X, pos.Y));
+        _engine.RaisePointerMoved(pos.X, pos.Y, Modifiers());
+    }
+
+    // WPF's own buttons and modifier keys in the engine's terms, so that an application
+    // listening to TileRidgeEngine.Clicked gets the same answer on every host.
+    private static TileRidge.Scene.MapPointerButton ButtonOf(MouseButton b) => b switch
+    {
+        MouseButton.Right => TileRidge.Scene.MapPointerButton.Right,
+        MouseButton.Middle => TileRidge.Scene.MapPointerButton.Middle,
+        _ => TileRidge.Scene.MapPointerButton.Left,
+    };
+
+    private static TileRidge.Scene.MapModifierKeys Modifiers()
+    {
+        var k = Keyboard.Modifiers;
+        var m = TileRidge.Scene.MapModifierKeys.None;
+        if (k.HasFlag(ModifierKeys.Shift)) m |= TileRidge.Scene.MapModifierKeys.Shift;
+        if (k.HasFlag(ModifierKeys.Control)) m |= TileRidge.Scene.MapModifierKeys.Control;
+        if (k.HasFlag(ModifierKeys.Alt)) m |= TileRidge.Scene.MapModifierKeys.Alt;
+        if (k.HasFlag(ModifierKeys.Windows)) m |= TileRidge.Scene.MapModifierKeys.Meta;
+        return m;
     }
 
     /// <summary>
@@ -236,17 +260,26 @@ public class TileRidgeControl : System.Windows.Controls.ContentControl, IDisposa
     {
         base.OnMouseUp(e);
 
-        // A press that barely moved is a click; the engine decides whether it landed on a marker.
-        if (_pressPoint is not null && _pointerTravel <= ClickSlopPixels)
+        var up = e.GetPosition(this);
+        _engine.RaisePointerReleased(up.X, up.Y, _pressButton, Modifiers());
+
+        // A press that barely moved is a click, whichever button it was.
+        if (_pressPoint is not null && _pointerTravel <= ClickSlopPixels
+            && _pressButton != TileRidge.Scene.MapPointerButton.None)
         {
-            var pos = e.GetPosition(this);
-            if (DrawMode)
+            var args = _engine.RaiseClick(up.X, up.Y, _pressButton, _pressClickCount, Modifiers());
+            // The map only acts on a left single click itself, and only if nobody took it.
+            if (!args.Handled && _pressButton == TileRidge.Scene.MapPointerButton.Left && _pressClickCount == 1)
             {
-                if (_engine.ScreenToGround(pos.X, pos.Y) is { } ground) GroundClicked?.Invoke(ground);
+                if (DrawMode)
+                {
+                    if (args.Ground is { } ground) GroundClicked?.Invoke(ground);
+                }
+                else _engine.ClickAt(up.X, up.Y);
             }
-            else _engine.ClickAt(pos.X, pos.Y);
         }
 
+        _pressButton = TileRidge.Scene.MapPointerButton.None;
         _pressPoint = null;
         _lastDragPoint = null;
         _lastRightDragPoint = null;
