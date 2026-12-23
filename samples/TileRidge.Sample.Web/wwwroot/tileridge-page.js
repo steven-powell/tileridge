@@ -76,6 +76,17 @@ export function wireSpin() {
 // The graphics-card switches. Shown with what the browser actually did, because WebGL2 cannot
 // offer everything the desktop driver can and a switch that quietly does nothing is worse than
 // no switch: free video memory is deliberately not reported by any browser, for instance.
+export function wireBuildingColours() {
+  const b = document.getElementById('tileridge-building-colours');
+  if (!b) return;
+  b.onclick = () => {
+    const on = !b.classList.contains('on');
+    exports?.Program.SetBuildingColours(on);
+    b.classList.toggle('on', on);
+    b.textContent = on ? 'All one colour' : 'Colour by use';
+  };
+}
+
 export function wireGpu() {
   const show = () => {
     const el = document.getElementById('tileridge-gpu-status');

@@ -152,6 +152,19 @@ internal static partial class Program
         SetBounds(b.MinLongitude, b.MinLatitude, b.MaxLongitude, b.MaxLatitude);
     }
 
+    /// <summary>
+    /// Colour buildings by what they are for — housing, offices, shops, works, schools — rather
+    /// than all the same. Returns how many of the resident buildings got a style.
+    ///
+    /// Turning it on after a city has loaded rebuilds its tiles, because a building carries its
+    /// style in its vertices and only gets one while its tile is decoded.
+    /// </summary>
+    [JSExport]
+    internal static void SetBuildingColours(bool on)
+    {
+        if (_view is not null) _view.Engine.BuildingColours.Enabled = on;
+    }
+
     /// <summary>What multisampling is set to now, so the page can show what a preset chose.</summary>
     [JSExport]
     internal static int Multisampling() => _view?.Engine.Gpu.Multisampling ?? 0;

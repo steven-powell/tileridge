@@ -89,6 +89,24 @@ public class MapBoundsTests
     }
 
     [Fact]
+    public void Setting_the_bounds_asks_for_a_frame()
+    {
+        // Every host draws on demand. Without this the camera moves inside the rectangle and
+        // nothing redraws, so the property looks dead until something else happens to move the
+        // map — which is exactly how it behaved in the browser the first time it was driven.
+        var e = new TileRidgeEngine();
+        e.Camera.Width = 900; e.Camera.Height = 600;
+        var asked = 0;
+        e.InvalidateRequested += () => asked++;
+        e.Camera.Bounds = Toronto;
+        Assert.True(asked > 0, "setting the bounds should ask for a frame");
+
+        asked = 0;
+        e.Camera.Bounds = null;
+        Assert.True(asked > 0, "clearing them should too");
+    }
+
+    [Fact]
     public void Clearing_the_bounds_gives_the_world_back()
     {
         var e = Bounded();

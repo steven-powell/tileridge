@@ -322,6 +322,7 @@ public sealed class TileRidgeEngine : IDisposable
             RequestsCoarseCoverage = false,
         };
         _terrainProvider = new TerrainProvider(TerrainOptions);
+        Camera.BoundsChanged = () => InvalidateRequested?.Invoke();
         BuildingTiles = new BuildingTileLayer(OnTileReady);
         // After BuildingTiles, because the handler below reaches into it. Written the other way
         // round the compiler says so, and a colour set during construction would have thrown.

@@ -55,9 +55,20 @@ public sealed class MapCamera
     public MapBounds? Bounds
     {
         get => _bounds;
-        set { _bounds = value; HoldInsideBounds(); }
+        set { _bounds = value; HoldInsideBounds(); BoundsChanged?.Invoke(); }
     }
     private MapBounds? _bounds;
+
+    /// <summary>
+    /// Raised when <see cref="Bounds"/> is set, so the engine can ask for a frame.
+    ///
+    /// Only this property, not the centre and the resolution: those are moved by the drag and
+    /// the wheel, which are already in the middle of asking for a frame, and firing on every
+    /// step of a drag would be a thousand requests a second. Bounds is set once by an
+    /// application that then expects the map to be somewhere else — and on a host that draws
+    /// only when asked it was not, which is what driving the browser head found.
+    /// </summary>
+    internal Action? BoundsChanged { get; set; }
 
     /// <summary>
     /// Pulls the centre and the resolution back inside <see cref="Bounds"/>.
