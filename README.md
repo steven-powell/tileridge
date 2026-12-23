@@ -246,6 +246,8 @@ there is nothing to rebuild. Classifying costs 1 to 12 ms a tile on top of the d
 
 ## Trees
 
+![Stanley Park from above the trees, with downtown Vancouver beyond it](docs/trees.png)
+
 ```csharp
 engine.Trees.Enabled = true;
 engine.Trees.Density = 1.5;        // 0.25 to 4; 1 is the spacing the land implies
