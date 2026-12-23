@@ -34,14 +34,14 @@ public class GroundImageTests
     private static SKBitmap Decode(byte[] png) => SKBitmap.Decode(png);
 
     [Fact]
-    public void A_picture_over_the_north_east_quarter_of_the_world_lands_in_the_north_east_quarter_of_the_tile()
+    public async Task A_picture_over_the_north_east_quarter_of_the_world_lands_in_the_north_east_quarter_of_the_tile()
     {
         using var source = new GroundImageSource(Schema);
         // Longitude 0 to 180 and latitude 0 to the top of Mercator is exactly a quarter of the
         // world, in the corner a reader would call top right.
         source.Add(GroundImage.FromLonLatBox(Solid(SKColors.Red), 0, 0, 180, 85.0511287798066));
 
-        var png = source.GetTileAsync(WorldTile(), default).Result;
+        var png = await source.GetTileAsync(WorldTile(), default);
         Assert.NotNull(png);
         using var tile = Decode(png!);
         Assert.Equal(256, tile.Width);
@@ -54,7 +54,7 @@ public class GroundImageTests
     }
 
     [Fact]
-    public void A_tile_the_picture_does_not_reach_is_not_drawn_at_all()
+    public async Task A_tile_the_picture_does_not_reach_is_not_drawn_at_all()
     {
         using var source = new GroundImageSource(Schema);
         source.Add(GroundImage.FromLonLatBox(Solid(SKColors.Red), 0, 0, 10, 10));
@@ -67,35 +67,35 @@ public class GroundImageTests
         };
         // Null, not a transparent tile: an empty tile would cost a texture and a draw every
         // frame for as long as it stayed resident.
-        Assert.Null(source.GetTileAsync(west, default).Result);
+        Assert.Null(await source.GetTileAsync(west, default));
         Assert.Equal(1, source.EmptyCount);
     }
 
     [Fact]
-    public void Opacity_lets_the_map_through()
+    public async Task Opacity_lets_the_map_through()
     {
         using var source = new GroundImageSource(Schema);
         var image = GroundImage.FromLonLatBox(Solid(SKColors.Red), -180, -85.0511287798066, 180, 85.0511287798066);
         image.Opacity = 0.5f;
         source.Add(image);
 
-        using var tile = Decode(source.GetTileAsync(WorldTile(), default).Result!);
+        using var tile = Decode((await source.GetTileAsync(WorldTile(), default))!);
         var pixel = tile.GetPixel(128, 128);
         Assert.InRange(pixel.Alpha, 120, 136);
     }
 
     [Fact]
-    public void A_picture_that_is_switched_off_draws_nothing()
+    public async Task A_picture_that_is_switched_off_draws_nothing()
     {
         using var source = new GroundImageSource(Schema);
         var image = GroundImage.FromLonLatBox(Solid(SKColors.Red), -180, -85.05, 180, 85.05);
         image.Visible = false;
         source.Add(image);
-        Assert.Null(source.GetTileAsync(WorldTile(), default).Result);
+        Assert.Null(await source.GetTileAsync(WorldTile(), default));
     }
 
     [Fact]
-    public void The_higher_z_order_is_on_top()
+    public async Task The_higher_z_order_is_on_top()
     {
         using var source = new GroundImageSource(Schema);
         source.Add(new GroundImage(Solid(SKColors.Blue),
@@ -105,7 +105,7 @@ public class GroundImageTests
             GroundImage.FromLonLatBox(Solid(SKColors.Red), -180, -85.05, 180, 85.05).Corners)
         { Id = "under", ZOrder = 1 });
 
-        using var tile = Decode(source.GetTileAsync(WorldTile(), default).Result!);
+        using var tile = Decode((await source.GetTileAsync(WorldTile(), default))!);
         // Added second but ordered first, so blue wins wherever they overlap.
         Assert.Equal(SKColors.Blue, tile.GetPixel(128, 128));
     }
@@ -140,7 +140,7 @@ public class GroundImageTests
     }
 
     [Fact]
-    public void Four_corners_place_the_picture_corner_for_corner()
+    public async Task Four_corners_place_the_picture_corner_for_corner()
     {
         // A picture turned forty-five degrees: its top-left corner is at the top of the box, its
         // top-right at the right, and so on. The middle of the tile is inside it; the corners of
@@ -150,7 +150,7 @@ public class GroundImageTests
         source.Add(GroundImage.FromLonLatCorners(Solid(SKColors.Lime),
             topLeft: (0, h), topRight: (120, 0), bottomRight: (0, -h), bottomLeft: (-120, 0)));
 
-        using var tile = Decode(source.GetTileAsync(WorldTile(), default).Result!);
+        using var tile = Decode((await source.GetTileAsync(WorldTile(), default))!);
         Assert.Equal(SKColors.Lime, tile.GetPixel(128, 128));
         Assert.Equal(0, tile.GetPixel(4, 4).Alpha);
         Assert.Equal(0, tile.GetPixel(252, 252).Alpha);
@@ -173,7 +173,7 @@ public class GroundImageTests
     // ---- composing ----------------------------------------------------------
 
     [Fact]
-    public void Two_sources_in_one_slot_draw_one_over_the_other()
+    public async Task Two_sources_in_one_slot_draw_one_over_the_other()
     {
         var under = new GroundImageSource(Schema);
         under.Add(GroundImage.FromLonLatBox(Solid(SKColors.Red), -180, -85.05, 180, 85.05));
@@ -182,7 +182,7 @@ public class GroundImageTests
         over.Add(GroundImage.FromLonLatBox(Solid(SKColors.Blue), 0, -85.05, 180, 85.05));
 
         using var composite = new CompositeTileSource(under, over);
-        using var tile = Decode(composite.GetTileAsync(WorldTile(), default).Result!);
+        using var tile = Decode((await composite.GetTileAsync(WorldTile(), default))!);
         Assert.Equal(SKColors.Red, tile.GetPixel(60, 128));
         Assert.Equal(SKColors.Blue, tile.GetPixel(200, 128));
     }

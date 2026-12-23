@@ -16,7 +16,7 @@
        samples and the other tools stay out of `dotnet pack`. -->
   <PropertyGroup>
     <IsPackable>false</IsPackable>
-    <Version>0.2.0</Version>
+    <Version>0.3.0</Version>
     <Authors>Steve Powell</Authors>
     <Copyright>Copyright (c) 2026 Steve Powell</Copyright>
     <PackageLicenseExpression>MIT</PackageLicenseExpression>

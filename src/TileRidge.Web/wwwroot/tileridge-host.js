@@ -43,7 +43,12 @@ export function attach(canvasId, frameCb, pointerCb, wheelCb, pinchCb) {
   };
 
   canvas.addEventListener('pointerdown', e => {
-    canvas.setPointerCapture(e.pointerId); canvas.focus();
+    // Guarded, and not as a formality. Capture throws for a pointer the browser does not know
+    // about, and it is the first statement in the handler: when it threw, the rest of this -
+    // the touch bookkeeping, the press itself - never ran at all, and the map simply did not
+    // respond. Everything below is the point of the handler; capture is a convenience.
+    try { canvas.setPointerCapture(e.pointerId); } catch {}
+    canvas.focus();
     const [x, y] = pos(e);
     if (e.pointerType === 'touch') {
       touches.set(e.pointerId, [x, y]);

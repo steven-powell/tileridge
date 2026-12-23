@@ -376,6 +376,54 @@ ShapeFile.Save("drawn.geojson", engine.Shapes.Shapes);
 
 GeoJSON and GPX both load, and the format is sniffed from the file rather than from its name.
 
+A colour carries an alpha, and it is drawn: a zone or a camera's field of view can lie over the
+map rather than paint a slab on it.
+
+```csharp
+engine.Shapes.Add(new MapShape
+{
+    Kind = ShapeKind.Polygon,
+    Points = wedge,
+    Fill = new ShapeColour(1f, 0.2f, 0.1f, 0.35f),   // a third opaque
+});
+```
+
+A translucent shape reads the depth buffer without writing it, so it never hides what is behind
+it and two of them stay visible through each other. What that costs is exact ordering between two
+that overlap at different heights, and a draped shape on a slope that folds over itself blends
+where it does - measured, a third opaque reads 35% of solid on flat ground and 53% over a
+mountainside.
+
+## A picture pinned to the ground
+
+A drone photograph of the site, a plan, a survey - placed by its corners and draped on the
+terrain with everything else.
+
+```csharp
+var pictures = new GroundImageSource();
+pictures.Add(GroundImage.FromFile("drone.jpg", west, south, east, north));
+engine.SetVectorSource(pictures);
+```
+
+Four corners rather than a box, because a photograph is rarely square to north. Give them in the
+order they appear in the picture and it is warped onto the ground to match:
+
+```csharp
+pictures.Add(GroundImage.FromBytes(bytes,
+    topLeft: (-79.3901, 43.6440), topRight: (-79.3860, 43.6447),
+    bottomRight: (-79.3852, 43.6412), bottomLeft: (-79.3893, 43.6405)));
+```
+
+`Opacity`, `Visible` and `ZOrder` are per picture, and the engine redraws when any of them is
+added or removed. It is a tile source rather than a layer of its own, so it goes down the path
+the basemap already takes - draped, cut to the right level of detail, cached, and drawn on every
+backend. There is one slot and it takes one source, so to show pictures and Mapsui's own vector
+layers at once put both through a composite:
+
+```csharp
+engine.SetVectorSource(new CompositeTileSource(pictures, new MapsuiVectorSource(map)));
+```
+
 ## Markers
 
 Pins that stand on the terrain, keep their size on screen, and answer clicks:
@@ -395,11 +443,67 @@ A pin is a surface of revolution rather than a billboard, so it looks the same f
 the depth buffer hides one behind a ridge, and it goes through the same instanced pipeline as the
 cars and the buildings.
 
-## Picking
+## Picking, and what the pointer did
 
 Screen-to-ground marches the ray against the heightfield rather than intersecting a plane, and the
 same pick drives panning and zoom-at-cursor, so the ground you grab stays under the cursor on a
 slope. Markers are hit-tested separately, in screen space.
+
+Every pointer event reaches the application, on all four hosts:
+
+```csharp
+engine.Clicked += e =>
+{
+    var (lon, lat) = e.GroundLonLat ?? default;
+    if (e.Button == MapPointerButton.Right && e.Shape is { } shape)
+    {
+        ShowMenuFor(shape);
+        e.Handled = true;        // and the map does not act on it
+    }
+};
+engine.DoubleClicked += e => ZoomTo(e.Ground);
+engine.PointerMoved  += e => ShowReadout(e.GroundLonLat);
+```
+
+`Shape` and `Marker` are worked out only when they are read, because `PointerMoved` runs on every
+move. Shapes are hit-tested against the ground, which for a draped shape is the same answer a
+pixel read would give and needs no frame to have been drawn; a shape lifted or extruded is hit by
+its footprint. `engine.ShapeAt(x, y)` and `ShapesAt` ask the same question directly.
+
+## Panning, zooming and pinching
+
+Left-drag pans, the wheel zooms about the cursor, right-drag tilts and turns. Two fingers pinch
+to zoom on Avalonia and in the browser, where there are two fingers to pinch with; WPF takes the
+mouse only.
+
+## Knowing when the map moved
+
+An application drawing its own things over the map has to keep them in step with it.
+
+```csharp
+engine.ViewChanged += view =>
+{
+    var (lon, lat) = view.CentreLonLat;
+    Reposition(view.Resolution, view.BearingDegrees, view.PitchDegrees);
+};
+```
+
+Raised once a frame, after it is drawn, and only when the view actually differs - sub-pixel
+movement does not. It is a frame-by-frame comparison rather than a notification on each method
+because there is no single door the camera moves through: a drag, the wheel, an animation part
+way along, a resize, a bounds clamp and a caller setting `Camera.CenterX` by hand all reach it.
+
+## Framing an area
+
+```csharp
+engine.FitToLonLat(west, south, east, north, paddingFraction: 0.08, animate: true);
+engine.FitTo(extentInMercator);
+```
+
+Finds the resolution that fills the window with a rectangle of ground, at any tilt and bearing,
+by projecting its corners and halving the interval. There is no closed form that is right for
+every pitch: at a tilt the ground in view is a trapezium and is not centred on the camera's own
+centre either.
 
 ## Models from files
 
