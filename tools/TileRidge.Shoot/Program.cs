@@ -2186,6 +2186,29 @@ engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
     failures += Check("and the OpenGL picture actually changes",
         changed > 0.05, $"{changed:P1} of the frame");
 
+    // Facades. These were Vulkan-only until the shader moved into the shared source, and
+    // nothing on this side had ever drawn one — so this is the check that the port took.
+    engine.Gpu.BuildingFacades = 1f;
+    var facadePath = RenderTo("gl-buildings-facades");
+    engine.Gpu.BuildingFacades = 0f;
+    var facadeChanged = ChangedFraction(richPath, facadePath);
+    Console.WriteLine($"   facades change {facadeChanged:P1} of the OpenGL frame");
+    failures += Check("OpenGL draws facades, not only Vulkan",
+        facadeChanged > 0.03, $"{facadeChanged:P1} of the frame");
+
+    // And after dark they light up. The glow is added after the day-night mix rather than
+    // scaled by it, so this is a different path through the shader from the one above.
+    engine.SetDaylightForTest(0f);
+    var nightPlainPath = RenderTo("gl-buildings-night-plain");
+    engine.Gpu.BuildingFacades = 1f;
+    var nightLitPath = RenderTo("gl-buildings-night-lit");
+    engine.Gpu.BuildingFacades = 0f;
+    engine.SetDaylightForTest(null);
+    var nightChanged = ChangedFraction(nightPlainPath, nightLitPath);
+    Console.WriteLine($"   after dark, lit windows change {nightChanged:P1} of the OpenGL frame");
+    failures += Check("OpenGL lights windows after dark",
+        nightChanged > 0.005, $"{nightChanged:P1} of the frame");
+
     // Turning terrain off and on again was tried here as a way to force a rebuild. It caused
     // none — zero, measured — so it proved nothing and has been dropped rather than left
     // passing. The rebuilds that matter happen while the city settles, above.

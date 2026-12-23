@@ -186,7 +186,7 @@ public sealed unsafe partial class VulkanGlDevice
             new() { Binding = 0, Stride = MeshStrideBytes, InputRate = VertexInputRate.Vertex },
             new() { Binding = 1, Stride = 8 * sizeof(float), InputRate = VertexInputRate.Instance },
         };
-        var sceneAttrs = stackalloc VertexInputAttributeDescription[8]
+        var sceneAttrs = stackalloc VertexInputAttributeDescription[9]
         {
             new() { Location = 0, Binding = 0, Format = Format.R32G32B32Sfloat, Offset = 0 },                 // aPos
             new() { Location = 1, Binding = 0, Format = Format.R32G32B32Sfloat, Offset = 3 * sizeof(float) }, // aNormal
@@ -196,9 +196,10 @@ public sealed unsafe partial class VulkanGlDevice
             new() { Location = 5, Binding = 1, Format = Format.R32Sfloat,       Offset = 4 * sizeof(float) }, // iScale
             new() { Location = 6, Binding = 1, Format = Format.R32G32B32Sfloat, Offset = 5 * sizeof(float) }, // iColor
             new() { Location = 7, Binding = 0, Format = Format.R32Sfloat,       Offset = 7 * sizeof(float) }, // aStyle
+            new() { Location = 8, Binding = 0, Format = Format.R32G32Sfloat,    Offset = 8 * sizeof(float) }, // aWall
         };
         _scenePipeline = BuildPipeline(sceneVert, sceneFrag, entry, _sceneLayout,
-            sceneBindings, 2, sceneAttrs, 8, samples,
+            sceneBindings, 2, sceneAttrs, 9, samples,
             // Solids have an inside that should never be drawn.
             cull: CullModeFlags.BackBit, depthWrite: true, blend: true);
 
@@ -206,7 +207,7 @@ public sealed unsafe partial class VulkanGlDevice
         {
             var sceneFragRt = Module("scene_rt.frag.spv");
             _scenePipelineRt = BuildPipeline(sceneVert, sceneFragRt, entry, _sceneLayout,
-                sceneBindings, 2, sceneAttrs, 8, samples,
+                sceneBindings, 2, sceneAttrs, 9, samples,
                 cull: CullModeFlags.BackBit, depthWrite: true, blend: true);
             _vk.DestroyShaderModule(_c.Device, sceneFragRt, null);
         }

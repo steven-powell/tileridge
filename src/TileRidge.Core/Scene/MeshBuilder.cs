@@ -10,7 +10,7 @@ namespace TileRidge.Scene;
 /// </summary>
 public sealed class MeshBuilder
 {
-    private readonly List<float> _vertices = new();   // interleaved position, normal, ground, style
+    private readonly List<float> _vertices = new();   // position, normal, ground, style, wall uv
     private readonly List<uint> _indices = new();
 
     /// <summary>
@@ -39,14 +39,32 @@ public sealed class MeshBuilder
     /// <summary>Added to <see cref="Style"/> to mark a vertex as part of a roof rather than a wall.</summary>
     public const float RoofBit = 128f;
 
+    /// <summary>How many styles fit in the low bits, which is also the palette's size.</summary>
+    public const int StyleCount = 8;
+
+    /// <summary>Multiplier for the facade variant, which sits above the style bits.</summary>
+    public const float VariantScale = 8f;
+
     /// <summary>
-    /// Floats per vertex: three of position, three of normal, one of ground height, one of style.
+    /// Where this vertex sits on its own wall: bays across, floors up.
+    ///
+    /// Whole numbers at the corners and at the eaves, because the mesh builder divides each wall
+    /// into a whole number of bays and each storey height into the wall it is on. The shader
+    /// takes the fractional part, so a pane starts at every corner and ends at the one opposite
+    /// — which the old projection along a global axis could not do, and every building had a
+    /// sliced pane at both ends of every wall.
+    /// </summary>
+    public Vector2 Wall { get; set; }
+
+    /// <summary>
+    /// Floats per vertex: three of position, three of normal, one of ground height, one of
+    /// style, and two of where it sits on its own wall.
     ///
     /// Shared by every producer and consumer of a scene mesh — the mesh builder, the model
     /// importer, the three backends' attribute setup and the acceleration-structure bake — so
     /// that the layout is stated once rather than spelled out in six places that can drift.
     /// </summary>
-    public const int Stride = 8;
+    public const int Stride = 10;
 
     public int VertexCount => _vertices.Count / Stride;
     public int TriangleCount => _indices.Count / 3;
@@ -129,16 +147,26 @@ public sealed class MeshBuilder
 
         float top = baseZ + height;
 
-        for (int i = 0; i < pts.Count; i++)
-        {
-            var p = pts[i];
-            var q = pts[(i + 1) % pts.Count];
-            // Outward-facing because the ring is counter-clockwise seen from above.
-            AddQuad(new(p.X, p.Y, baseZ), new(q.X, q.Y, baseZ), new(q.X, q.Y, top), new(p.X, p.Y, top));
-        }
+        AddWalls(pts, baseZ, top);
 
+        BeginPlanCoords(pts[0]);
         foreach (var (a, b, c) in Triangulate(pts))
             AddTriangle(new(a.X, a.Y, top), new(b.X, b.Y, top), new(c.X, c.Y, top));
+        EndPlanCoords();
+    }
+
+    /// <summary>Starts giving vertices a coordinate in plan rather than along a wall.</summary>
+    private void BeginPlanCoords(Vector2 origin)
+    {
+        _planCoords = true;
+        _planOrigin = origin;
+        _planUnits = BayMetres;
+    }
+
+    private void EndPlanCoords()
+    {
+        _planCoords = false;
+        Wall = Vector2.Zero;
     }
 
     /// <summary>
@@ -214,15 +242,11 @@ public sealed class MeshBuilder
         var eave = baseZ + height - roofHeight;
         var ridge = baseZ + height;
 
-        for (int i = 0; i < pts.Count; i++)
-        {
-            var p = pts[i];
-            var q = pts[(i + 1) % pts.Count];
-            AddQuad(new(p.X, p.Y, baseZ), new(q.X, q.Y, baseZ), new(q.X, q.Y, eave), new(p.X, p.Y, eave));
-        }
+        AddWalls(pts, baseZ, eave);
 
         var styleWas = Style;
         Style = styleWas + RoofBit;
+        BeginPlanCoords(pts[0]);
         for (int i = 0; i < pts.Count; i++)
         {
             var p = pts[i];
@@ -236,8 +260,77 @@ public sealed class MeshBuilder
         }
         foreach (var (a, b, c) in Triangulate(capped))
             AddTriangle(new(a.X, a.Y, ridge), new(b.X, b.Y, ridge), new(c.X, c.Y, ridge));
+        EndPlanCoords();
         Style = styleWas;
         return true;
+    }
+
+    /// <summary>
+    /// The walls of an outline, each divided into a whole number of bays and storeys.
+    ///
+    /// The division is done here rather than in the shader because only here is the length of
+    /// the wall known. A shader given a position can work out where along the wall it is only by
+    /// projecting onto a global axis, and that puts the first pane's edge wherever the model
+    /// origin happens to fall — a cut pane at both ends of every wall, which is what this used
+    /// to look like.
+    /// </summary>
+    private void AddWalls(List<Vector2> pts, float baseZ, float top)
+    {
+        // Units per metre is not known here: this works in whatever units it is given, and the
+        // caller sets BayMetres and StoreyMetres in those units.
+        var height = MathF.Max(top - baseZ, 1e-4f);
+        var storeys = MathF.Max(MathF.Round(height / MathF.Max(StoreyMetres, 1e-4f)), 1f);
+
+        for (int i = 0; i < pts.Count; i++)
+        {
+            var p = pts[i];
+            var q = pts[(i + 1) % pts.Count];
+            var run = Vector2.Distance(p, q);
+            // At least one bay, so a short wall gets a single whole pane rather than a sliver.
+            var bays = MathF.Max(MathF.Round(run / MathF.Max(BayMetres, 1e-4f)), 1f);
+
+            var wallWas = Wall;
+            // Outward-facing because the ring is counter-clockwise seen from above.
+            Wall = new Vector2(0, 0);      AddTriangleCorner(new(p.X, p.Y, baseZ));
+            Wall = new Vector2(bays, 0);   AddTriangleCorner(new(q.X, q.Y, baseZ));
+            Wall = new Vector2(bays, storeys); AddTriangleCorner(new(q.X, q.Y, top));
+            Wall = new Vector2(0, storeys);    AddTriangleCorner(new(p.X, p.Y, top));
+            EmitQuadCorners();
+            Wall = wallWas;
+        }
+    }
+
+    /// <summary>Metres of wall one window bay covers, in the units the rings are given in.</summary>
+    public float BayMetres { get; set; } = 3f;
+
+    /// <summary>Metres of wall one storey covers, in the same units.</summary>
+    public float StoreyMetres { get; set; } = 3.4f;
+
+    private readonly List<(Vector3 P, Vector2 W)> _corners = new(4);
+
+    private void AddTriangleCorner(Vector3 p) => _corners.Add((p, Wall));
+
+    private void EmitQuadCorners()
+    {
+        if (_corners.Count != 4) { _corners.Clear(); return; }
+        EmitTriangleCorners(0, 1, 2);
+        EmitTriangleCorners(0, 2, 3);
+        _corners.Clear();
+    }
+
+    private void EmitTriangleCorners(int i0, int i1, int i2)
+    {
+        var a = _corners[i0]; var b = _corners[i1]; var c = _corners[i2];
+        var n = Vector3.Cross(b.P - a.P, c.P - a.P);
+        if (n.LengthSquared() < 1e-20f) return;
+        n = Vector3.Normalize(n);
+        var start = (uint)VertexCount;
+        var wallWas = Wall;
+        Wall = a.W; Add(a.P, n);
+        Wall = b.W; Add(b.P, n);
+        Wall = c.W; Add(c.P, n);
+        Wall = wallWas;
+        _indices.Add(start); _indices.Add(start + 1); _indices.Add(start + 2);
     }
 
     /// <summary>Fractions of the asked-for inset to try, in order, before settling for a flat top.</summary>
@@ -477,11 +570,23 @@ public sealed class MeshBuilder
         return !(neg && pos);
     }
 
+    // Set while a roof is being emitted. A roof has no wall to run along, so its vertices take
+    // a coordinate in plan instead — which is what gives a block of flat roofs its mottle, and
+    // what makes the shader's roof exemption load-bearing rather than dead code. Measured from
+    // the building's own first corner, so the numbers stay small: a coordinate measured from
+    // the map origin is in the millions and floor() of it has no fraction left to use.
+    private bool _planCoords;
+    private Vector2 _planOrigin;
+    private float _planUnits = 1f;
+
     private void Add(Vector3 p, Vector3 n)
     {
+        if (_planCoords)
+            Wall = (new Vector2(p.X, p.Y) - _planOrigin) / MathF.Max(_planUnits, 1e-4f);
         _vertices.Add(p.X); _vertices.Add(p.Y); _vertices.Add(p.Z);
         _vertices.Add(n.X); _vertices.Add(n.Y); _vertices.Add(n.Z);
         _vertices.Add(Ground);
         _vertices.Add(Style);
+        _vertices.Add(Wall.X); _vertices.Add(Wall.Y);
     }
 }

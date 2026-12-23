@@ -72,6 +72,9 @@ internal static partial class WebGlInterop
 
     // Bytes rather than floats: the interop generator marshals a MemoryView of bytes and
     // nothing else, so the reinterpreting happens on the JavaScript side.
+    [JSImport("setFacadeDetail", Module)]
+    internal static partial void SetFacadeDetail(double strength);
+
     [JSImport("setStylePalette", Module)]
     internal static partial void SetStylePalette([JSMarshalAs<JSType.MemoryView>] Span<byte> rgb);
 

@@ -60,6 +60,8 @@ public sealed class WebGlDevice : IGlDevice
             // generic unless WEBGL_debug_renderer_info is available. Unknown is the honest and
             // the common answer here, and the settings chosen for it are the cautious ones.
             DeviceClass = GlCapabilities.ClassifyRenderer(WebGlInterop.GetParam(Renderer)),
+            // The facade is in the shared fragment shader now, so every backend draws it.
+            SupportsBuildingFacades = true,
         });
     }
 
@@ -89,6 +91,13 @@ public sealed class WebGlDevice : IGlDevice
         _lastOptions = options;
 
         if (changed) WebGlInterop.ApplyGpu(options.Multisampling, options.Anisotropy, options.GpuTiming);
+        // Sent when it changes rather than every scene draw: each crossing into JavaScript
+        // costs about 4.6 microseconds and the scene is drawn several times a frame.
+        if (changed && Math.Abs(options.BuildingFacades - _facadeSent) > 0.001f)
+        {
+            _facadeSent = options.BuildingFacades;
+            WebGlInterop.SetFacadeDetail(_facadeSent);
+        }
 
         RefreshReport(options);
     }
@@ -128,10 +137,8 @@ public sealed class WebGlDevice : IGlDevice
                     : ""),
             new GpuFeatureStatus("building facades",
                 options.BuildingFacades > 0f ? $"{options.BuildingFacades:0.##}" : "off",
-                "off",
-                options.BuildingFacades > 0f
-                    ? "only the Vulkan backend draws facades so far"
-                    : ""),
+                options.BuildingFacades > 0f ? $"{options.BuildingFacades:0.##}" : "off",
+                ""),
             new GpuFeatureStatus("vram sizing",
                 options.SizeCachesFromVideoMemory ? "on" : "off",
                 "off",
@@ -259,6 +266,8 @@ public sealed class WebGlDevice : IGlDevice
     {
         if (draws.Length == 0) return 0;
         EnsureSceneProgram();
+        // Sent when it changes rather than every scene draw, which happens several times a
+        // frame: this is an interop crossing and the strength moves when a slider does.
         var f = frame;
         var frameBytes = MemoryMarshal.AsBytes(new Span<SceneFrameUniforms>(ref f));
         return WebGlInterop.DrawScene(frameBytes, AsWritable(MemoryMarshal.AsBytes(draws)), draws.Length);
@@ -266,6 +275,8 @@ public sealed class WebGlDevice : IGlDevice
 
     /// <summary>Held until the scene program exists, then sent; it is set long before one does.</summary>
     private float[]? _stylePalette;
+
+    private float _facadeSent = -1;
 
     public void SetStylePalette(ReadOnlySpan<float> rgb)
     {

@@ -77,8 +77,18 @@ var amsterdam = ToMercator(4.8965, 52.36825);   // the centre of the baked distr
 double moverPixelsPercent = -1;
 int moverCars = 0, moverWalkers = 0;
 
+// Facades are on for the comparison whenever the scene is drawn at all. They used to be forced
+// off because only Vulkan had them; now that the shader is shared, comparing with them off
+// leaves the facade arithmetic — the largest piece of per-pixel work in the scene pass — out of
+// the one check that holds the two backends together.
+//
+// It has to be set here, where both engines pass, and not in the Vulkan section: setting it
+// there drew the Vulkan frame with windows and the OpenGL frame without.
+var comparisonFacades = scene ? 1f : 0f;
+
 void Configure(TileRidgeEngine engine)
 {
+    engine.Gpu.BuildingFacades = comparisonFacades;
     engine.SetTileSource(MapsuiInterop.OpenStreetMapSource(Ua).WithDiskCache());
     engine.SetTerrainSource(TerrainSource.AwsTerrarium(Ua).WithDiskCache());
     engine.SetTerrainEnabled(true);
@@ -294,8 +304,8 @@ var vkPixels = new byte[Width * Height * 4];
     // ---- settings chosen for this device ----
     //
     // Run here as well as on the GL side, because this is the only backend where a preset can
-    // reach ray tracing and facades at all: on GL the Quality preset has nothing extra to ask
-    // for, so GL alone would never exercise the branch that matters.
+    // reach ray tracing at all: on GL the Quality preset has nothing extra to ask for beyond
+    // what Balanced already does, so GL alone would never exercise the branch that matters.
     Console.WriteLine($"  device: {engine.Capabilities!.DeviceClass}, {engine.Capabilities.Renderer}");
     foreach (var preset in new[] { GpuPreset.Balanced, GpuPreset.Quality })
     {
@@ -354,7 +364,10 @@ var vkPixels = new byte[Width * Height * 4];
 
     engine.AutoConfigureGpu = GpuPreset.Off;
     engine.Gpu.RayTracedShadows = 0f;
-    engine.Gpu.BuildingFacades = 0f;
+    // Back to what Configure asked for, not to zero: this section is Vulkan-only, and leaving
+    // it at zero here while OpenGL still had facades is exactly the mistake that made the two
+    // frames 54.92% different.
+    engine.Gpu.BuildingFacades = comparisonFacades;
     engine.Gpu.Anisotropy = 16f;
 
     // Multisampling: hard-edge counts at 0x, 4x and 8x, the same measurement the GL checks use.
@@ -1002,8 +1015,6 @@ if (scene)
     for (var i = 0; i < nightLit.Length; i += 4)
         if (nightLit[i] > nightPlain[i] + 25 && nightLit[i] > nightLit[i + 2] + 10) warmerPixels++;
     Console.WriteLine($"    at night {warmerPixels} pixels are lit windows");
-    engine.SetDaylightForTest(null);
-    engine.Gpu.BuildingFacades = 0f;
 
     facadesChangeTheWall = changedClose > 0.05;
     // Allowed a little more movement than flat shading, not several times more.
@@ -1011,18 +1022,43 @@ if (scene)
     facadesLightUpAtNight = warmerPixels > 200;
     warmerPixelsReported = warmerPixels;
 
-    // Roofs, in the ordinary tilted view rather than straight down.
+    // Roofs, measured against the same frame from straight above rather than against a number.
     //
     // The glow was first computed from the wall pattern without asking which way the surface
-    // faced, and laid bright bars across every flat roof. Counting warm pixels catches it only
-    // because the roofs add to the count: 42,554 of them without the (1 - upness) factor, and
-    // 32,217 with it, in this view. The bound sits between the two and is break-tested.
+    // faced, and laid bright bars across every flat roof. Two earlier versions of this check
+    // were a bound on the warm-pixel count of the tilted view, which had to be re-derived by
+    // hand every time anything about the facade changed — and silently stopped separating when
+    // the lit-pane density moved. This compares two views of the same city instead: from
+    // straight above almost nothing but roof is in sight, so if roofs glow the count is of the
+    // same order as the tilted one, and if they do not it is a rounding error beside it.
     //
-    // Looking straight down does NOT catch it, which is where this check started: with every
-    // pane forced lit and the factor removed it still read zero, while 227,325 pixels showed
-    // the roof mottle, so roofs were plainly in view. A bound on the tilted view is the thing
-    // that actually fails when the factor goes.
-    roofsStayDark = warmerPixels < 37000;
+    // Self-calibrating, so a change to how many panes light up moves both numbers together.
+    // Orthographic, not just pitch 0. A perspective camera looking straight down still shows
+    // the sides of everything away from the centre of the frame, and that wall glow is real:
+    // it read 17,258 pixels with the roof exemption working, which is a fifth of the tilted
+    // count and far too close to the 41,918 a broken one gives. Orthographic has no such
+    // spread — nothing but roof is in sight — so the two cases separate properly.
+    var pitchWas = engine.Camera.Pitch;
+    var projectionWas = engine.Camera.Projection;
+    engine.Camera.Pitch = 0;
+    engine.Camera.Projection = ProjectionMode.Orthographic;
+    for (var i = 0; i < 8; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+    engine.Gpu.BuildingFacades = 0f;
+    var downPlain = Shot();
+    engine.Gpu.BuildingFacades = 1f;
+    var downLit = Shot();
+    long warmFromAbove = 0;
+    for (var i = 0; i < downLit.Length; i += 4)
+        if (downLit[i] > downPlain[i] + 25 && downLit[i] > downLit[i + 2] + 10) warmFromAbove++;
+    engine.Camera.Pitch = pitchWas;
+    engine.Camera.Projection = projectionWas;
+    engine.Gpu.BuildingFacades = 0f;
+    engine.SetDaylightForTest(null);
+
+    Console.WriteLine($"    from straight above {warmFromAbove} pixels are lit,"
+        + $" against {warmerPixels} from the tilted view");
+    warmerPixelsReported = warmFromAbove;
+    roofsStayDark = warmerPixels > 0 && warmFromAbove < warmerPixels * 0.05;
 }
 
     // ---- buildings as occluders ----
@@ -1268,9 +1304,8 @@ if (scene)
         engine.Gpu.RayTracedShadows = 0f;
     }
 
-    // The two backends must still agree after dark, where the scene shader's night floor lives.
-    // Vulkan gained a brighter floor for buildings when facades are on, and OpenGL has no
-    // facades; this is where that would show if it were not tied to the facade strength.
+    // The two backends must still agree after dark, where the scene shader's night floor and
+    // its lit windows live. Both are tied to the facade strength, so this runs with facades on.
     if (scene)
     {
         // Put back exactly where Configure left it. Everything above moves the camera — the
@@ -1282,7 +1317,9 @@ if (scene)
         engine.Camera.Resolution = 0.5;
         engine.Camera.Pitch = 62;
         engine.Camera.Bearing = 25;
-        engine.Gpu.BuildingFacades = 0f;
+        // With facades on, so the lit windows and the brighter night floor — both tied to the
+        // facade strength — are in the picture being compared rather than switched off.
+        engine.Gpu.BuildingFacades = comparisonFacades;
         engine.SetDaylightForTest(0f);
         // Settled until the picture stops moving. The shadow section above pulled the camera
         // out and back, so the tiles for this view have to come round again; thirty frames read
@@ -1451,8 +1488,8 @@ if (scene)
         facadesLightUpAtNight, facadesLightUpAtNight ? "lit panes found" : "no lit windows");
     failures += Check("no window light lands on a flat roof",
         roofsStayDark,
-        roofsStayDark ? $"{warmerPixelsReported} lit pixels, under the 37,000 that roofs would add"
-                      : $"{warmerPixelsReported} lit pixels: roofs are glowing like walls");
+        roofsStayDark ? $"{warmerPixelsReported} lit pixels from straight above, a rounding error beside the tilted view"
+                      : $"{warmerPixelsReported} lit pixels from straight above: roofs are glowing like walls");
 
     // Outside the ray-query gate on purpose: a device that cannot trace is the case where a
     // preset is most likely to ask for something and be refused, and TILERIDGE_VK_NO_RAYQUERY=1

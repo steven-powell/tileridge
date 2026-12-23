@@ -328,16 +328,12 @@ public sealed class RenderOptions
         if (o.At is { } at && (at.Lon is < -180 or > 180 || at.Lat is < -85.05 or > 85.05))
             throw new ArgumentException("--at wants a longitude in -180..180 and a latitude in -85..85");
 
-        // Caught here rather than by a confusing picture: these two only exist on one backend,
-        // and the backends all report an unavailable feature rather than quietly ignoring it —
-        // but the report goes by on standard error, and a video is long.
-        if (o.Backend != RenderBackend.Vulkan && !o.BestEffort)
-        {
-            if (o.Facades > 0)
-                throw new ArgumentException("--facades needs --backend vulkan (or --best-effort to carry on without them)");
-            if (o.Shadows > 0)
-                throw new ArgumentException("--shadows needs --backend vulkan (or --best-effort to carry on without them)");
-        }
+        // Caught here rather than by a confusing picture: ray tracing only exists on one
+        // backend, and the backends all report an unavailable feature rather than quietly
+        // ignoring it — but the report goes by on standard error, and a video is long.
+        // Facades are not in this list: every backend draws them now.
+        if (o.Backend != RenderBackend.Vulkan && !o.BestEffort && o.Shadows > 0)
+            throw new ArgumentException("--shadows needs --backend vulkan (or --best-effort to carry on without them)");
         return o;
     }
 
@@ -434,7 +430,7 @@ public sealed class RenderOptions
           --msaa N             0, 2, 4, 8 or 16 samples per pixel; default 0
           --anisotropy N       1 to 16; the engine's own default is 8
           --no-anisotropy      turn it off, which is the same as --anisotropy 1
-          --facades N          windows and floor bands on the buildings, 0 to 1 (Vulkan)
+          --facades N          windows and floor bands on the buildings, 0 to 1
           --shadows N          ray-traced cast shadows, 0 to 1 (Vulkan with ray query)
           --gpu-time           report the card's own frame timing
           --validate           Vulkan validation layers; needs the Vulkan SDK

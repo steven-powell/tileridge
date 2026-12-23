@@ -10,7 +10,8 @@ layout(location = 3) in vec3 iPos;      // metres from the scene anchor; z is gr
 layout(location = 4) in float iYaw;     // radians, clockwise from north
 layout(location = 5) in float iScale;
 layout(location = 6) in vec3 iColor;
-layout(location = 7) in float aStyle;   // low 7 bits a building style, bit 8 set on a roof
+layout(location = 7) in float aStyle;   // bits 1-3 style, 4-6 facade variant, 8 set on a roof
+layout(location = 8) in vec2 aWall;     // bays across this wall and storeys up it
 
 // One colour per building style, and whether to use them. A separate binding rather than more
 // push constants: the push block is already 128 bytes, which is all any device guarantees.
@@ -38,6 +39,8 @@ layout(location = 4) out vec3 vModel;
 // shadow ray can start from the surface it is shading.
 layout(location = 5) out vec3 vWorld;
 layout(location = 6) out float vRoof;   // 1 on a roof face, 0 on a wall
+layout(location = 7) out float vVariant;
+layout(location = 8) out vec2 vWall;
 
 void main()
 {
@@ -56,13 +59,17 @@ void main()
     // The style's colour where the mesh carries one and colouring is on, otherwise the
     // instance's. A building tile is one instance for thousands of buildings, so this is the
     // only way one of them can differ from its neighbours.
-    int style = int(mod(aStyle, 128.0));
+    // Three bits, not seven: the palette has eight entries and the facade variant sits in the
+    // bits just above the style. Masking wider reads off the end of the palette.
+    int style = int(mod(aStyle, 8.0));
     float useStyle = palette.colours[0].w * step(0.5, float(style));
     vColor = mix(iColor, palette.colours[style].rgb, useStyle);
     // Bit eight of the style says roof. A pitched roof's normal still points most of the way
     // up, so deciding roof from the normal alone would give a 32-degree slope a share of the
     // window pattern and of the lit windows after dark.
     vRoof = step(128.0, aStyle);
+    vVariant = floor(mod(aStyle / 8.0, 8.0));
+    vWall = aWall;
     vUp = p.z;
     vModel = p;
     float d = length(world);

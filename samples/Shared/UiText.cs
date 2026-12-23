@@ -95,7 +95,7 @@ public static class UiText
     public const string SunTip = "Move the sun the way the real one moves, for this date and place.";
     public const string SunSpeedTip = "How much faster than real time the clock runs.";
     public const string ShadowTip = "Shadows traced against the terrain and the buildings on the graphics card. Vulkan only.";
-    public const string FacadeTip = "Windows, mullions and floor bands on the walls, lit after dark. Vulkan only.";
+    public const string FacadeTip = "Windows, mullions and floor bands on the walls, lit after dark.";
     public const string DrawModeTip = "While this is on, clicking the map adds a point to the path instead of panning it.";
     public const string SaveTip = "Write the drawn path to a file. The extension chooses the format.";
 

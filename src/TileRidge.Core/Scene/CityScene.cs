@@ -198,6 +198,15 @@ public sealed class CityScene
         foreach (var f in _footprints)
         {
             mesh.Ground = GroundAt(f.Centre);
+            // The baked city's rings are already in metres, so the bay and storey sizes go in
+            // as metres too. Nothing classified these buildings, so the variant comes from
+            // their shape alone, which is what it is designed to do.
+            var ring = new List<Vector2>(f.Ring);
+            var variant = FacadeVariants.For(f.Height, Math.Abs(MeshBuilder.SignedArea(ring)), 0,
+                BuildingStyle.Unknown);
+            mesh.Style = (float)variant * MeshBuilder.VariantScale;
+            mesh.BayMetres = FacadeVariants.BayMetres(variant);
+            mesh.StoreyMetres = FacadeVariants.StoreyMetres(variant);
             mesh.AddExtrudedPolygon(f.Ring, 0, f.Height);
         }
         _buildingMesh = mesh;

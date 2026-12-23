@@ -108,9 +108,11 @@ public sealed class GpuOptions
                 }
                 : 0;
 
-            // Fragment-shader arithmetic and no textures, so it costs almost nothing and is most
-            // of what makes a block of extrusions read as buildings.
-            BuildingFacades = capabilities.SupportsBuildingFacades ? 1f : 0f;
+            // Fragment-shader arithmetic and no textures, so it costs almost nothing on a card
+            // and is most of what makes a block of extrusions read as buildings. Not on a
+            // software rasteriser, where every one of those windows is drawn by the processor.
+            BuildingFacades = capabilities.SupportsBuildingFacades
+                && capabilities.DeviceClass != GpuClass.Software ? 1f : 0f;
 
             // Only NVIDIA's GL driver answers the free-memory query. Where it does, the caches
             // can be sized from the room that actually exists instead of from a fixed guess.

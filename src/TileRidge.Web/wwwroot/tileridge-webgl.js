@@ -432,6 +432,8 @@ let sceneProgram = null, sceneVao = null;
 // Eight rgb triples, one per building style. Set when it changes rather than every frame: it
 // changes when someone moves a colour picker, and not otherwise.
 let stylePalette = null;
+// Strength of the procedural facade, set alongside the other graphics-card switches.
+let facadeDetail = 0;
 const su = {};          // scene uniform locations by name
 const sa = {};          // scene attribute locations by name
 const meshes = [null];  // { vbo, ebo, count }
@@ -448,13 +450,17 @@ export function createSceneProgram(vsSrc, fsSrc) {
   sceneVao = gl.createVertexArray();
   for (const n of ['uViewProj', 'uAnchor', 'uUnitsPerMetre', 'uGroundUnitsPerMetre',
                    'uLightDir', 'uFadeStart', 'uFadeEnd', 'uBaseShadeMetres', 'uDaylight',
-                   'uStylePalette', 'uStyleColouring']) {
+                   'uStylePalette', 'uStyleColouring', 'uFacadeDetail']) {
     su[n] = gl.getUniformLocation(p, n);
   }
-  for (const n of ['aPos', 'aNormal', 'aGround', 'aStyle', 'iPos', 'iYaw', 'iScale', 'iColor']) {
+  for (const n of ['aPos', 'aNormal', 'aGround', 'aStyle', 'aWall', 'iPos', 'iYaw', 'iScale', 'iColor']) {
     sa[n] = gl.getAttribLocation(p, n);
   }
   return 1;
+}
+
+export function setFacadeDetail(strength) {
+  facadeDetail = strength;
 }
 
 export function setStylePalette(rgb) {
@@ -534,10 +540,11 @@ export function drawScene(frame, draws, count) {
   // f[27] is ReceivesShadows, which WebGL cannot act on: it has no ray query.
   gl.uniform1f(su.uStyleColouring, f[28]);
   if (stylePalette) gl.uniform3fv(su.uStylePalette, stylePalette);
+  gl.uniform1f(su.uFacadeDetail, facadeDetail);
 
   let drawn = 0;
   const STRIDE = 32;             // bytes per SceneInstance
-  const MESH_STRIDE = 32;        // bytes per mesh vertex: position, normal, ground height, style
+  const MESH_STRIDE = 40;        // position, normal, ground, style, wall bay and storey
   for (let i = 0; i < count; i++) {
     const mesh = meshes[d[i * 3]];
     const instanceBuffer = d[i * 3 + 1];
@@ -557,6 +564,9 @@ export function drawScene(frame, draws, count) {
     gl.enableVertexAttribArray(sa.aStyle);
     gl.vertexAttribPointer(sa.aStyle, 1, gl.FLOAT, false, MESH_STRIDE, 28);
     gl.vertexAttribDivisor(sa.aStyle, 0);
+    gl.enableVertexAttribArray(sa.aWall);
+    gl.vertexAttribPointer(sa.aWall, 2, gl.FLOAT, false, MESH_STRIDE, 32);
+    gl.vertexAttribDivisor(sa.aWall, 0);
 
     gl.bindBuffer(gl.ARRAY_BUFFER, objs[instanceBuffer]);
     gl.enableVertexAttribArray(sa.iPos);

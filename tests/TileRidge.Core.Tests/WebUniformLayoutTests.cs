@@ -67,7 +67,7 @@ public class WebUniformLayoutTests
     /// </summary>
     [Fact]
     public void TheBrowserWalksSceneVerticesAtTheStrideTheMeshBuilderWrites() =>
-        Assert.Equal(32, TileRidge.Scene.MeshBuilder.Stride * 4);
+        Assert.Equal(40, TileRidge.Scene.MeshBuilder.Stride * 4);
 
     [Fact]
     public void TheBrowserReadsTheVectorOpacityFromTheSlotTheStructPutsItIn() =>

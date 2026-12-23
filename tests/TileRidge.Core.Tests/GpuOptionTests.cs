@@ -236,6 +236,12 @@ public class GpuOptionTests
         rich.ApplyRecommended(Caps(facades: true, extensions: new[] { "GL_NVX_gpu_memory_info" }));
         Assert.Equal(1f, rich.BuildingFacades);
         Assert.True(rich.SizeCachesFromVideoMemory);
+
+        // Every window in a facade is drawn by the processor on a software rasteriser, so a
+        // backend offering them is not a reason to ask for them there.
+        var software = new GpuOptions();
+        software.ApplyRecommended(Caps(facades: true, deviceClass: GpuClass.Software));
+        Assert.Equal(0f, software.BuildingFacades);
     }
 
     [Fact]

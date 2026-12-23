@@ -136,9 +136,16 @@ public sealed record GlCapabilities(
     }
     private readonly bool? _gpuMemoryInfo;
 
-    /// <summary>GLSL header matching this context, so one shader body serves desktop GL and GLES.</summary>
+    /// <summary>
+    /// GLSL header matching this context, so one shader body serves desktop GL and GLES.
+    ///
+    /// The integer precision matters as much as the float one: in a GLES fragment shader int
+    /// and uint default to mediump, which is allowed to be sixteen bits, and the facade's pane
+    /// hash multiplies 32-bit constants. Left at the default it would give different windows
+    /// in a browser from the ones on the desktop, with nothing reporting an error.
+    /// </summary>
     public string ShaderHeader => IsGles
-        ? "#version 300 es\nprecision highp float;\nprecision highp sampler2D;\n"
+        ? "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
         : "#version 330 core\n";
 
     /// <summary>

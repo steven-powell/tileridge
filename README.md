@@ -17,7 +17,7 @@ into an ASP.NET page), and headlessly, as a console renderer that writes video f
 | `TileRidge.Core` | The engine: camera, tiles, terrain, hillshading, 3D buildings, traffic, markers, shapes. OpenGL; no UI framework. |
 | `TileRidge.Avalonia` | An Avalonia control, drawing with OpenGL. |
 | `TileRidge.Wpf` | A WPF control, drawing with OpenGL through GLWpfControl. |
-| `TileRidge.Vulkan` | The Vulkan backend: procedural facades, and ray-traced shadows where the card has `VK_KHR_ray_query`. |
+| `TileRidge.Vulkan` | The Vulkan backend, and ray-traced shadows where the card has `VK_KHR_ray_query`. |
 | `TileRidge.Avalonia.Vulkan` | An Avalonia control drawing with Vulkan. |
 | `TileRidge.Web` | A WebGL2 control for WebAssembly. Ships its JavaScript as static web assets, so a host page finds it at `_content/TileRidge.Web/`. |
 | `TileRidge.Render` | The headless renderer, as a .NET tool. Needs the .NET 10 SDK to install. |
@@ -256,26 +256,55 @@ A real solar position for the date, time and place the camera is over, advancing
 delta so the rate is the same whatever the frame rate. It drives the light direction, the daylight
 level and, after dark, the lit windows on the facades.
 
-## Ray-traced shadows and facades
+## Facades
 
 ![Manhattan, towers shadowing the avenues and each other](docs/city-shadows.png)
 
-Vulkan only, where the card has `VK_KHR_ray_query`. Both report themselves unavailable on the
-other backends rather than quietly ignoring the setting.
+```csharp
+engine.Gpu.BuildingFacades = 1.0;    // windows, mullions, floor bands, grain
+```
+
+Windows, mullions, floor bands and grain, computed in the fragment shader from where each pixel
+sits on its own wall. No texture files, nothing to license, nothing to download, and sharp at
+any zoom. Every backend draws them. After dark 28% of the panes light up on an ordinary wall
+and 45% on a curtain wall, each at its own brightness.
+
+Each wall is divided into a whole number of bays and storeys when the mesh is built, so a pane
+starts at every corner and ends at the one opposite. The shader cannot do that itself: given a
+position, all it can do is project onto some axis, which puts the first pane's edge wherever
+the model origin happens to fall and leaves a sliced pane at both ends of every wall.
+
+Buildings do not all wear the same facade. The variant comes from height, footprint and whether
+the building starts above the ground — a low building covering a lot of ground is a shed, a tall
+one an office, the rest the ordinary street — and `BuildingColours` refines it where the
+classifier placed the building. It never depends on that classification, which only runs when
+colouring is on and in a dense centre places about a third of what you can see.
+
+| variant | what it looks like |
+|---|---|
+| domestic | punched windows in a small grid: houses, shops, small blocks |
+| curtain wall | wide bands of glass between floor slabs: offices, apartment towers |
+| tall | tall narrow windows with a lot of wall between: civic and older stock |
+| blank | almost no glass, one high strip: works, depots, warehouses |
+
+The pane hash is integer arithmetic rather than the usual `fract(sin(dot(...)) * large)`. That
+one is catastrophically sensitive to how `sin` is implemented, and the GLSL and SPIR-V builds of
+the same shader put 4.09% of a daylit city on different pixels and 13.72% of it at night,
+because the lit-or-dark decision flipped pane by pane.
+
+## Ray-traced shadows
+
+Vulkan only, where the card has `VK_KHR_ray_query`. The other backends report it unavailable
+rather than quietly ignoring the setting.
 
 ```csharp
 engine.Gpu.RayTracedShadows = 0.75;   // 0..1, off by default
-engine.Gpu.BuildingFacades  = 1.0;    // windows, mullions, floor bands, grain
 ```
 
 Hillshading asks which way the ground faces; this asks what stands between a point and the sun,
 so a peak throws a shadow across the valley beyond it and a tower throws one down the avenue and
 across the building opposite. Terrain, buildings, traffic, people and placed models are all
 shadowed; terrain and buildings are what cast.
-
-Facades are computed in the fragment shader from where each pixel sits on the wall, so there are
-no texture files and nothing to license, and they stay sharp at any zoom. About a quarter of the
-panes light up after dark.
 
 ## Drawing on the map
 
@@ -370,7 +399,7 @@ tileridge-render --path flight.gpx --out - ^
 On Windows run that from `cmd`, not PowerShell, which rewrites bytes going through a pipe.
 
 Every frame waits for its tiles before it is written, so a video has no half-loaded frames in it.
-`--backend vulkan` adds the facades and the ray-traced shadows; `--selftest` renders twice and
+`--backend vulkan` adds the ray-traced shadows; `--selftest` renders twice and
 compares, and `--sheet N` writes one contact sheet per leg instead of the frames.
 
 ### Tour files

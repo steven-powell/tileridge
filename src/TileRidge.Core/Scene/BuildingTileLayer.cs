@@ -370,7 +370,22 @@ public sealed class BuildingTileLayer : IDisposable
             // Into every vertex of this building and no other. A tile is one mesh drawn as one
             // instance, so this is the only channel through which one building can differ from
             // its neighbours.
-            mesh.Style = styles is not null && index < styles.Length ? (float)styles[index] : 0f;
+            //
+            // The low three bits are the style, which the shaders use as a palette index; the
+            // next three are the facade variant. Three bits for the style rather than seven,
+            // because the palette has eight entries and anything above that reads off the end
+            // of it.
+            var style = styles is not null && index < styles.Length ? styles[index] : BuildingStyle.Unknown;
+            var metres = MetresRing(metresRing, ring, unitsPerMetre);
+            var footprint = Math.Abs(MeshBuilder.SignedArea(metres));
+            var variant = FacadeVariants.For(
+                building.HeightMetres, footprint, building.MinHeightMetres, style);
+            mesh.Style = (float)style % MeshBuilder.StyleCount
+                       + (float)variant * MeshBuilder.VariantScale;
+            // Bays and storeys in map units, because the rings are. The mesh builder divides
+            // each wall into a whole number of them so a pane starts at every corner.
+            mesh.BayMetres = (float)(FacadeVariants.BayMetres(variant) * unitsPerMetre);
+            mesh.StoreyMetres = (float)(FacadeVariants.StoreyMetres(variant) * unitsPerMetre);
 
             ring.Clear();
             double cx = 0, cy = 0;
