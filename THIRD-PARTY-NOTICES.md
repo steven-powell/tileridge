@@ -44,6 +44,7 @@ covered by the MIT licence:
 |---|---|---|
 | `samples/Shared/places/places.bin.gz` | [GeoNames](https://www.geonames.org/) `cities15000`, baked by `tools/TileRidge.BakePlaces` | [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) |
 | `tests/TileRidge.Core.Tests/assets/openfreemap-whitehorse-14-2045-4691.pbf` | an unmodified vector tile from [OpenFreeMap](https://openfreemap.org/) | ODbL, as OpenStreetMap data |
+| `tests/TileRidge.Core.Tests/assets/openfreemap-rainier-14-2652-5774.pbf` | an unmodified vector tile from [OpenFreeMap](https://openfreemap.org/) | ODbL, as OpenStreetMap data |
 | `tests/TileRidge.Core.Tests/assets/usgs-nodata.jpg` | the blank "no data" tile USGS returns outside coverage | work of the US federal government; public domain |
 
 The GeoNames credit is written into `places.bin.gz` itself and read back by `PlaceIndex`, so it

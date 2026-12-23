@@ -63,6 +63,17 @@ public static class UiText
         + "There is no roof shape in the data, so this is a rule about size, and it rebuilds the "
         + "city's tiles when you change it.";
 
+    public const string TreesTip =
+        "Plant trees over the woodland, parks and gardens of the same vector tiles the buildings "
+        + "come from. There are no individual trees in the data, so these are planted from the "
+        + "areas: conifers or broadleaves according to the latitude, palms only in the tropics, "
+        + "bushes on scrub. Changing it rebuilds the tiles.";
+
+    public const string TreeDensityTip =
+        "How close together, as a multiple of the usual spacing for the land: a wood is planted "
+        + "every 13 metres at 1, every 6 or 7 at 2. More trees cost memory rather than frame "
+        + "time, and a tile is capped either way.";
+
     public const string ReadoutTitle = "Readout";
     public const string ReadoutTip =
         "What the renderer did with the last frame, and where the pointer is on the ground.";

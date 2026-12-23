@@ -297,6 +297,12 @@ if (options.Buildings)
     if (source is null) Log("the building tile URL would not resolve; carrying on without them");
     else { engine.SetBuildingSource(source.WithDiskCache()); Log("streamed buildings on"); }
 }
+if (options.Trees > 0 && engine.BuildingTiles.HasSource)
+{
+    engine.Trees.Density = options.Trees;
+    engine.Trees.Enabled = true;
+    Log($"trees on at density {options.Trees:F2}");
+}
 engine.Traffic.Enabled = options.Traffic && engine.BuildingTiles.HasSource;
 
 // ---- models the file asks to be stood on the map -------------------------------------------

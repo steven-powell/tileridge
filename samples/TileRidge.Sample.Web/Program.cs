@@ -364,7 +364,20 @@ internal static partial class Program
     {
         var b = _view?.Engine.BuildingTiles;
         if (b is null || !b.HasSource) return "off";
-        return $"{b.BuildingCount:N0} buildings in {b.ResidentTiles} tiles";
+        var trees = b.TreeCount > 0 ? $", {b.TreeCount:N0} trees" : "";
+        return $"{b.BuildingCount:N0} buildings in {b.ResidentTiles} tiles{trees}";
+    }
+
+    /// <summary>
+    /// Plants trees over the woodland and parkland of the same tiles. Needs the buildings to be
+    /// on, because that is what points the vector layer at a source.
+    /// </summary>
+    [JSExport]
+    internal static bool SetTrees(bool on)
+    {
+        if (_view is null) return false;
+        _view.Engine.Trees.Enabled = on;
+        return _view.Engine.Trees.Enabled;
     }
 
     /// <summary>Called from the page to show or hide the traffic. Returns the new state.</summary>

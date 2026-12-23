@@ -178,6 +178,11 @@ public class ControlPanel : UserControl
         panel.Children.Add(worldBuildings);
         panel.Children.Add(worldNote);
 
+        // Trees come out of the same tiles the buildings do, so they belong with them.
+        var plantTrees = new CheckBox { Content = "Plant trees", Foreground = Brushes.White };
+        plantTrees.IsCheckedChanged += (_, _) => engine.Trees.Enabled = plantTrees.IsChecked == true;
+        panel.Children.Add(plantTrees);
+
         panel.Children.Add(Header("Markers"));
         var markerNote = Note("Markers off");
         var markers = new CheckBox { Content = "Show pins", Foreground = Brushes.White };

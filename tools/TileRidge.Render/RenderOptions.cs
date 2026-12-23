@@ -68,6 +68,12 @@ public sealed class RenderOptions
     public (double Azimuth, double Altitude)? Light { get; private set; }
 
     public bool Buildings { get; private set; }
+
+    /// <summary>
+    /// Plant trees over the woodland and parkland of the same tiles, at this density. Zero for
+    /// none, which is the default; 1 is the spacing the land itself implies.
+    /// </summary>
+    public double Trees { get; private set; }
     public bool Traffic { get; private set; }
     public bool Shapes { get; private set; } = true;
 
@@ -274,6 +280,22 @@ public sealed class RenderOptions
                 case "--no-terrain": o.Terrain = false; break;
                 case "--buildings": o.Buildings = true; break;
                 case "--traffic": o.Traffic = true; o.Buildings = true; break;
+                // Trees come out of the vector tiles the footprints do, so this implies them.
+                case "--trees":
+                {
+                    // The density is optional: "--trees" on its own means the spacing the land
+                    // implies, and anything that is not a number is the next flag.
+                    var density = 1.0;
+                    if (i + 1 < args.Length
+                        && double.TryParse(args[i + 1], CultureInfo.InvariantCulture, out var given))
+                    {
+                        density = given;
+                        i++;
+                    }
+                    o.Trees = density;
+                    o.Buildings = true;
+                    break;
+                }
                 case "--city": o.City = Next("--city"); break;
                 case "--markers": o.Markers = true; break;
                 case "--overlay": o.Overlay = true; break;
@@ -328,6 +350,7 @@ public sealed class RenderOptions
         if (o.Multisampling is not (0 or 1 or 2 or 4 or 8 or 16))
             throw new ArgumentException($"--msaa wants 0, 2, 4, 8 or 16; got {o.Multisampling}");
         if (o.Facades is < 0 or > 1) throw new ArgumentException("--facades wants 0 to 1");
+        if (o.Trees is < 0 or > 4) throw new ArgumentException("--trees wants 0 to 4");
         if (o.Reflections is < 0 or > 1) throw new ArgumentException("--reflections wants 0 to 1");
         if (o.Shadows is < 0 or > 1) throw new ArgumentException("--shadows wants 0 to 1");
         if (o.Hillshade is < 0 or > 1) throw new ArgumentException("--hillshade wants 0 to 1");
@@ -438,6 +461,9 @@ public sealed class RenderOptions
           --msaa N             0, 2, 4, 8 or 16 samples per pixel; default 0
           --anisotropy N       1 to 16; the engine's own default is 8
           --no-anisotropy      turn it off, which is the same as --anisotropy 1
+          --trees [N]          plant trees over woodland and parkland; N is the density,
+                               0.25 to 4, and 1 the spacing the land implies. Implies
+                               --buildings, because they come from the same tiles
           --facades N          windows and floor bands on the buildings, 0 to 1
           --reflections N      how strongly glass reflects, 0 to 1; follows --facades
           --shadows N          ray-traced cast shadows, 0 to 1 (Vulkan with ray query)

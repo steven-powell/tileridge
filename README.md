@@ -244,6 +244,37 @@ Turning it on after a city has loaded rebuilds its tiles, because a building car
 in its vertices and only gets one while its tile is decoded. Set it before the map loads and
 there is nothing to rebuild. Classifying costs 1 to 12 ms a tile on top of the decode.
 
+## Trees
+
+```csharp
+engine.Trees.Enabled = true;
+engine.Trees.Density = 1.5;        // 0.25 to 4; 1 is the spacing the land implies
+```
+
+Planted over the woodland, parks, gardens and scrub of the same vector tiles the buildings come
+from, so this needs a building source and no second fetch. Five models, built in code like the
+cars and people: conifer, broadleaf, columnar, palm and bush. Which one grows where comes from
+the latitude — conifers take over going north, palms stop at about 31 degrees — and from what the
+land is: woodland every 13 metres, a park or garden every 24, bushes on scrub every 7.
+
+There are no individual trees in the data. `natural=tree` is an OpenStreetMap node and the tile
+schemas drop nodes of that kind, so what a renderer has is the area, and these are planted from
+it. Everything about a tree comes from a hash of the tile and the grid cell it stands in, so a
+tile dropped and refetched comes back the same wood and a rendered flight is reproducible frame
+for frame.
+
+Reading the areas, planting them and packing the instances costs 2 to 5 ms a tile on top of the
+decode, all of it off the thread that draws, and about 280 KB of instances for a tile at the cap.
+
+`Trees.MaxPerTile` and `Trees.MaxInstances` cap it; over the cap a tile is thinned evenly rather
+than cropped. Nothing is drawn above `Trees.MaxMetresPerPixel`, six by default, where a tree is
+smaller than a pixel. Turning trees on after a city has loaded rebuilds its tiles, as the roofs
+and the colouring do.
+
+Trees do not cast ray-traced shadows. Only one-instance meshes go into the acceleration
+structure, which is what a building tile is and what a wood of eight thousand instances is not.
+They are shaded by what does cast, though: a tower or a ridge throws its shadow across them.
+
 ## The sun
 
 ```csharp

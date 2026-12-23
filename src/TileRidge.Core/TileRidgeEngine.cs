@@ -65,6 +65,10 @@ public sealed class TileRidgeEngine : IDisposable
     private readonly List<SceneInstance> _markerInstances = new();
     private readonly List<SceneDrawRecord> _markerDraws = new();
     private uint _pinMesh, _pinBuffer;
+    /// <summary>One canopy mesh per species and two trunks; see <see cref="TreeScatter.Slots"/>.</summary>
+    private uint[]? _treeMeshes;
+    private readonly List<SceneDrawRecord> _treeDraws = [];
+    private readonly List<BuildingTileLayer.TreeTile> _treeTiles = [];
     private readonly Dictionary<ModelPart, uint> _modelMeshes = [];
     private readonly Dictionary<ModelPart, uint> _modelBuffers = [];
     private readonly Dictionary<ModelPart, List<SceneInstance>> _modelBatches = [];
@@ -485,6 +489,20 @@ public sealed class TileRidgeEngine : IDisposable
             BuildingTiles.Clear();
             InvalidateRequested?.Invoke();
         };
+        // Trees are planted while a tile is decoded, so turning them on cannot reach the tiles
+        // already resident. They are dropped and come back from the disk cache planted, the same
+        // way a roof or a building colour does. Turning them off needs no such thing: the draw
+        // is skipped and the instances are thrown away with the tile when it is evicted.
+        BuildingTiles.Trees.Changed = () =>
+        {
+            if (BuildingTiles.Trees.Enabled) BuildingTiles.Clear();
+            InvalidateRequested?.Invoke();
+        };
+        BuildingTiles.Trees.Replant = () =>
+        {
+            if (BuildingTiles.Trees.Enabled) BuildingTiles.Clear();
+            InvalidateRequested?.Invoke();
+        };
         // After BuildingTiles, because the handler below reaches into it. Written the other way
         // round the compiler says so, and a colour set during construction would have thrown.
         // Built, then given its handler, rather than both at once: the handler reads the
@@ -777,12 +795,23 @@ public sealed class TileRidgeEngine : IDisposable
         // every tile resident and still drawn after the source was cleared.
         BuildingTiles.Build(device);
         if (!BuildingTiles.HasSource) return 0;
-        // Hidden rather than unloaded: the tiles go on streaming and the meshes stay built, so
-        // turning them back on costs a frame rather than a minute of fetching.
-        if (!BuildingTiles.Visible) return 0;
 
-        var visible = Camera.GetVisibleExtent(maxGround);
-        BuildingTiles.Request(new MRectLike(visible.MinX, visible.MinY, visible.MaxX, visible.MaxY));
+        // Asked for before the visibility check, and asked for when the buildings are hidden but
+        // the trees are not: the trees are planted out of these same tiles, so a view with
+        // buildings off and trees on has to go on fetching them or the wood never arrives.
+        if (BuildingTiles.Visible || Trees.Enabled)
+        {
+            var wanted = Camera.GetVisibleExtent(maxGround);
+            BuildingTiles.Request(new MRectLike(wanted.MinX, wanted.MinY, wanted.MaxX, wanted.MaxY));
+        }
+        // Hidden rather than unloaded: the meshes stay built, so turning them back on costs a
+        // frame rather than a minute of fetching.
+        if (!BuildingTiles.Visible)
+        {
+            if (BuildingTiles.WorkRemaining) InvalidateRequested?.Invoke();
+            return 0;
+        }
+
         // Deliberately not built a second time here. A request made above cannot have arrived by
         // the next line anyway, and the second call doubled the per-frame cap: MaxBuildsPerFrame
         // of 2 became four mesh builds, on the thread that has to finish the frame.
@@ -817,6 +846,104 @@ public sealed class TileRidgeEngine : IDisposable
         // Decoded tiles waiting to be built need another frame, or an on-demand host stops here
         // with part of the district missing and nothing to prompt it.
         if (BuildingTiles.WorkRemaining) InvalidateRequested?.Invoke();
+        return drawn;
+    }
+
+    /// <summary>
+    /// Draws the trees of every resident tile.
+    ///
+    /// One draw per slot per tile: the canopies of each species and the trunks under them are
+    /// separate meshes, because an instance carries exactly one colour and a tree needs two.
+    /// Most tiles use two or three of the seven slots — a wood is rarely more than a couple of
+    /// species — so a tile usually costs two or three calls rather than seven.
+    ///
+    /// Facades are switched off for this pass by passing a base-shade height of zero, which is
+    /// the same gate traffic, people and markers use: without it the shaders would try to put
+    /// windows on a canopy.
+    /// </summary>
+    private int DrawTreeTiles(IGlDevice device, float lx, float ly, float lz, double maxGround)
+    {
+        // Not gated on the buildings being visible. Trees are their own layer with their own
+        // switch; a view of a wooded valley with the buildings turned off is a reasonable thing
+        // to want, and the tiles are requested for it in DrawBuildingTiles above.
+        if (!Trees.Enabled || !BuildingTiles.HasSource) return 0;
+        // A tree below about a pixel adds noise and costs a draw call. The gate is in ground
+        // metres to the pixel rather than in zoom, so it means the same thing at every latitude.
+        if (View.MetresPerPixel > Trees.MaxMetresPerPixel) return 0;
+
+        _treeTiles.Clear();
+        foreach (var tile in BuildingTiles.TreeTiles()) _treeTiles.Add(tile);
+        if (_treeTiles.Count == 0) return 0;
+
+        if (_treeMeshes is null)
+        {
+            var builders = new MeshBuilder[TreeScatter.Slots];
+            builders[(int)TreeSpecies.Conifer] = Models.ConiferCanopy();
+            builders[(int)TreeSpecies.Broadleaf] = Models.BroadleafCanopy();
+            builders[(int)TreeSpecies.Columnar] = Models.ColumnarCanopy();
+            builders[(int)TreeSpecies.Palm] = Models.PalmCanopy();
+            builders[(int)TreeSpecies.Bush] = Models.BushCanopy();
+            builders[5] = Models.TreeTrunk();
+            builders[6] = Models.PalmTrunk();
+            var meshes = new uint[TreeScatter.Slots];
+            for (var slot = 0; slot < meshes.Length; slot++)
+                meshes[slot] = device.CreateMesh(builders[slot].Vertices, builders[slot].Indices);
+            _treeMeshes = meshes;
+        }
+
+        // One thinning level for the whole frame, chosen from what is planted across all of it.
+        //
+        // Spending the budget tile by tile and stopping when it runs out looks worse than it
+        // sounds: in continuous forest the wood ends on a tile boundary, in a straight line, and
+        // the tiles beyond it are bare. Thinning everything by the same amount instead puts the
+        // loss where nobody looks — between the trees — and a level is a threshold on each tree's
+        // hashed order, so the same subset is drawn in every slot and no trunk is left bare.
+        //
+        // If even the thinnest level is over budget the thinnest level is what is drawn. Going a
+        // little over is better than a frame with a hard edge across it, and the per-tile cap
+        // already bounds how far over it can go.
+        var totalTrees = 0;
+        foreach (var tile in _treeTiles) totalTrees += tile.Count;
+        var budget = Math.Max(Trees.MaxInstances, 0);
+        var level = TreeScatter.Levels - 1;
+        while (level > 0 && totalTrees * (level + 1) / TreeScatter.Levels > budget) level--;
+
+        var exaggerationNow = TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0;
+        var groundUnits = MercatorElevation.UnitsPerMetre(Camera.CenterY) * exaggerationNow;
+        var eye = EyeInSceneSpace();
+        var drawn = 0;
+
+        foreach (var tile in _treeTiles)
+        {
+            _treeDraws.Clear();
+            for (var slot = 0; slot < TreeScatter.Slots; slot++)
+            {
+                if (tile.Buffers[slot] == 0) continue;
+                var count = tile.Prefix[slot * TreeScatter.Levels + level];
+                if (count > 0)
+                    _treeDraws.Add(new SceneDrawRecord(_treeMeshes[slot], tile.Buffers[slot], count));
+            }
+            if (_treeDraws.Count == 0) continue;
+
+            var frame = new SceneFrameUniforms(
+                Camera.GetViewProjection((Camera.CenterX, Camera.CenterY)),
+                AnchorX: (float)(tile.AnchorX - Camera.CenterX),
+                AnchorY: (float)(tile.AnchorY - Camera.CenterY),
+                UnitsPerMetre: 1f,
+                GroundUnitsPerMetre: (float)groundUnits,
+                LightX: lx, LightY: ly, LightZ: lz,
+                FadeStart: (float)(maxGround * 0.65), FadeEnd: (float)maxGround,
+                // Zero, which is what switches the procedural facades off: a canopy with windows
+                // in it is the one way this pass can go obviously wrong.
+                BaseShadeMetres: 0f,
+                Daylight: Daylight,
+                StyleColouring: 0f,
+                EyeX: eye.X, EyeY: eye.Y, EyeZ: eye.Z,
+                Reflections: 0f,
+                SkyR: BackgroundColor.R, SkyG: BackgroundColor.G, SkyB: BackgroundColor.B);
+            drawn += device.DrawScene(frame,
+                System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_treeDraws));
+        }
         return drawn;
     }
 
@@ -1187,6 +1314,7 @@ public sealed class TileRidgeEngine : IDisposable
     {
         // The handles are gone with the context; zero them so the next frame remakes them.
         _pinMesh = 0; _pinBuffer = 0;
+        _treeMeshes = null;
         _modelMeshes.Clear(); _modelBuffers.Clear();
         BuildingTiles.Forget();
         Scene?.Forget();
@@ -1214,11 +1342,14 @@ public sealed class TileRidgeEngine : IDisposable
             Shapes.ReleaseResources(_device);
             if (_pinMesh != 0) _device.DeleteMesh(_pinMesh);
             if (_pinBuffer != 0) _device.DeleteInstanceBuffer(_pinBuffer);
+            if (_treeMeshes is { } treeMeshes)
+                foreach (var mesh in treeMeshes) if (mesh != 0) _device.DeleteMesh(mesh);
             foreach (var mesh in _modelMeshes.Values) _device.DeleteMesh(mesh);
             foreach (var buffer in _modelBuffers.Values) _device.DeleteInstanceBuffer(buffer);
             BuildingTiles.ShutdownGl();
         }
         _pinMesh = 0; _pinBuffer = 0;
+        _treeMeshes = null;
         _modelMeshes.Clear(); _modelBuffers.Clear();
         _base.ShutdownGl();
         _overlay.ShutdownGl();
@@ -1270,6 +1401,16 @@ public sealed class TileRidgeEngine : IDisposable
     /// tiles.</para>
     /// </summary>
     public RoofRules Roofs => BuildingTiles.Roofs;
+
+    /// <summary>
+    /// Trees over the wooded and planted ground of the streamed vector tiles.
+    ///
+    /// Needs a building source, because the areas come out of the same tiles the footprints do.
+    /// </summary>
+    public TreeOptions Trees => BuildingTiles.Trees;
+
+    /// <summary>How many trees are planted across the resident tiles.</summary>
+    public int TreeCount => BuildingTiles.TreeCount;
 
     /// <summary>
     /// Have the graphics-card settings chosen to suit the device, once a context exists.
@@ -1752,6 +1893,7 @@ public sealed class TileRidgeEngine : IDisposable
 
         var sceneInstances = DrawSceneIfVisible(device, deltaSeconds, lx, ly, lz, maxGround);
         sceneInstances += DrawBuildingTiles(device, lx, ly, lz, maxGround);
+        sceneInstances += DrawTreeTiles(device, lx, ly, lz, maxGround);
         sceneInstances += DrawShapes(device, lx, ly, lz, maxGround);
         sceneInstances += DrawPlacedModels(device, lx, ly, lz, maxGround);
         var markersDrawn = DrawMarkers(device, lx, ly, lz, maxGround);

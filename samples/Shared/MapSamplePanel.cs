@@ -997,6 +997,37 @@ public sealed class MapSamplePanel
         panel.Add(buildingStatus);
         _buildingStatus = buildingStatus;
 
+        // ---- trees -----------------------------------------------------------
+        panel.Add(Header("Trees"));
+        panel.Add(Note("Planted over the woodland, parks and gardens in the same tiles. "
+                              + "The data has no individual trees, so these come from the areas: "
+                              + "conifers going north, palms in the tropics, bushes on scrub."));
+        var trees = new CheckBox { Content = "Plant trees", Foreground = Brushes.White };
+        ToolTip.SetTip(trees, UiText.TreesTip);
+        var treeDensityLabel = Note("Spacing as the land says");
+        var treeDensity = new Slider { Minimum = 0.25, Maximum = 4, Value = 1, Width = 180 };
+        ToolTip.SetTip(treeDensity, UiText.TreeDensityTip);
+        trees.IsCheckedChanged += (_, _) =>
+        {
+            _map.Engine.Trees.Enabled = trees.IsChecked == true;
+            buildingStatus.Text = "rebuilding the city…";
+        };
+        treeDensity.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != RangeBase.ValueProperty || writingBack) return;
+            _map.Engine.Trees.Density = treeDensity.Value;
+            treeDensityLabel.Text = $"Density {treeDensity.Value:F2}";
+            if (trees.IsChecked == true) buildingStatus.Text = "replanting…";
+        };
+        alsoReadBack.Add(() =>
+        {
+            trees.IsChecked = _map.Engine.Trees.Enabled;
+            treeDensity.Value = _map.Engine.Trees.Density;
+        });
+        panel.Add(trees);
+        panel.Add(treeDensityLabel);
+        panel.Add(treeDensity);
+
         // ---- building facades ----------------------------------------------
         panel.Add(Header("Building facades"));
         panel.Add(Note("Windows, mullions, floor bands and a little grain, worked out "

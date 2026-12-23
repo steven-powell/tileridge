@@ -15,6 +15,26 @@ public readonly record struct TilePoi(Vector2 Point, string Class);
 public readonly record struct TileLandUse(Vector2[] Ring, string Class);
 
 /// <summary>
+/// A piece of planted or wooded ground in a tile: woodland, scrub, a park, a garden.
+///
+/// Unlike <see cref="TileLandUse"/> this keeps a feature's rings together and tells the holes
+/// from the outline. A wood with a lake in it is one feature of two rings, and a scatter that
+/// could not see the difference would plant trees on the water.
+/// </summary>
+public readonly record struct TileGreen(
+    /// <summary>The outline, in tile-local coordinates.</summary>
+    Vector2[] Outer,
+    /// <summary>Rings cut out of it, in the same coordinates. Empty for most features.</summary>
+    Vector2[][] Holes,
+    /// <summary>The schema's class: wood, grass, sand, rock, or a park's protection level.</summary>
+    string Class,
+    /// <summary>
+    /// The schema's subclass, which is what actually says whether anything grows there:
+    /// forest, wood, scrub, park, garden, meadow, flowerbed, and so on. Empty when absent.
+    /// </summary>
+    string Subclass);
+
+/// <summary>
 /// A footprint the schema marks <c>hide_3d</c>: the outline of a whole building whose mass is
 /// published as separate parts. It is never extruded — the parts are what stands there — but it
 /// is exactly the grouping key those parts otherwise lack, so it is returned for classification.
@@ -64,6 +84,18 @@ public static class VectorTileReader
     private static readonly string[] TransportLayers = ["transportation", "transport", "road", "roads"];
     private static readonly string[] PoiLayers = ["poi"];
     private static readonly string[] LandUseLayers = ["landuse"];
+
+    /// <summary>
+    /// The layer names carrying ground cover. Deliberately not folded into
+    /// <see cref="LandUseLayers"/>: that list feeds the building classifier, and adding woodland
+    /// and lawns to it would change what colour buildings come out.
+    ///
+    /// The <c>park</c> layer is deliberately absent. It carries where protection applies rather
+    /// than what grows: a national park's boundary is one polygon over a whole mountain, glaciers,
+    /// scree and lakes included, so planting it would grow a forest on the ice. Where a reserve
+    /// really is wooded, <c>landcover</c> says so.
+    /// </summary>
+    private static readonly string[] GreenLayers = ["landcover"];
 
     /// <summary>
     /// The road classes worth putting traffic on.
@@ -144,6 +176,136 @@ public static class VectorTileReader
             ReadClassLayer(layer, isPoi, points, areas, ref extent);
         }
         return (points, areas);
+    }
+
+    /// <summary>
+    /// Reads the wooded and planted ground from one vector tile, in the same tile-local
+    /// coordinates as the buildings.
+    ///
+    /// Out of the tile the footprints already came from, so this is a decode and no network at
+    /// all. The schema has no individual trees — <c>natural=tree</c> is a node, and the tile
+    /// schemas drop nodes of that kind — so what a renderer has to work from is the area: this
+    /// returns the areas, and the caller plants them.
+    /// </summary>
+    public static List<TileGreen> ReadGreenery(ReadOnlySpan<byte> tile, out int extent)
+    {
+        extent = 4096;
+        var result = new List<TileGreen>();
+        if (tile.Length == 0) return result;
+
+        var reader = new Protobuf(tile);
+        while (reader.Next(out var field, out var wire))
+        {
+            if (field != 3 || wire != WireType.Bytes) { reader.Skip(wire); continue; }
+            var layer = reader.Bytes();
+            if (!LayerNameIsOneOf(layer, GreenLayers)) continue;
+            ReadGreenLayer(layer, result, ref extent);
+        }
+        return result;
+    }
+
+    private static void ReadGreenLayer(ReadOnlySpan<byte> layer, List<TileGreen> into, ref int extent)
+    {
+        var keys = new List<string>();
+        var values = new List<object?>();
+        var featureSpans = new List<(int Start, int Length)>();
+        var localExtent = 4096;
+
+        var reader = new Protobuf(layer);
+        while (reader.Next(out var field, out var wire))
+        {
+            switch (field, wire)
+            {
+                case (3, WireType.Bytes): keys.Add(reader.String()); break;
+                case (4, WireType.Bytes): values.Add(ReadValue(reader.Bytes())); break;
+                case (5, WireType.Varint): localExtent = (int)reader.Varint(); break;
+                case (2, WireType.Bytes):
+                    reader.BytesRange(out var featureStart, out var featureLength);
+                    if (featureLength > 0) featureSpans.Add((featureStart, featureLength));
+                    break;
+                default: reader.Skip(wire); break;
+            }
+        }
+        extent = localExtent;
+
+        foreach (var (start, length) in featureSpans)
+        {
+            var feature = layer.Slice(start, length);
+            var tags = new List<int>();
+            int geometryType = 0, geomStart = -1, geomLength = 0;
+            var f = new Protobuf(feature);
+            while (f.Next(out var field, out var wire))
+            {
+                switch (field, wire)
+                {
+                    case (2, WireType.Bytes):
+                        var packed = new Protobuf(f.Bytes());
+                        while (packed.HasMore) tags.Add((int)packed.Varint());
+                        break;
+                    case (3, WireType.Varint): geometryType = (int)f.Varint(); break;
+                    case (4, WireType.Bytes): f.BytesRange(out geomStart, out geomLength); break;
+                    default: f.Skip(wire); break;
+                }
+            }
+            const int Polygon = 3;
+            if (geomStart < 0 || geometryType != Polygon) continue;
+
+            string cls = "", subclass = "";
+            for (var i = 0; i + 1 < tags.Count; i += 2)
+            {
+                var k = tags[i];
+                var v = tags[i + 1];
+                if (k >= keys.Count || v >= values.Count) continue;
+                if (values[v] is not string sv) continue;
+                if (keys[k] == "class") cls = sv;
+                else if (keys[k] == "subclass") subclass = sv;
+            }
+            if (cls.Length == 0) continue;
+
+            AddPolygons(ReadRings(feature.Slice(geomStart, geomLength)), cls, subclass, into);
+        }
+    }
+
+    /// <summary>
+    /// Splits one feature's rings into outlines and the holes cut out of them.
+    ///
+    /// By sign of area rather than by the specification's winding rule, and relative to the
+    /// feature's first ring rather than to an absolute direction. The format says an outer ring
+    /// is wound one way and a hole the other, but tile row order runs north to south and the
+    /// callers that flip it disagree on which way that leaves a ring wound; comparing each ring
+    /// with the first one in its own feature needs no such agreement.
+    /// </summary>
+    private static void AddPolygons(
+        List<Vector2[]> rings, string cls, string subclass, List<TileGreen> into)
+    {
+        if (rings.Count == 0) return;
+        var outerSign = Math.Sign(RingArea(rings[0]));
+        if (outerSign == 0) return;
+
+        var holes = new List<Vector2[]>();
+        var outer = rings[0];
+        for (var i = 1; i <= rings.Count; i++)
+        {
+            var isOuter = i == rings.Count || Math.Sign(RingArea(rings[i])) == outerSign;
+            if (!isOuter) { holes.Add(rings[i]); continue; }
+            if (outer.Length >= 3)
+                into.Add(new TileGreen(outer, holes.ToArray(), cls, subclass));
+            holes.Clear();
+            if (i < rings.Count) outer = rings[i];
+        }
+    }
+
+    /// <summary>Twice the signed area of a ring, which is all the sign of it needs.</summary>
+    private static double RingArea(Vector2[] ring)
+    {
+        double sum = 0;
+        for (var i = 0; i < ring.Length; i++)
+        {
+            var a = ring[i];
+            var b = ring[(i + 1) % ring.Length];
+            sum += (double)a.X * b.Y - (double)b.X * a.Y;
+        }
+        return sum;
     }
 
     private static void ReadClassLayer(

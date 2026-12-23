@@ -231,6 +231,21 @@ export function wireWorldBuildings() {
   };
 }
 
+// ---- trees -------------------------------------------------------------------
+//
+// Planted from the same tiles the footprints come from, so this needs the buildings on.
+
+export function wireTrees() {
+  const b = document.getElementById('tileridge-trees');
+  if (!b) return;
+  b.onclick = () => {
+    const on = !b.classList.contains('on');
+    const got = exports?.Program.SetTrees(on);
+    b.classList.toggle('on', got === true);
+    b.textContent = got === true ? 'Clear the trees' : 'Plant trees';
+  };
+}
+
 /// Re-reads the credit line. Exported so the buildings toggle can call it: the streamed
 /// footprints are OpenStreetMap's under ODbL and must be credited while they are on screen.
 export function refreshAttribution() {

@@ -1,5 +1,5 @@
 import { dotnet } from './_framework/dotnet.js'
-import { setExports, wireSun, wireSpin, wireGround, wireBasemap, wireMarkers, wireVectorLayer, wireWorldBuildings, wireBuildingColours, wireFacades, repaintFacades, wireGpu, wireSearch, wirePointerReadout } from './tileridge-page.js'
+import { setExports, wireSun, wireSpin, wireGround, wireBasemap, wireMarkers, wireVectorLayer, wireWorldBuildings, wireTrees, wireBuildingColours, wireFacades, repaintFacades, wireGpu, wireSearch, wirePointerReadout } from './tileridge-page.js'
 
 const runtime = await dotnet.withDiagnosticTracing(false).withApplicationArgumentsFromQuery().create();
 const config = runtime.getConfig();
@@ -21,6 +21,7 @@ wireVectorLayer();
 wireBuildingColours();
 wireFacades();
 wireWorldBuildings();
+wireTrees();
 wireGpu();
 wireSearch();
 wirePointerReadout();

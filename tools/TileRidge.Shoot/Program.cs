@@ -2431,6 +2431,147 @@ engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
     SettleFully();
 }
 
+// --- trees ---
+//
+// Planted over the woodland and parkland of the same vector tiles the buildings come from. Two
+// places, because one of them is the control: Stanley Park is almost all `landcover` class
+// `wood`, and the Emmons Glacier on Mount Rainier is inside a national park's boundary and has
+// nothing growing on it at all. Planting the park layer grew a forest on the glacier, which is
+// why the layer is not read and why the second half of this is here.
+{
+    var camWas = (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution, engine.Camera.Pitch);
+    var shadeWas = engine.HillshadeStrength;
+
+    var treeSource = BuildingSources.OpenFreeMapAsync(ua).GetAwaiter().GetResult();
+    if (treeSource is null)
+    {
+        Console.WriteLine("   skipped: no vector source (OpenFreeMap did not resolve)");
+    }
+    else
+    {
+    engine.SetBuildingSource(treeSource.WithDiskCache());
+    engine.HillshadeStrength = 0;
+
+    int SettledTrees()
+    {
+        var last = -1; var same = 0;
+        for (var i = 0; i < 6000; i++)
+        {
+            engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+            var now = engine.TreeCount;
+            var busy = engine.BuildingTiles.WorkRemaining || engine.BuildingTiles.InFlight > 0;
+            if (now == last && !busy) { if (++same > 60) break; }
+            else same = 0;
+            last = now;
+            Thread.Sleep(5);
+        }
+        return last;
+    }
+
+    var stanley = GeoJson.ToMercator(-123.1417, 49.3017);
+    engine.Camera.CenterX = stanley.X;
+    engine.Camera.CenterY = stanley.Y;
+    engine.Camera.Resolution = 0.7;
+    engine.Camera.Pitch = 62;
+    engine.Trees.Enabled = false;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    SettledTrees();
+    var bare = RenderTo("gl-trees-off");
+    var bareGreen = GreenPixels(bare);
+
+    engine.Trees.Enabled = true;
+    var planted = SettledTrees();
+    var wooded = RenderTo("gl-trees-on");
+    var woodedGreen = GreenPixels(wooded);
+    var treeChange = ChangedFraction(bare, wooded);
+
+    Console.WriteLine($"   Stanley Park: {planted} trees over {engine.BuildingTiles.ResidentTiles} tiles,"
+        + $" changing {treeChange:P1} of the frame; green pixels {bareGreen} -> {woodedGreen}");
+    failures += Check("trees are planted over woodland",
+        planted > 500, $"{planted} trees");
+    failures += Check("and the picture actually changes",
+        treeChange > 0.04, $"{treeChange:P1} of the frame");
+    // Greener, not merely different. A frame that changed because the tiles happened to arrive
+    // between the two shots would pass the check above and fail this one.
+    failures += Check("and the frame goes green where they stand",
+        woodedGreen > bareGreen + 20_000, $"{bareGreen} -> {woodedGreen} green pixels");
+
+    // Thinning. Dropping the budget to a fraction of what is planted has to leave trees standing
+    // across the whole view rather than cutting the far tiles out of it.
+    var budgetWas = engine.Trees.MaxInstances;
+    engine.Trees.MaxInstances = Math.Max(planted / 4, 200);
+    var thinned = RenderTo("gl-trees-thinned");
+    engine.Trees.MaxInstances = budgetWas;
+    var thinnedGreen = GreenPixels(thinned);
+    Console.WriteLine($"   thinned to a quarter of the budget: {thinnedGreen} green pixels");
+    failures += Check("thinning leaves a wood standing, thinner",
+        thinnedGreen > bareGreen + 5_000 && thinnedGreen < woodedGreen,
+        $"{bareGreen} bare, {thinnedGreen} thinned, {woodedGreen} full");
+
+    // And above the gate nothing is drawn at all, because a tree below a pixel is noise. The
+    // same view with trees off has to come out identical, or the gate is not a gate.
+    engine.Camera.Resolution = 24;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var farOff = RenderTo("gl-trees-too-far");
+    engine.Trees.Enabled = false;
+    var farOffBare = RenderTo("gl-trees-too-far-off");
+    engine.Trees.Enabled = true;
+    var farChange = ChangedFraction(farOff, farOffBare);
+    Console.WriteLine($"   at 24 m to the pixel, trees on and off differ by {farChange:P2}");
+    failures += Check("above the size gate no tree is drawn at all",
+        farChange < 0.001, $"{farChange:P2} of the frame");
+    engine.Camera.Resolution = 0.7;
+
+    // --- the control: a glacier on Mount Rainier, inside a national park ---
+    //
+    // Looking straight down from close in, so that what is in frame is ice, scree and bare rock
+    // and not the forest on the slopes below — which is real, and which the first version of this
+    // counted and called a failure. The tile-level fact, that this ground plants nothing at all,
+    // is pinned by a unit test against the same tile; what is measured here is the picture.
+    var glacier = GeoJson.ToMercator(-121.7100, 46.8530);
+    var fetchesBefore = engine.BuildingTiles.RequestCount;
+    engine.Camera.CenterX = glacier.X;
+    engine.Camera.CenterY = glacier.Y;
+    engine.Camera.Pitch = 0;
+    engine.Camera.Resolution = 0.9;
+    engine.Trees.Enabled = false;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    SettledTrees();
+    var bareIce = RenderTo("gl-trees-glacier-off");
+    engine.Trees.Enabled = true;
+    SettledTrees();
+    var plantedIce = RenderTo("gl-trees-glacier-on");
+    var iceGreenBefore = GreenPixels(bareIce);
+    var iceGreenAfter = GreenPixels(plantedIce);
+    // The mountain has to be on screen for this to mean anything. Both frames read zero green
+    // pixels, which is also what an empty frame reads, so the coverage is asserted beside them:
+    // without it this check passes on a blank screen, which is how the roof check once did.
+    var iceCoverage = Coverage(plantedIce);
+    var iceFetches = engine.BuildingTiles.RequestCount - fetchesBefore;
+    Console.WriteLine($"   a glacier on Rainier from above: green pixels {iceGreenBefore} ->"
+        + $" {iceGreenAfter} with trees on, over {iceCoverage:P0} of the frame"
+        + $" ({iceFetches} vector tiles fetched, {engine.BuildingTiles.ResidentTiles} resident)");
+    // The vector tiles have to have been asked for, or "nothing grows here" is indistinguishable
+    // from "nothing was ever fetched"; and the mountain has to be on screen, or this passes on a
+    // blank frame the way an earlier check in this file once did.
+    failures += Check("nothing grows on a glacier inside a national park",
+        iceFetches > 0 && iceCoverage > 0.9 && iceGreenAfter < iceGreenBefore + 2_000,
+        $"{iceGreenBefore} -> {iceGreenAfter} green pixels over {iceCoverage:P0} of the frame,"
+        + $" {iceFetches} tiles fetched");
+
+
+    engine.Trees.Enabled = false;
+    engine.SetBuildingSource(null);
+    }
+    engine.HillshadeStrength = shadeWas;
+    (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution, engine.Camera.Pitch) = camWas;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+}
+
 // --- holding the map inside one rectangle ---
 //
 // The camera clamp is covered by unit tests. What they cannot see is the picture: at a tilt the
@@ -2915,6 +3056,24 @@ static double LongAxisDegrees(string a, string b)
 /// Pixels that are warmer in <paramref name="b"/> than in <paramref name="a"/>: a lit window,
 /// rather than anything that merely got brighter.
 /// </summary>
+/// <summary>
+/// Pixels whose green beats both their red and their blue by a clear margin: foliage, in a frame
+/// of imagery that is already half green. The margin is what separates a canopy from grass.
+/// </summary>
+static long GreenPixels(string path)
+{
+    using var b = SKBitmap.Decode(path);
+    if (b is null) return 0;
+    long green = 0;
+    for (int y = 0; y < b.Height; y++)
+        for (int x = 0; x < b.Width; x++)
+        {
+            var p = b.GetPixel(x, y);
+            if (p.Green > p.Red + 18 && p.Green > p.Blue + 18) green++;
+        }
+    return green;
+}
+
 /// <summary>
 /// Pixels whose blue beats their red by a clear margin: glass, in a frame of stone and tarmac.
 /// </summary>

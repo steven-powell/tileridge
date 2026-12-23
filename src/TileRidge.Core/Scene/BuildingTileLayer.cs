@@ -47,6 +47,18 @@ public sealed class BuildingTileLayer : IDisposable
     /// </summary>
     public RoofRules Roofs { get; } = new();
 
+    /// <summary>
+    /// Trees, planted over the wooded and planted ground of the same tiles.
+    ///
+    /// Here rather than in a layer of its own because the areas come out of the tile the
+    /// footprints already arrived in: a separate layer would fetch and decode every tile a second
+    /// time for data it is holding anyway, and would need its own copy of the streaming,
+    /// eviction and elevation machinery.
+    /// </summary>
+    public TreeOptions Trees { get; } = new();
+
+
+
     /// <summary>A tile's worth of buildings, decoded and ready to become a mesh.</summary>
     private sealed class Decoded
     {
@@ -62,6 +74,18 @@ public sealed class BuildingTileLayer : IDisposable
         /// <summary>How many of them the classifier could say something about.</summary>
         public int Classified { get; init; }
         public required bool NeedsGround { get; init; }
+
+        /// <summary>Tree instances by slot, already in hashed order. Null when none grow here.</summary>
+        public SceneInstance[][]? TreeSlotInstances { get; init; }
+
+        /// <summary>Prefix lengths per slot and thinning level, flattened slot-major.</summary>
+        public int[]? TreePrefix { get; init; }
+
+        /// <summary>How many trees stand on this tile, counting each one once.</summary>
+        public int TreeCount { get; init; }
+
+        /// <summary>Kept only while the tile is waiting for its elevation, as the footprints are.</summary>
+        public List<TreePlant>? Plants { get; init; }
         /// <summary>Kept only while ground is still missing, so the rebuild needs no refetch.</summary>
         public List<TileBuilding>? Footprints { get; init; }
 
@@ -111,6 +135,10 @@ public sealed class BuildingTileLayer : IDisposable
         public BuildingSites? Sites;
         public int TileExtent;
         public List<Mapsui.MPoint[]>? Streets;
+        public uint[]? TreeBuffers;
+        public int[]? TreePrefix;
+        public int TreeCount;
+        public List<TreePlant>? Plants;
     }
 
     private readonly Action _onReady;
@@ -305,11 +333,28 @@ public sealed class BuildingTileLayer : IDisposable
             if (local.Count > 0 && streetExtent > 0)
                 streets = ToWorld(local, extent, streetExtent);
         }
+        List<TreePlant>? plants = null;
+        if (Trees.Enabled)
+        {
+            var green = VectorTileReader.ReadGreenery(bytes, out var greenExtent);
+            if (green.Count > 0 && greenExtent > 0)
+            {
+                var planted = new List<TreePlant>();
+                TreeScatter.Plant(green, greenExtent, MetresPerTileUnit(extent, greenExtent),
+                    MercatorElevation.LatitudeDegrees(extent.CenterY), Trees,
+                    TreeScatter.Hash(0x5BD1E995u, key.Col, key.Row) ^ (uint)key.Level,
+                    planted);
+                // Already sorted by hashed order and trimmed to the cap by the scatter, which is
+                // what lets a prefix of a slot be drawn as an even sample of the wood.
+                if (planted.Count > 0) plants = planted;
+            }
+        }
+
         // A tile with roads and no buildings is an ordinary thing outside a city centre, and its
-        // roads are still worth having.
-        if (buildings.Count == 0 && streets is null) return null;
+        // roads are still worth having. So is a tile that is nothing but forest.
+        if (buildings.Count == 0 && streets is null && plants is null) return null;
         if (tileExtent <= 0) tileExtent = 4096;
-        return Build(key, extent, buildings, tileExtent, sites, streets, styles);
+        return Build(key, extent, buildings, tileExtent, sites, streets, styles, plants);
     }
 
     /// <summary>
@@ -369,7 +414,8 @@ public sealed class BuildingTileLayer : IDisposable
 
     private Decoded? Build(TileKey key, Extent extent, List<TileBuilding> buildings, int tileExtent,
                            BuildingSites sites,
-                           List<Mapsui.MPoint[]>? streets = null, BuildingStyle[]? styles = null)
+                           List<Mapsui.MPoint[]>? streets = null, BuildingStyle[]? styles = null,
+                           List<TreePlant>? plants = null)
     {
         var mesh = new MeshBuilder();
         var sample = _sampleGround;
@@ -463,7 +509,25 @@ public sealed class BuildingTileLayer : IDisposable
             kept++;
         }
 
-        if ((kept == 0 || mesh.TriangleCount == 0) && streets is null) return null;
+        // Trees resolve their ground through the instance rather than the mesh: one canopy mesh
+        // serves every tree in the world, and the instance's z is the elevation it stands on.
+        // That also means the terrain exaggeration moves them without anything being rebuilt.
+        SceneInstance[][]? treeSlots = null;
+        int[]? treePrefix = null;
+        var treeCount = 0;
+        var treeGroundMissing = false;
+        if (plants is { Count: > 0 })
+        {
+            var packed = TreeScatter.Pack(plants, extent.MinX, extent.MinY, extent.MaxY,
+                extent.Width / tileExtent, extent.Height / tileExtent, unitsPerMetre, sample);
+            treeSlots = packed.Slots;
+            treePrefix = packed.Prefix;
+            treeGroundMissing = packed.GroundMissing;
+            treeCount = plants.Count;
+        }
+
+        if ((kept == 0 || mesh.TriangleCount == 0) && streets is null && treeCount == 0) return null;
+        var needsGround = anyMissing || treeGroundMissing;
 
         return new Decoded
         {
@@ -474,10 +538,18 @@ public sealed class BuildingTileLayer : IDisposable
             Buildings = kept,
             Roofed = roofed,
             Classified = classified,
-            NeedsGround = anyMissing,
-            Footprints = anyMissing ? buildings : null,
-            Sites = anyMissing ? sites : null,
-            Styles = anyMissing ? styles : null,
+            NeedsGround = needsGround,
+            // Everything a rebuild needs, kept whenever anything on the tile is still waiting for
+            // elevation. Keyed on the tile as a whole rather than on what was missing: a forest
+            // tile carries no buildings, and the rebuild gate would skip it if the footprints it
+            // reaches for were null.
+            Footprints = needsGround ? buildings : null,
+            Sites = needsGround ? sites : null,
+            Styles = needsGround ? styles : null,
+            Plants = needsGround ? plants : null,
+            TreeSlotInstances = treeSlots,
+            TreePrefix = treePrefix,
+            TreeCount = treeCount,
             TileExtent = tileExtent,
             Streets = streets,
         };
@@ -685,6 +757,10 @@ public sealed class BuildingTileLayer : IDisposable
         // and since nearly every tile is rebuilt once its elevation arrives, that quietly meant
         // no roads anywhere.
         var streets = stale.Streets;
+        // The trees travel with the rebuild for the same reason the roads do: they were planted
+        // from tile bytes that are long gone, and re-planting them from nothing would lose the
+        // wood on every tile whose elevation arrived late, which is nearly all of them.
+        var plants = stale.Plants;
 
         int generation;
         lock (_pendingLock)
@@ -697,7 +773,7 @@ public sealed class BuildingTileLayer : IDisposable
         _ = Task.Run(() =>
         {
             Decoded? rebuilt = null;
-            try { rebuilt = Build(key, extent, footprints, tileExtent, storedSites, streets, storedStyles); }
+            try { rebuilt = Build(key, extent, footprints, tileExtent, storedSites, streets, storedStyles, plants); }
             catch { /* a rebuild failing must not take the process with it; the tile keeps the mesh it has */ }
 
             lock (_pendingLock)
@@ -745,6 +821,17 @@ public sealed class BuildingTileLayer : IDisposable
         }]);
         }
 
+        // One buffer per slot that has anything in it. A tile of pure spruce makes two: the
+        // conifer canopies and the trunks under them.
+        uint[]? treeBuffers = null;
+        if (decoded.TreeSlotInstances is { } slots)
+        {
+            treeBuffers = new uint[TreeScatter.Slots];
+            for (var slot = 0; slot < TreeScatter.Slots; slot++)
+                if (slots[slot].Length > 0)
+                    treeBuffers[slot] = device.CreateInstanceBuffer(slots[slot]);
+        }
+
         _resident[decoded.Key] = new Resident
         {
             Mesh = mesh,
@@ -763,6 +850,10 @@ public sealed class BuildingTileLayer : IDisposable
             Streets = decoded.Streets,
             GroundVersion = groundVersion,
             GroundResolved = groundResolved,
+            TreeBuffers = treeBuffers,
+            TreePrefix = decoded.TreePrefix,
+            TreeCount = decoded.TreeCount,
+            Plants = decoded.Plants,
         };
     }
 
@@ -785,6 +876,41 @@ public sealed class BuildingTileLayer : IDisposable
         }
     }
 
+    /// <summary>
+    /// A resident tile's trees, with the world position its instances are relative to.
+    /// </summary>
+    /// <param name="AnchorX">The tile's west edge; instance positions are measured from it.</param>
+    /// <param name="AnchorY">The tile's south edge.</param>
+    /// <param name="CentreX">The middle of the tile, for deciding which tiles are nearest.</param>
+    /// <param name="CentreY">The middle of the tile.</param>
+    /// <param name="Buffers">One instance buffer per slot; zero where nothing grows.</param>
+    /// <param name="Prefix">Prefix lengths per slot and thinning level, slot-major.</param>
+    /// <param name="Count">How many trees stand on the tile, counting each one once.</param>
+    public readonly record struct TreeTile(
+        double AnchorX, double AnchorY, double CentreX, double CentreY,
+        uint[] Buffers, int[] Prefix, int Count);
+
+    /// <summary>
+    /// Every resident tile that has trees on it.
+    ///
+    /// A tile with no buildings at all still appears here: forest is most of what is outside a
+    /// city, and such a tile is kept resident precisely so that its trees are.
+    /// </summary>
+    public IEnumerable<TreeTile> TreeTiles()
+    {
+        foreach (var res in _resident.Values)
+        {
+            if (res.TreeBuffers is null || res.TreePrefix is null || res.TreeCount == 0) continue;
+            yield return new TreeTile(
+                res.Extent.MinX, res.Extent.MinY,
+                res.Extent.CenterX, res.Extent.CenterY,
+                res.TreeBuffers, res.TreePrefix, res.TreeCount);
+        }
+    }
+
+    /// <summary>How many trees are planted across every resident tile.</summary>
+    public int TreeCount { get { var n = 0; foreach (var r in _resident.Values) n += r.TreeCount; return n; } }
+
     private void Trim(IGlDevice device)
     {
         while (_resident.Count > Capacity)
@@ -804,6 +930,16 @@ public sealed class BuildingTileLayer : IDisposable
         if (res.Mesh != 0) device.DeleteMesh(res.Mesh);
         if (res.InstanceBuffer != 0) device.DeleteInstanceBuffer(res.InstanceBuffer);
         res.Mesh = 0; res.InstanceBuffer = 0;
+        if (res.TreeBuffers is { } trees)
+        {
+            for (var slot = 0; slot < trees.Length; slot++)
+            {
+                if (trees[slot] != 0) device.DeleteInstanceBuffer(trees[slot]);
+                trees[slot] = 0;
+            }
+            res.TreeBuffers = null;
+        }
+        res.TreeCount = 0;
     }
 
     private void ReleaseAll(IGlDevice device)

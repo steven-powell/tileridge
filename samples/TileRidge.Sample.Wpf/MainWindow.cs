@@ -614,9 +614,15 @@ public class MainWindow : Window
         pitchedRoofs.Checked += (_, _) => _map.Engine.Roofs.Enabled = true;
         pitchedRoofs.Unchecked += (_, _) => _map.Engine.Roofs.Enabled = false;
 
+        var plantTrees = new CheckBox { Content = "Plant trees", Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
+        plantTrees.ToolTip = UiText.TreesTip;
+        plantTrees.Checked += (_, _) => _map.Engine.Trees.Enabled = true;
+        plantTrees.Unchecked += (_, _) => _map.Engine.Trees.Enabled = false;
+
         panel.Group("Buildings", "What the buildings are for, and what shape their tops are.", expanded: false);
         panel.Add(colourByUse);
         panel.Add(pitchedRoofs);
+        panel.Add(plantTrees);
 
         panel.Group(UiText.GpuTitle, UiText.GpuTip, expanded: false);
         panel.Add(autoBox);
