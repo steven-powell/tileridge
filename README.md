@@ -205,8 +205,9 @@ engine.Roofs.MaxHeightMetres = 10;         // only lower buildings
 Small, low, simply-shaped buildings get a roof; everything else keeps its flat top. There is no
 roof shape in the tiles, and in OpenStreetMap itself `roof:shape` is on about 7% of buildings
 with a third of that saying "flat", so this is a rule about size and shape rather than data. On a
-Toronto suburb it picks out a little over half the buildings — the ones it passes over are the
-larger and more irregular footprints.
+Toronto suburb the rule picks out 1,738 of 2,928 footprints and 1,731 of those actually get a
+roof; the seven it loses are outlines the offset cannot take. The ones the rule passes over are
+the larger and more irregular footprints.
 
 The roof is carved out of the building's height rather than added on top, because the tiles
 publish one height for the whole building. A roofed building is exactly as tall as a flat one.

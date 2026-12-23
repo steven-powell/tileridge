@@ -58,9 +58,22 @@ public sealed class BuildingTileLayer : IDisposable
 
         /// <summary>How many of them were given a pitched roof.</summary>
         public int Roofed { get; init; }
+
+        /// <summary>How many of them the classifier could say something about.</summary>
+        public int Classified { get; init; }
         public required bool NeedsGround { get; init; }
         /// <summary>Kept only while ground is still missing, so the rebuild needs no refetch.</summary>
         public List<TileBuilding>? Footprints { get; init; }
+
+        /// <summary>
+        /// What each footprint is for, kept beside them for the same reason.
+        ///
+        /// A tile whose elevation has not arrived is rebuilt from its stored footprints rather
+        /// than fetched again — and the classification comes from layers of the tile that are
+        /// not stored, so without this the rebuild loses it and the buildings turn grey the
+        /// moment their ground arrives.
+        /// </summary>
+        public BuildingStyle[]? Styles { get; init; }
         public int TileExtent { get; init; }
 
         /// <summary>Roads through this tile, in world Mercator. Null unless streets were asked for.</summary>
@@ -75,6 +88,7 @@ public sealed class BuildingTileLayer : IDisposable
         public Extent Extent;
         public int Buildings;
         public int Roofed;
+        public int Classified;
         public long LastUsed;
         /// <summary>Elevation was not available when this was built, so it will be rebuilt.</summary>
         public bool Provisional;
@@ -86,6 +100,7 @@ public sealed class BuildingTileLayer : IDisposable
         public int GroundResolved = -1;
         /// <summary>Held only while provisional; dropped once the tile is built on real ground.</summary>
         public List<TileBuilding>? Footprints;
+        public BuildingStyle[]? Styles;
         public int TileExtent;
         public List<Mapsui.MPoint[]>? Streets;
     }
@@ -167,6 +182,14 @@ public sealed class BuildingTileLayer : IDisposable
 
     /// <summary>How many resident buildings were given a pitched roof rather than a flat top.</summary>
     public int RoofedCount { get { int n = 0; foreach (var r in _resident.Values) n += r.Roofed; return n; } }
+
+    /// <summary>
+    /// How many resident buildings the classifier could place.
+    ///
+    /// Worth exposing because it is the number that silently falls to zero if the styles are
+    /// lost — which is what a tile rebuilt for its elevation used to do.
+    /// </summary>
+    public int ClassifiedCount { get { int n = 0; foreach (var r in _resident.Values) n += r.Classified; return n; } }
     public int InFlight => _loader?.InFlightCount ?? 0;
     public long RequestCount => _loader?.RequestCount ?? 0;
     public long NotFoundCount => _loader?.NotFoundCount ?? 0;
@@ -330,7 +353,7 @@ public sealed class BuildingTileLayer : IDisposable
         var ring = new List<Vector2>();
         // Local, so two tiles decoding at once cannot share it.
         var metresRing = new List<Vector2>();
-        int roofed = 0;
+        int roofed = 0, classified = 0;
 
         // Metres to map units, at this tile's own latitude: a building's height is in metres and
         // the renderer draws in Mercator-stretched units, as everything else here does.
@@ -375,13 +398,18 @@ public sealed class BuildingTileLayer : IDisposable
             // hundred square" means nothing in Mercator units, which stretch with latitude.
             var roof = Roofs.For(MetresRing(metresRing, ring, unitsPerMetre),
                 building.HeightMetres, building.MinHeightMetres);
-            if (roof is not null) roofed++;
+            // Counted from what was built, not from the rule saying yes. The fallback to a
+            // flat top is silent by design, and counting intentions reported 1,738 roofs on a
+            // suburb where the vertex count says about a thousand were made.
             if (roof is { } r)
-                mesh.AddExtrudedPolygonWithRoof(ring, baseZ, tall,
-                    roofHeight: (float)(r.RoofHeightMetres * unitsPerMetre),
-                    inset: (float)(r.InsetMetres * unitsPerMetre));
+            {
+                if (mesh.AddExtrudedPolygonWithRoof(ring, baseZ, tall,
+                        roofHeight: (float)(r.RoofHeightMetres * unitsPerMetre),
+                        inset: (float)(r.InsetMetres * unitsPerMetre))) roofed++;
+            }
             else
                 mesh.AddExtrudedPolygon(ring, baseZ, tall);
+            if (styles is not null && index < styles.Length && styles[index] != BuildingStyle.Unknown) classified++;
             kept++;
         }
 
@@ -395,8 +423,10 @@ public sealed class BuildingTileLayer : IDisposable
             Indices = mesh.Indices,
             Buildings = kept,
             Roofed = roofed,
+            Classified = classified,
             NeedsGround = anyMissing,
             Footprints = anyMissing ? buildings : null,
+            Styles = anyMissing ? styles : null,
             TileExtent = tileExtent,
             Streets = streets,
         };
@@ -596,6 +626,7 @@ public sealed class BuildingTileLayer : IDisposable
         var key = stale.Key;
         var extent = stale.Extent;
         var footprints = stale.Footprints!;
+        var storedStyles = stale.Styles;
         var tileExtent = stale.TileExtent;
         // The roads have to travel with the rebuild. They were read out of tile bytes that are
         // long gone, so a rebuilt tile that does not carry them forward loses them for good —
@@ -614,7 +645,7 @@ public sealed class BuildingTileLayer : IDisposable
         _ = Task.Run(() =>
         {
             Decoded? rebuilt = null;
-            try { rebuilt = Build(key, extent, footprints, tileExtent, streets); }
+            try { rebuilt = Build(key, extent, footprints, tileExtent, streets, storedStyles); }
             catch { /* a rebuild failing must not take the process with it; the tile keeps the mesh it has */ }
 
             lock (_pendingLock)
@@ -670,9 +701,11 @@ public sealed class BuildingTileLayer : IDisposable
             Extent = decoded.Extent,
             Buildings = decoded.Buildings,
             Roofed = decoded.Roofed,
+            Classified = decoded.Classified,
             LastUsed = ++_tick,
             Provisional = decoded.NeedsGround,
             Footprints = decoded.Footprints,
+            Styles = decoded.Styles,
             TileExtent = decoded.TileExtent,
             Streets = decoded.Streets,
             GroundVersion = groundVersion,

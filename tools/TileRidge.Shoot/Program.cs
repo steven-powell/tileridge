@@ -11,6 +11,7 @@ using System.Globalization;
 using TileRidge.Scene;
 using TileRidge.Terrain;
 using TileRidge.Gl;
+using TileRidge.Geo;
 using TileRidge.Tiles;
 
 // Renders the map offscreen and writes PNGs, so rendering changes can be reviewed as images.
@@ -2101,6 +2102,100 @@ engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
     engine.Gpu.Anisotropy = 8f;
     engine.Gpu.RayTracedShadows = 0f;
     engine.Gpu.BuildingFacades = 0f;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+}
+
+// --- what buildings are for, and the shape of their tops, on OpenGL ---
+//
+// Both features are mesh data, so they reach every backend — but every check of them so far has
+// read back from Vulkan, and this device has never drawn either. Over a Toronto suburb, where
+// the classifier places nearly everything and the roof rule picks out about half.
+{
+    var camWas = (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution, engine.Camera.Pitch);
+    var shadeWas = engine.HillshadeStrength;
+
+    // The Manhattan section clears the building source when it is done with it, so this has to
+    // put one back. Without it the whole block measured an empty city and said so five times.
+    var buildingSource = BuildingSources.OpenFreeMapAsync(ua).GetAwaiter().GetResult();
+    if (buildingSource is null)
+    {
+        Console.WriteLine("   skipped: no building source (OpenFreeMap did not resolve)");
+    }
+    else
+    {
+    engine.SetBuildingSource(buildingSource.WithDiskCache());
+
+    var suburb = GeoJson.ToMercator(-79.2500, 43.7700);
+    engine.Camera.CenterX = suburb.X;
+    engine.Camera.CenterY = suburb.Y;
+    engine.Camera.Resolution = 0.5;
+    engine.Camera.Pitch = 58;
+    engine.HillshadeStrength = 0;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+
+    int SettledBuildings()
+    {
+        var last = -1; var same = 0;
+        for (var i = 0; i < 6000; i++)
+        {
+            engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+            var now = engine.BuildingTiles.BuildingCount;
+            var busy = engine.BuildingTiles.WorkRemaining || engine.BuildingTiles.InFlight > 0;
+            if (now == last && now > 0 && !busy) { if (++same > 60) break; }
+            else same = 0;
+            last = now;
+            Thread.Sleep(5);
+        }
+        return last;
+    }
+
+    engine.BuildingTiles.Clear();
+    var plainCount = SettledBuildings();
+    var plainPath = RenderTo("gl-buildings-plain");
+
+    var rebuildsBeforeSettle = engine.BuildingTiles.RebuildCount;
+    engine.BuildingColours.Enabled = true;
+    engine.Roofs.Enabled = true;
+    var richCount = SettledBuildings();
+    var rebuildsWhileSettling = engine.BuildingTiles.RebuildCount - rebuildsBeforeSettle;
+    var richPath = RenderTo("gl-buildings-styled");
+    Console.WriteLine($"   OpenGL over a Toronto suburb: {plainCount} buildings plain, {richCount} after,"
+        + $" {engine.BuildingTiles.ClassifiedCount} classified, {engine.BuildingTiles.RoofedCount} roofed");
+
+    failures += Check("OpenGL has the same city standing before and after",
+        richCount > 0 && plainCount > 0 && Math.Abs(richCount - plainCount) < Math.Max(plainCount * 0.05, 20),
+        $"{plainCount} -> {richCount}");
+    // This one carries the styles-survive-a-rebuild fix. Tiles arrive before their elevation
+    // does and are rebuilt from stored footprints, and the classification comes from layers
+    // that rebuild does not re-read. Without carrying it across, this reads 1,930 of 6,509
+    // instead of 6,470 — measured by taking the fix out, which is how the bug was found.
+    Console.WriteLine($"   {rebuildsWhileSettling} tiles rebuilt from stored footprints while settling");
+    failures += Check("tiles really are rebuilt from stored footprints while a city settles",
+        rebuildsWhileSettling > 0, $"{rebuildsWhileSettling} rebuilds");
+    failures += Check("OpenGL classifies most of a suburb, rebuilt tiles included",
+        engine.BuildingTiles.ClassifiedCount > richCount * 0.6,
+        $"{engine.BuildingTiles.ClassifiedCount} of {richCount}");
+    failures += Check("OpenGL builds roofs on a real share of them",
+        engine.BuildingTiles.RoofedCount > richCount * 0.2,
+        $"{engine.BuildingTiles.RoofedCount} of {richCount}");
+
+    var changed = ChangedFraction(plainPath, richPath);
+    Console.WriteLine($"   colouring and roofs change {changed:P1} of the OpenGL frame");
+    failures += Check("and the OpenGL picture actually changes",
+        changed > 0.05, $"{changed:P1} of the frame");
+
+    // Turning terrain off and on again was tried here as a way to force a rebuild. It caused
+    // none — zero, measured — so it proved nothing and has been dropped rather than left
+    // passing. The rebuilds that matter happen while the city settles, above.
+
+    engine.BuildingColours.Enabled = false;
+    engine.Roofs.Enabled = false;
+    engine.SetBuildingSource(null);
+    }
+    engine.HillshadeStrength = shadeWas;
+    (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution, engine.Camera.Pitch) = camWas;
     Volatile.Write(ref dirty, true);
     SettleFully();
 }

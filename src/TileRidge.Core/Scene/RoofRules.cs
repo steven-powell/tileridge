@@ -33,17 +33,32 @@ public sealed class RoofRules
     /// Above this a pitched roof reads as a mistake: an eight-storey block with a gable looks
     /// like a toy, and tall buildings in these tiles are overwhelmingly flat-topped anyway.
     /// </summary>
-    public double MaxHeightMetres { get; set; } = 14;
+    public double MaxHeightMetres
+    {
+        get => _maxHeight;
+        set { if (Math.Abs(value - _maxHeight) < 1e-9) return; _maxHeight = value; Changed?.Invoke(); }
+    }
+    private double _maxHeight = 14;
 
     /// <summary>
     /// Largest footprint to put a roof on, in square metres.
     ///
     /// A warehouse is low and simple too, and a 4,000 square metre gable is a circus tent.
     /// </summary>
-    public double MaxFootprintSquareMetres { get; set; } = 600;
+    public double MaxFootprintSquareMetres
+    {
+        get => _maxFootprint;
+        set { if (Math.Abs(value - _maxFootprint) < 1e-9) return; _maxFootprint = value; Changed?.Invoke(); }
+    }
+    private double _maxFootprint = 600;
 
     /// <summary>Pitch of the roof, in degrees from horizontal.</summary>
-    public double PitchDegrees { get; set; } = 32;
+    public double PitchDegrees
+    {
+        get => _pitch;
+        set { if (Math.Abs(value - _pitch) < 1e-9) return; _pitch = value; Changed?.Invoke(); }
+    }
+    private double _pitch = 32;
 
     /// <summary>
     /// Deepest a roof may be, in metres, however wide the building.
@@ -51,7 +66,12 @@ public sealed class RoofRules
     /// Without it a square footprint gets a pyramid as tall as it is wide: the inset runs to the
     /// middle, and at 32 degrees a 20 metre house would carry a 6 metre roof.
     /// </summary>
-    public double MaxRoofHeightMetres { get; set; } = 4;
+    public double MaxRoofHeightMetres
+    {
+        get => _maxRoofHeight;
+        set { if (Math.Abs(value - _maxRoofHeight) < 1e-9) return; _maxRoofHeight = value; Changed?.Invoke(); }
+    }
+    private double _maxRoofHeight = 4;
 
     /// <summary>
     /// How a building should be built: flat as before, or with a roof of this depth and inset.

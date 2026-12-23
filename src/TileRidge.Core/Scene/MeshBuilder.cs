@@ -161,28 +161,54 @@ public sealed class MeshBuilder
     /// way up and the shaders decide roof from wall by how far up a face points. Without it a
     /// pitched roof gets a share of the window pattern and the lit windows after dark.</para>
     /// </summary>
-    public void AddExtrudedPolygonWithRoof(
+    /// <returns>
+    /// True where a roof was built, false where the outline would not take one and a flat top
+    /// was used instead.
+    ///
+    /// Returned rather than assumed, because the fallback is silent by design and counting the
+    /// rule's yeses instead reported 1,738 roofs on a Toronto suburb where the vertices say at
+    /// most about a thousand were built.
+    /// </returns>
+    public bool AddExtrudedPolygonWithRoof(
         IReadOnlyList<Vector2> ring, float baseZ, float height, float roofHeight, float inset)
     {
-        if (ring.Count < 3 || height <= 0) return;
+        if (ring.Count < 3 || height <= 0) return false;
         if (roofHeight <= 0 || inset <= 0 || roofHeight >= height)
         {
             AddExtrudedPolygon(ring, baseZ, height);
-            return;
+            return false;
         }
 
         var pts = new List<Vector2>(ring);
         if (pts.Count > 1 && Vector2.Distance(pts[0], pts[^1]) < 1e-6f) pts.RemoveAt(pts.Count - 1);
-        if (pts.Count < 3) return;
+        if (pts.Count < 3) return false;
         if (SignedArea(pts) < 0) pts.Reverse();
 
-        var capped = Inset(pts, inset);
+        // Smaller insets before giving up. The asked-for one comes from the whole footprint's
+        // narrow half-width, and an L-shaped house has an arm much narrower than that: the
+        // offset folds there and the whole building fell back to flat. A shallower roof on the
+        // same outline is a far better answer than no roof.
+        List<Vector2>? capped = null;
+        var used = inset;
+        foreach (var scale in RoofInsetAttempts)
+        {
+            used = inset * scale;
+            if (used <= 0.05f) break;
+            capped = Inset(pts, used);
+            if (capped is not null) break;
+        }
         if (capped is null)
         {
-            // Pulled in further than the shape allows, which is the long-thin case taken too
-            // far. A flat top is the honest fallback; a collapsed ring would be a crease.
             AddExtrudedPolygon(ring, baseZ, height);
-            return;
+            return false;
+        }
+        // The roof keeps its pitch as the inset shrinks, so a narrow arm gets a shallower roof
+        // rather than the same ridge balanced on a smaller base.
+        roofHeight *= used / inset;
+        if (roofHeight <= 0.01f)
+        {
+            AddExtrudedPolygon(ring, baseZ, height);
+            return false;
         }
 
         var eave = baseZ + height - roofHeight;
@@ -211,7 +237,11 @@ public sealed class MeshBuilder
         foreach (var (a, b, c) in Triangulate(capped))
             AddTriangle(new(a.X, a.Y, ridge), new(b.X, b.Y, ridge), new(c.X, c.Y, ridge));
         Style = styleWas;
+        return true;
     }
+
+    /// <summary>Fractions of the asked-for inset to try, in order, before settling for a flat top.</summary>
+    private static readonly float[] RoofInsetAttempts = [1f, 0.6f, 0.35f, 0.2f];
 
     /// <summary>
     /// The ring pulled inwards by the same distance everywhere, or null where it cannot be.
@@ -247,8 +277,15 @@ public sealed class MeshBuilder
             result.Add(cur + bisector * (inset / cos));
         }
 
-        // The offset is only valid while the ring keeps its shape. A ring that has turned
-        // inside out, or shrunk away, means the inset was larger than the shape allows.
+        // The offset is only valid while the ring keeps its shape. Area alone is not enough —
+        // a bow tie can have a positive area — so every edge has to still run the way it did.
+        // An edge that has reversed means its two neighbours crossed over it.
+        for (int i = 0; i < pts.Count; i++)
+        {
+            var before = pts[(i + 1) % pts.Count] - pts[i];
+            var after = result[(i + 1) % result.Count] - result[i];
+            if (Vector2.Dot(before, after) <= 0) return null;
+        }
         var area = SignedArea(result);
         if (area <= 0 || area > SignedArea(pts)) return null;
         return result;

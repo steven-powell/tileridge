@@ -605,6 +605,19 @@ public class MainWindow : Window
             finally { writingBack = false; }
         });
 
+        var colourByUse = new CheckBox { Content = "Colour buildings by use", Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
+        colourByUse.ToolTip = UiText.BuildingColoursTip;
+        colourByUse.Checked += (_, _) => _map.Engine.BuildingColours.Enabled = true;
+        colourByUse.Unchecked += (_, _) => _map.Engine.BuildingColours.Enabled = false;
+        var pitchedRoofs = new CheckBox { Content = "Pitched roofs", Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
+        pitchedRoofs.ToolTip = UiText.RoofsTip;
+        pitchedRoofs.Checked += (_, _) => _map.Engine.Roofs.Enabled = true;
+        pitchedRoofs.Unchecked += (_, _) => _map.Engine.Roofs.Enabled = false;
+
+        panel.Group("Buildings", "What the buildings are for, and what shape their tops are.", expanded: false);
+        panel.Add(colourByUse);
+        panel.Add(pitchedRoofs);
+
         panel.Group(UiText.GpuTitle, UiText.GpuTip, expanded: false);
         panel.Add(autoBox);
         panel.Add(msaaBox);

@@ -53,6 +53,16 @@ public static class UiText
         + "the device can do without slowing the map down; quality adds ray-traced shadows where "
         + "it can trace at all. Anything you set afterwards stands.";
 
+    public const string BuildingColoursTip =
+        "Colour each building by what it is for — housing, offices, shops, works, schools — read "
+        + "off the tenants on it and the land under it. Nearly all of a suburb, about a third of a "
+        + "dense centre; the rest keep the colour they had.";
+
+    public const string RoofsTip =
+        "Put pitched roofs on the buildings that look like houses: small, low and simply shaped. "
+        + "There is no roof shape in the data, so this is a rule about size, and it rebuilds the "
+        + "city's tiles when you change it.";
+
     public const string ReadoutTitle = "Readout";
     public const string ReadoutTip =
         "What the renderer did with the last frame, and where the pointer is on the ground.";

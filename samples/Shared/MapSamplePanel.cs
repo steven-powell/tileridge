@@ -242,6 +242,9 @@ public sealed class MapSamplePanel
 
     public MapSamplePanel(ITileRidgeView map) => _map = map;
 
+    /// <summary>Says when the city is rebuilding, which both building switches cause.</summary>
+    private TextBlock? _buildingStatus;
+
     /// <summary>
     /// Builds the panel and lays it over the map. The host supplies the window around it, and
     /// anything only one backend has.
@@ -971,6 +974,28 @@ public sealed class MapSamplePanel
         });
         panel.Add(shadowLabel);
         panel.Add(shadowSlider);
+
+        // ---- what buildings are, and what shape their tops are ---------------
+        panel.Add(Header("Buildings"));
+        var colourByUse = new CheckBox { Content = "Colour by use", Foreground = Brushes.White };
+        ToolTip.SetTip(colourByUse, UiText.BuildingColoursTip);
+        var buildingStatus = Note("");
+        colourByUse.IsCheckedChanged += (_, _) =>
+        {
+            _map.Engine.BuildingColours.Enabled = colourByUse.IsChecked == true;
+            buildingStatus.Text = "rebuilding the city…";
+        };
+        var pitchedRoofs = new CheckBox { Content = "Pitched roofs", Foreground = Brushes.White };
+        ToolTip.SetTip(pitchedRoofs, UiText.RoofsTip);
+        pitchedRoofs.IsCheckedChanged += (_, _) =>
+        {
+            _map.Engine.Roofs.Enabled = pitchedRoofs.IsChecked == true;
+            buildingStatus.Text = "rebuilding the city…";
+        };
+        panel.Add(colourByUse);
+        panel.Add(pitchedRoofs);
+        panel.Add(buildingStatus);
+        _buildingStatus = buildingStatus;
 
         // ---- building facades ----------------------------------------------
         panel.Add(Header("Building facades"));

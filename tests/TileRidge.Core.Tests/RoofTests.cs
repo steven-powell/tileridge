@@ -123,6 +123,30 @@ public class RoofTests
     }
 
     [Fact]
+    public void Building_a_roof_says_whether_it_built_one()
+    {
+        // The fallback to a flat top is silent by design, so counting the rule's yeses instead
+        // of what was built reported 1,738 roofs on a suburb where about a thousand were made.
+        var m = new MeshBuilder();
+        Assert.True(m.AddExtrudedPolygonWithRoof(Rect(12, 9), 0, 9, 2.5f, 3.5f));
+        Assert.False(m.AddExtrudedPolygonWithRoof(Rect(12, 9), 0, 9, 2f, 500f));
+    }
+
+    [Fact]
+    public void A_narrow_arm_gets_a_shallower_roof_rather_than_none()
+    {
+        // An L-shaped house has an arm narrower than the whole footprint's half-width, so the
+        // inset the rule works out folds there. Before the retry the whole building went flat.
+        List<System.Numerics.Vector2> ell =
+        [
+            new(0, 0), new(20, 0), new(20, 6), new(7, 6), new(7, 18), new(0, 18),
+        ];
+        var m = new MeshBuilder();
+        Assert.True(m.AddExtrudedPolygonWithRoof(ell, 0, 9, roofHeight: 2.5f, inset: 4f),
+            "an L-shaped house got no roof at all");
+    }
+
+    [Fact]
     public void An_impossible_inset_falls_back_to_a_flat_top_rather_than_a_crease()
     {
         // Asked to pull the outline further in than it can go. A collapsed ring would be a
