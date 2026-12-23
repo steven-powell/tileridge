@@ -38,6 +38,9 @@ bool buildingsCastShadows = false;
 bool buildingsReceiveShadows = false;
 int presetRefusals = 0;
 int capabilityLies = 0;
+double styleFraction = -1;
+int styleColours = 0;
+bool styleReverts = false;
 long skippedTiles = 0;
 bool stillViewCovered = false, stillViewIdled = false;
 double inlineFramePan = 0, queueFramePan = 0, inlinePerTexture = 0, queuePerTexture = 0;
@@ -730,6 +733,95 @@ var vkPixels = new byte[Width * Height * 4];
 if (scene)
 {
     Console.WriteLine();
+    // ---- colouring buildings by what they are for ----
+    //
+    // Over a Toronto suburb, not the Manhattan view the rest of this file uses. Measured first:
+    // the suburb classifies 99% of its buildings and the dense core 36-39%, and at street level
+    // in the core the few towers filling the screen have no tenant inside their footprint and
+    // sit under an administrative polygon the classifier deliberately ignores. Run there, this
+    // repainted under 0.05% of the frame — the feature working exactly as the data allows, and
+    // a check that said nothing.
+    //
+    // Colouring is switched on before the camera moves, so the tiles arrive classified and
+    // there is no rebuild to wait for: turning it on drops every resident tile, and over
+    // Manhattan only 1,417 of 19,769 buildings had come back twelve seconds later.
+    {
+        Console.WriteLine();
+        Console.WriteLine("--- colouring buildings by what they are ---");
+        var camWas = (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution, engine.Camera.Pitch);
+        engine.Gpu.BuildingFacades = 0f;
+        engine.Gpu.RayTracedShadows = 0f;
+        var shadeWasStyles = engine.TerrainOptions.HillshadeStrength;
+        engine.TerrainOptions.HillshadeStrength = 0.0;
+
+        var suburb = ToMercator(-79.2500, 43.7700);
+        engine.Camera.CenterX = suburb.X;
+        engine.Camera.CenterY = suburb.Y;
+        engine.Camera.Resolution = 1.2;
+        engine.Camera.Pitch = 50;
+        Settle(engine, Width, Height, 60);
+        for (var i = 0; i < 400 && engine.BuildingTiles.WorkRemaining; i++)
+        {
+            engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+            Thread.Sleep(10);
+        }
+        var beforeStyles = new byte[Width * Height * 4];
+        device.Readback(beforeStyles);
+        var buildingsBefore = engine.BuildingTiles.BuildingCount;
+
+        engine.BuildingColours.Enabled = true;
+        for (var i = 0; i < 2000 && engine.BuildingTiles.BuildingCount < buildingsBefore; i++)
+        {
+            engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+            Thread.Sleep(10);
+        }
+        Settle(engine, Width, Height, 30);
+        Console.WriteLine($"  Toronto suburb: {buildingsBefore} buildings before,"
+            + $" {engine.BuildingTiles.BuildingCount} after reclassifying");
+        var coloured = new byte[Width * Height * 4];
+        device.Readback(coloured);
+
+        long moved = 0;
+        var hues = new HashSet<(int, int, int)>();
+        for (var i = 0; i < beforeStyles.Length; i += 4)
+        {
+            if (Math.Abs(beforeStyles[i] - coloured[i]) > 10
+                || Math.Abs(beforeStyles[i + 1] - coloured[i + 1]) > 10
+                || Math.Abs(beforeStyles[i + 2] - coloured[i + 2]) > 10)
+            {
+                moved++;
+                // Quantised, so that shading within one style does not read as another style.
+                hues.Add((coloured[i] / 24, coloured[i + 1] / 24, coloured[i + 2] / 24));
+            }
+        }
+        styleFraction = (double)moved / (Width * Height);
+        styleColours = hues.Count;
+        Console.WriteLine($"  {styleFraction:P1} of the frame changed colour, in {hues.Count} distinct shades");
+        SavePng(coloured, Width, Height, Path.Combine(outDir, "vk-building-styles.png"), flip: false);
+        SavePng(beforeStyles, Width, Height, Path.Combine(outDir, "vk-building-plain.png"), flip: false);
+
+        // And off again returns the city as it was: the palette is a uniform, not something
+        // baked into a mesh that would need rebuilding to undo.
+        engine.BuildingColours.Enabled = false;
+        for (var i = 0; i < 2000 && engine.BuildingTiles.BuildingCount < buildingsBefore; i++)
+        {
+            engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+            Thread.Sleep(10);
+        }
+        Settle(engine, Width, Height, 30);
+        var back = new byte[Width * Height * 4];
+        device.Readback(back);
+        long stillDifferent = 0;
+        for (var i = 0; i < beforeStyles.Length; i += 4)
+            if (Math.Abs(beforeStyles[i] - back[i]) > 10) stillDifferent++;
+        styleReverts = (double)stillDifferent / (Width * Height) < 0.02;
+        Console.WriteLine($"  switched off again: {(double)stillDifferent / (Width * Height):P2} of the frame still differs");
+
+        engine.TerrainOptions.HillshadeStrength = shadeWasStyles;
+        (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution, engine.Camera.Pitch) = camWas;
+        Settle(engine, Width, Height, 60);
+    }
+
     Console.WriteLine("--- building facades ---");
 
     byte[] Shot()
@@ -1295,6 +1387,12 @@ if (scene)
             qualityTraces, qualityTraces ? "shadows on" : "shadows stayed off on a device that can trace");
         failures += Check("a preset turns on the facades this backend draws",
             presetDrawsFacades, presetDrawsFacades ? "facades on" : "facades stayed off on the backend that has them");
+        failures += Check("colouring by what a building is for repaints a real part of the city",
+            styleFraction > 0.03, $"{styleFraction:P1} of the frame changed");
+        failures += Check("and gives it more than one colour, rather than one answer everywhere",
+            styleColours >= 3, $"{styleColours} distinct shades");
+        failures += Check("switching it off puts the city back as it was",
+            styleReverts, styleReverts ? "identical again" : "the city stayed repainted");
         failures += Check("buildings cast ray-traced shadows on the ground",
             buildingsCastShadows, buildingsCastShadows ? "a real part of the street is in shade" : "nothing darkened");
         failures += Check("buildings are shadowed by the buildings next to them",

@@ -192,6 +192,34 @@ Overpass.
 Extrusions over aerial photography double up with the buildings already in the photo, so
 OpenStreetMap or a topographic basemap suits them better.
 
+### Colouring buildings by what they are for
+
+```csharp
+engine.BuildingColours.Enabled = true;
+engine.BuildingColours[BuildingStyle.Industrial] = new ShapeColour(0.86f, 0.76f, 0.36f);
+```
+
+Housing green, offices blue, shops pink, works yellow, schools and hospitals violet — or
+whatever you set. Anything the map cannot place keeps the colour buildings have always had.
+
+There is no building type in the vector tiles: a footprint carries a height, a min-height, a
+colour and a hide flag, and nothing else. So what a building is for is read off the tenants
+standing on it and the land underneath, both of which come out of the same tile already fetched.
+How much that places depends on where you are:
+
+| | buildings classed |
+|---|---|
+| a suburb | 99% |
+| an industrial district | 83–90% |
+| a dense city centre | 36–39% |
+
+Downtown most footprints have no tenant of their own and the only polygon over them says which
+neighbourhood it is, which is not what the building is for.
+
+Turning it on after a city has loaded rebuilds its tiles, because a building carries its style
+in its vertices and only gets one while its tile is decoded. Set it before the map loads and
+there is nothing to rebuild. Classifying costs 1 to 12 ms a tile on top of the decode.
+
 ## The sun
 
 ```csharp

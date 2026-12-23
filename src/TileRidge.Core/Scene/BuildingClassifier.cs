@@ -100,6 +100,21 @@ public static class BuildingClassifier
         var styles = new BuildingStyle[buildings.Count];
         if (buildings.Count == 0) return styles;
 
+        // The land polygons that mean something, each with its bounding box worked out once.
+        var land = new List<(BuildingStyle Style, Vector2[] Ring, float MinX, float MinY, float MaxX, float MaxY)>();
+        foreach (var area in areas)
+        {
+            if (!LandStyles.TryGetValue(area.Class, out var style)) continue;
+            if (area.Ring.Length < 3) continue;
+            float aMinX = area.Ring[0].X, aMaxX = aMinX, aMinY = area.Ring[0].Y, aMaxY = aMinY;
+            foreach (var p in area.Ring)
+            {
+                if (p.X < aMinX) aMinX = p.X; if (p.X > aMaxX) aMaxX = p.X;
+                if (p.Y < aMinY) aMinY = p.Y; if (p.Y > aMaxY) aMaxY = p.Y;
+            }
+            land.Add((style, area.Ring, aMinX, aMinY, aMaxX, aMaxY));
+        }
+
         // A grid over the points, because a dense tile holds 7,000 of them against 5,000
         // footprints and testing every pair is 35 million point-in-polygon tests a tile.
         const int Cell = 256;
@@ -137,16 +152,21 @@ public static class BuildingClassifier
                 }
             }
 
-            if (found == BuildingStyle.Unknown && areas.Count > 0)
+            if (found == BuildingStyle.Unknown && land.Count > 0)
             {
                 // The footprint's middle against the land polygons. Its middle rather than all of
                 // it: a building on the line between two zones belongs to one of them, and which
                 // one matters less than deciding at all.
-                var centre = new Vector2((minX + maxX) / 2, (minY + maxY) / 2);
-                foreach (var area in areas)
+                var cx = (minX + maxX) / 2;
+                var cy = (minY + maxY) / 2;
+                var centre = new Vector2(cx, cy);
+                foreach (var (style, outline, bMinX, bMinY, bMaxX, bMaxY) in land)
                 {
-                    if (!LandStyles.TryGetValue(area.Class, out var style)) continue;
-                    if (!Contains(area.Ring, centre)) continue;
+                    // The box first. Without it this is every building against every polygon,
+                    // and a land polygon has hundreds of vertices: on a Toronto suburb tile that
+                    // was 2,928 footprints by 62 areas and most of the classifier's time.
+                    if (cx < bMinX || cx > bMaxX || cy < bMinY || cy > bMaxY) continue;
+                    if (!Contains(outline, centre)) continue;
                     found = style;
                     break;
                 }
