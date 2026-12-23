@@ -142,6 +142,119 @@ public sealed class MeshBuilder
     }
 
     /// <summary>
+    /// The same walls, with a pitched roof on top instead of a flat cap.
+    ///
+    /// The roof is the footprint pulled inwards by <paramref name="inset"/> and lifted by
+    /// <paramref name="roofHeight"/>, with the gap between the two rings closed by sloping
+    /// quads. On a long rectangle the inset ring collapses towards a line and the result is a
+    /// gable; on a square it stays a small rectangle and the result is hipped. Both come out of
+    /// the same few lines, and — the reason for doing it this way rather than building a roof on
+    /// a bounding box — the eaves are the real footprint, so the roof meets the walls exactly
+    /// however irregular the outline is.
+    ///
+    /// <para>The height is the whole building, as the tiles publish it: the walls stop
+    /// <paramref name="roofHeight"/> short so the ridge lands where the flat cap used to be.
+    /// A roofed building is exactly as tall as an unroofed one.</para>
+    ///
+    /// <para>Roof vertices carry <see cref="RoofBit"/> on top of the current
+    /// <see cref="Style"/>, because a 30-degree slope still has a normal pointing most of the
+    /// way up and the shaders decide roof from wall by how far up a face points. Without it a
+    /// pitched roof gets a share of the window pattern and the lit windows after dark.</para>
+    /// </summary>
+    public void AddExtrudedPolygonWithRoof(
+        IReadOnlyList<Vector2> ring, float baseZ, float height, float roofHeight, float inset)
+    {
+        if (ring.Count < 3 || height <= 0) return;
+        if (roofHeight <= 0 || inset <= 0 || roofHeight >= height)
+        {
+            AddExtrudedPolygon(ring, baseZ, height);
+            return;
+        }
+
+        var pts = new List<Vector2>(ring);
+        if (pts.Count > 1 && Vector2.Distance(pts[0], pts[^1]) < 1e-6f) pts.RemoveAt(pts.Count - 1);
+        if (pts.Count < 3) return;
+        if (SignedArea(pts) < 0) pts.Reverse();
+
+        var capped = Inset(pts, inset);
+        if (capped is null)
+        {
+            // Pulled in further than the shape allows, which is the long-thin case taken too
+            // far. A flat top is the honest fallback; a collapsed ring would be a crease.
+            AddExtrudedPolygon(ring, baseZ, height);
+            return;
+        }
+
+        var eave = baseZ + height - roofHeight;
+        var ridge = baseZ + height;
+
+        for (int i = 0; i < pts.Count; i++)
+        {
+            var p = pts[i];
+            var q = pts[(i + 1) % pts.Count];
+            AddQuad(new(p.X, p.Y, baseZ), new(q.X, q.Y, baseZ), new(q.X, q.Y, eave), new(p.X, p.Y, eave));
+        }
+
+        var styleWas = Style;
+        Style = styleWas + RoofBit;
+        for (int i = 0; i < pts.Count; i++)
+        {
+            var p = pts[i];
+            var q = pts[(i + 1) % pts.Count];
+            var pi = capped[i];
+            var qi = capped[(i + 1) % capped.Count];
+            // One quad from each eave edge up to the matching inset edge. Where the inset ring
+            // has collapsed two vertices onto each other this is a triangle, which AddQuad
+            // handles by its two triangles, one of them degenerate and drawn as nothing.
+            AddQuad(new(p.X, p.Y, eave), new(q.X, q.Y, eave), new(qi.X, qi.Y, ridge), new(pi.X, pi.Y, ridge));
+        }
+        foreach (var (a, b, c) in Triangulate(capped))
+            AddTriangle(new(a.X, a.Y, ridge), new(b.X, b.Y, ridge), new(c.X, c.Y, ridge));
+        Style = styleWas;
+    }
+
+    /// <summary>
+    /// The ring pulled inwards by the same distance everywhere, or null where it cannot be.
+    ///
+    /// Each edge is moved along its inward normal and the new vertex is where the two moved
+    /// edges meet. That is a straight skeleton offset for the convex case, which is all this is
+    /// used for: a roof goes on a simple outline or it does not go on at all.
+    /// </summary>
+    private static List<Vector2>? Inset(List<Vector2> pts, float inset)
+    {
+        var result = new List<Vector2>(pts.Count);
+        for (int i = 0; i < pts.Count; i++)
+        {
+            var prev = pts[(i - 1 + pts.Count) % pts.Count];
+            var cur = pts[i];
+            var next = pts[(i + 1) % pts.Count];
+
+            var d1 = Vector2.Normalize(cur - prev);
+            var d2 = Vector2.Normalize(next - cur);
+            if (!float.IsFinite(d1.X) || !float.IsFinite(d2.X)) return null;
+
+            // Inward is to the left of travel for a counter-clockwise ring.
+            var n1 = new Vector2(-d1.Y, d1.X);
+            var n2 = new Vector2(-d2.Y, d2.X);
+
+            var bisector = n1 + n2;
+            var len = bisector.Length();
+            if (len < 1e-5f) return null;                 // a spike; no sensible offset
+            bisector /= len;
+            // How far along the bisector to travel so that both edges move in by `inset`.
+            var cos = Vector2.Dot(bisector, n1);
+            if (cos < 0.2f) return null;                  // a very sharp corner runs away
+            result.Add(cur + bisector * (inset / cos));
+        }
+
+        // The offset is only valid while the ring keeps its shape. A ring that has turned
+        // inside out, or shrunk away, means the inset was larger than the shape allows.
+        var area = SignedArea(result);
+        if (area <= 0 || area > SignedArea(pts)) return null;
+        return result;
+    }
+
+    /// <summary>
     /// A surface of revolution about the z axis, from a profile of (radius, height) points.
     ///
     /// This is what lets a marker pin need no billboard shader: a shape that is symmetric about

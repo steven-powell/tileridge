@@ -14,6 +14,7 @@ layout(location = 2) in float vFade;
 layout(location = 3) in float vUp;
 layout(location = 4) in vec3 vModel;
 layout(location = 5) in vec3 vWorld;
+layout(location = 6) in float vRoof;
 
 layout(push_constant) uniform ScenePush {
     mat4 viewProj;
@@ -79,7 +80,7 @@ float facade(out vec3 glow)
 {
     glow = vec3(0.0);
     vec3 n = normalize(vNormal);
-    float upness = clamp(n.z, 0.0, 1.0);
+    float upness = max(clamp(n.z, 0.0, 1.0), vRoof);
 
     // Along the wall, in metres. The tangent is the horizontal perpendicular of the wall normal,
     // so this runs left to right across the face whichever way the face points.
@@ -162,7 +163,8 @@ void main()
     // the ground beside it. The floor keeps unlit faces from going black.
     float shade = mix(0.42, 1.0, lit);
 
-    float upness = clamp(n.z, 0.0, 1.0);    // 1 on a flat roof, 0 on a wall
+    // 1 on a flat roof and on a pitched one, 0 on a wall.
+    float upness = max(clamp(n.z, 0.0, 1.0), vRoof);
 
     float occlusion = 1.0;
     float roof = 0.0;

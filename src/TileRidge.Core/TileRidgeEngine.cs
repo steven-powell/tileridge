@@ -324,6 +324,13 @@ public sealed class TileRidgeEngine : IDisposable
         _terrainProvider = new TerrainProvider(TerrainOptions);
         Camera.BoundsChanged = () => InvalidateRequested?.Invoke();
         BuildingTiles = new BuildingTileLayer(OnTileReady);
+        // A roof is geometry, so a tile already built has the wrong one. Dropped and rebuilt
+        // from the disk cache, the way turning the colouring on does.
+        BuildingTiles.Roofs.Changed = () =>
+        {
+            BuildingTiles.Clear();
+            InvalidateRequested?.Invoke();
+        };
         // After BuildingTiles, because the handler below reaches into it. Written the other way
         // round the compiler says so, and a colour set during construction would have thrown.
         // Built, then given its handler, rather than both at once: the handler reads the
@@ -1053,6 +1060,24 @@ public sealed class TileRidgeEngine : IDisposable
     /// a third of a dense city centre; the rest stays the colour it has always been.</para>
     /// </summary>
     public BuildingPalette BuildingColours { get; }
+
+    /// <summary>
+    /// Pitched roofs on the buildings that look like houses, instead of flat tops on everything.
+    ///
+    /// <code>
+    /// engine.Roofs.Enabled = true;
+    /// engine.Roofs.PitchDegrees = 40;    // steeper
+    /// </code>
+    ///
+    /// <para>There is no roof shape in the vector tiles, and in OpenStreetMap itself
+    /// <c>roof:shape</c> is on about 7% of buildings with a third of that saying flat. So the
+    /// choice is made from shape and size: small, low and simple gets a roof. It will be wrong
+    /// about a low flat-roofed office of the right size, and right about a street of houses.</para>
+    ///
+    /// <para>A roof is geometry, so turning this on after a city has loaded rebuilds its
+    /// tiles.</para>
+    /// </summary>
+    public RoofRules Roofs => BuildingTiles.Roofs;
 
     /// <summary>
     /// Have the graphics-card settings chosen to suit the device, once a context exists.

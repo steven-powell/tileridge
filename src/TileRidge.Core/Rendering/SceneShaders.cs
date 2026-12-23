@@ -33,6 +33,7 @@ public static class SceneShaders
         out vec3 vColor;
         out float vFade;
         out float vUp;                        // height of this vertex above its own object's base
+        out float vRoof;                      // 1 on a roof face, 0 on a wall
 
         void main()
         {
@@ -58,6 +59,10 @@ public static class SceneShaders
             // the only way one of them can differ from its neighbours.
             int style = int(mod(aStyle, 128.0));
             vColor = mix(iColor, uStylePalette[style], uStyleColouring * step(0.5, float(style)));
+            // Bit eight of the style says roof. A pitched roof's normal still points most of the
+            // way up, so deciding roof from the normal alone gives a 32-degree slope most but
+            // not all of the roof treatment; this makes it exact.
+            vRoof = step(128.0, aStyle);
             // Metres up the object for anything sized in metres, which is what the shading below
             // wants. Markers are sized in map units instead, and switch that shading off.
             vUp = p.z;
@@ -72,6 +77,7 @@ public static class SceneShaders
         in vec3 vColor;
         in float vFade;
         in float vUp;
+        in float vRoof;
         uniform vec3 uLightDir;
 
         /// Height over which a wall darkens towards its foot. Zero switches it off, which is what
@@ -91,8 +97,9 @@ public static class SceneShaders
             // agrees with the ground beside it. The floor keeps unlit faces from going black.
             float shade = mix(0.42, 1.0, lit);
 
-            // How far this face points up: 1 on a flat roof, 0 on a wall.
-            float upness = clamp(n.z, 0.0, 1.0);
+            // How far this face points up: 1 on a flat roof, 0 on a wall — and 1 on a pitched
+            // roof too, which the normal alone would call part wall.
+            float upness = max(clamp(n.z, 0.0, 1.0), vRoof);
 
             // Everything below is keyed off vUp, which is only in metres for something sized in
             // metres. The marker and traffic passes set uBaseShadeMetres to zero and get none of

@@ -37,6 +37,7 @@ layout(location = 4) out vec3 vModel;
 // Where this vertex ends up, in the same space the acceleration structure is built in, so a
 // shadow ray can start from the surface it is shading.
 layout(location = 5) out vec3 vWorld;
+layout(location = 6) out float vRoof;   // 1 on a roof face, 0 on a wall
 
 void main()
 {
@@ -58,6 +59,10 @@ void main()
     int style = int(mod(aStyle, 128.0));
     float useStyle = palette.colours[0].w * step(0.5, float(style));
     vColor = mix(iColor, palette.colours[style].rgb, useStyle);
+    // Bit eight of the style says roof. A pitched roof's normal still points most of the way
+    // up, so deciding roof from the normal alone would give a 32-degree slope a share of the
+    // window pattern and of the lit windows after dark.
+    vRoof = step(128.0, aStyle);
     vUp = p.z;
     vModel = p;
     float d = length(world);

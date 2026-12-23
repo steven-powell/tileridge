@@ -192,6 +192,27 @@ Overpass.
 Extrusions over aerial photography double up with the buildings already in the photo, so
 OpenStreetMap or a topographic basemap suits them better.
 
+### Pitched roofs
+
+![A Toronto street with hipped roofs on the houses and flat tops on the rest](docs/roofs.png)
+
+```csharp
+engine.Roofs.Enabled = true;
+engine.Roofs.PitchDegrees = 40;            // steeper
+engine.Roofs.MaxHeightMetres = 10;         // only lower buildings
+```
+
+Small, low, simply-shaped buildings get a roof; everything else keeps its flat top. There is no
+roof shape in the tiles, and in OpenStreetMap itself `roof:shape` is on about 7% of buildings
+with a third of that saying "flat", so this is a rule about size and shape rather than data. On a
+Toronto suburb it picks out a little over half the buildings — the ones it passes over are the
+larger and more irregular footprints.
+
+The roof is carved out of the building's height rather than added on top, because the tiles
+publish one height for the whole building. A roofed building is exactly as tall as a flat one.
+Like the colouring, a roof is geometry, so turning this on after a city has loaded rebuilds its
+tiles.
+
 ### Colouring buildings by what they are for
 
 ![A Toronto suburb: housing green, towers blue, retail pink, works yellow, a school violet](docs/building-styles.png)

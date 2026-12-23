@@ -39,6 +39,14 @@ public sealed class BuildingTileLayer : IDisposable
     /// </summary>
     public bool ClassifyBuildings { get; set; }
 
+    /// <summary>
+    /// Which buildings get a pitched roof rather than a flat top, and how steep.
+    ///
+    /// Read while a tile is decoded, so changing it after a city has loaded needs the tiles
+    /// dropped — the same as the styles, and for the same reason: a roof is geometry.
+    /// </summary>
+    public RoofRules Roofs { get; } = new();
+
     /// <summary>A tile's worth of buildings, decoded and ready to become a mesh.</summary>
     private sealed class Decoded
     {
@@ -47,6 +55,9 @@ public sealed class BuildingTileLayer : IDisposable
         public required float[] Vertices { get; init; }
         public required uint[] Indices { get; init; }
         public required int Buildings { get; init; }
+
+        /// <summary>How many of them were given a pitched roof.</summary>
+        public int Roofed { get; init; }
         public required bool NeedsGround { get; init; }
         /// <summary>Kept only while ground is still missing, so the rebuild needs no refetch.</summary>
         public List<TileBuilding>? Footprints { get; init; }
@@ -63,6 +74,7 @@ public sealed class BuildingTileLayer : IDisposable
         public TileKey Key;
         public Extent Extent;
         public int Buildings;
+        public int Roofed;
         public long LastUsed;
         /// <summary>Elevation was not available when this was built, so it will be rebuilt.</summary>
         public bool Provisional;
@@ -152,6 +164,9 @@ public sealed class BuildingTileLayer : IDisposable
     public bool HasSource => _loader is not null;
     public int ResidentTiles => _resident.Count;
     public int BuildingCount { get { int n = 0; foreach (var r in _resident.Values) n += r.Buildings; return n; } }
+
+    /// <summary>How many resident buildings were given a pitched roof rather than a flat top.</summary>
+    public int RoofedCount { get { int n = 0; foreach (var r in _resident.Values) n += r.Roofed; return n; } }
     public int InFlight => _loader?.InFlightCount ?? 0;
     public long RequestCount => _loader?.RequestCount ?? 0;
     public long NotFoundCount => _loader?.NotFoundCount ?? 0;
@@ -263,6 +278,27 @@ public sealed class BuildingTileLayer : IDisposable
     /// arrived can be rebuilt from the footprints it already has, rather than fetched again.
     /// </summary>
     /// <summary>
+    /// The ring in metres rather than map units.
+    ///
+    /// Mercator units stretch with latitude, so a rule about how big a house is has to be asked
+    /// in metres or it means something different in Toronto from Quito.
+    ///
+    /// The buffer is passed in rather than held on this object. It was a field once, for one
+    /// tile's worth of reuse, and tiles are decoded on whatever thread the loader finishes them
+    /// on: two at a time wrote over each other's rings, the rule saw nonsense, and a street of
+    /// houses came out as no buildings at all. A field on a type whose work is not single
+    /// threaded is a bug waiting for a second core.
+    /// </summary>
+    private static IReadOnlyList<Vector2> MetresRing(
+        List<Vector2> into, List<Vector2> ring, double unitsPerMetre)
+    {
+        into.Clear();
+        var inv = (float)(1.0 / Math.Max(unitsPerMetre, 1e-9));
+        foreach (var p in ring) into.Add(p * inv);
+        return into;
+    }
+
+    /// <summary>
     /// Tile-local line coordinates to world Mercator.
     ///
     /// Tile rows run north to south, so y is flipped — the same flip the footprints get, and the
@@ -292,6 +328,9 @@ public sealed class BuildingTileLayer : IDisposable
         bool anyMissing = false;
         int kept = 0;
         var ring = new List<Vector2>();
+        // Local, so two tiles decoding at once cannot share it.
+        var metresRing = new List<Vector2>();
+        int roofed = 0;
 
         // Metres to map units, at this tile's own latitude: a building's height is in metres and
         // the renderer draws in Mercator-stretched units, as everything else here does.
@@ -329,9 +368,20 @@ public sealed class BuildingTileLayer : IDisposable
 
             // Heights go in as map units so the shader's own unitsPerMetre of 1 leaves them alone;
             // the ground term keeps its metres and picks up the exaggeration separately.
-            mesh.AddExtrudedPolygon(ring,
-                baseZ: (float)(building.MinHeightMetres * unitsPerMetre),
-                height: (float)((building.HeightMetres - building.MinHeightMetres) * unitsPerMetre));
+            var baseZ = (float)(building.MinHeightMetres * unitsPerMetre);
+            var tall = (float)((building.HeightMetres - building.MinHeightMetres) * unitsPerMetre);
+
+            // The rule works in metres, because "a house is under fourteen metres and under six
+            // hundred square" means nothing in Mercator units, which stretch with latitude.
+            var roof = Roofs.For(MetresRing(metresRing, ring, unitsPerMetre),
+                building.HeightMetres, building.MinHeightMetres);
+            if (roof is not null) roofed++;
+            if (roof is { } r)
+                mesh.AddExtrudedPolygonWithRoof(ring, baseZ, tall,
+                    roofHeight: (float)(r.RoofHeightMetres * unitsPerMetre),
+                    inset: (float)(r.InsetMetres * unitsPerMetre));
+            else
+                mesh.AddExtrudedPolygon(ring, baseZ, tall);
             kept++;
         }
 
@@ -344,6 +394,7 @@ public sealed class BuildingTileLayer : IDisposable
             Vertices = mesh.Vertices,
             Indices = mesh.Indices,
             Buildings = kept,
+            Roofed = roofed,
             NeedsGround = anyMissing,
             Footprints = anyMissing ? buildings : null,
             TileExtent = tileExtent,
@@ -618,6 +669,7 @@ public sealed class BuildingTileLayer : IDisposable
             Key = decoded.Key,
             Extent = decoded.Extent,
             Buildings = decoded.Buildings,
+            Roofed = decoded.Roofed,
             LastUsed = ++_tick,
             Provisional = decoded.NeedsGround,
             Footprints = decoded.Footprints,

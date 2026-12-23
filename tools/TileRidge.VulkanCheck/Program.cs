@@ -39,6 +39,9 @@ bool buildingsReceiveShadows = false;
 int presetRefusals = 0;
 int capabilityLies = 0;
 double styleFraction = -1;
+double roofFraction = -1, roofShadowFraction = -1;
+bool roofShadowsClean = true;
+bool roofSameCity = false;
 int styleColours = 0;
 bool styleReverts = false;
 long skippedTiles = 0;
@@ -817,6 +820,102 @@ if (scene)
         styleReverts = (double)stillDifferent / (Width * Height) < 0.02;
         Console.WriteLine($"  switched off again: {(double)stillDifferent / (Width * Height):P2} of the frame still differs");
 
+        // ---- and pitched roofs on the same suburb ----
+        //
+        // Every capture here waits for the building layer to come back and stop changing, not
+        // for a number of frames. Turning roofs on drops every resident tile — a roof is
+        // geometry — and the first version of this captured during the rebuild: it reported
+        // 19.6% of the frame changed, which was the city disappearing, not roofs appearing.
+        // A close-up showed the houses as flat pads with no walls at all.
+        int SettledBuildings()
+        {
+            var last = -1; var same = 0;
+            for (var i = 0; i < 8000; i++)
+            {
+                engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+                var now = engine.BuildingTiles.BuildingCount;
+                // InFlight as well as WorkRemaining. WorkRemaining only counts tiles already
+                // decoded and waiting to be built, so during a rebuild there are lulls where
+                // nothing is waiting because everything is still being fetched — and the count
+                // sits still long enough to look settled. That is how a fifth of the city
+                // passed for all of it.
+                var busy = engine.BuildingTiles.WorkRemaining || engine.BuildingTiles.InFlight > 0;
+                if (now == last && now > 0 && !busy) { if (++same > 60) break; }
+                else same = 0;
+                last = now;
+                Thread.Sleep(5);
+            }
+            return last;
+        }
+
+        {
+            engine.Camera.Resolution = 0.25;
+            engine.Camera.Pitch = 62;
+            engine.TerrainOptions.LightAltitudeDegrees = 35;
+            engine.TerrainOptions.LightAzimuthDegrees = 220;
+            engine.TerrainOptions.HillshadeStrength = 0.0;
+            engine.Roofs.Enabled = false;
+            // Cleared first. Without it the flat count is whatever was left resident from the
+            // wider view this block arrives from — 6,509 buildings against the 1,800 this view
+            // actually covers — and the roofed pass, which starts from a clear, looks like a
+            // city that never came back.
+            engine.BuildingTiles.Clear();
+            var flatCount = SettledBuildings();
+            Settle(engine, Width, Height, 30);
+            var closeFlat = new byte[Width * Height * 4];
+            device.Readback(closeFlat);
+            SavePng(closeFlat, Width, Height, Path.Combine(outDir, "vk-roofs-close-flat.png"), flip: false);
+
+            engine.Roofs.Enabled = true;
+            var roofCount = SettledBuildings();
+            Settle(engine, Width, Height, 30);
+            var closeRoofs = new byte[Width * Height * 4];
+            device.Readback(closeRoofs);
+            SavePng(closeRoofs, Width, Height, Path.Combine(outDir, "vk-roofs-close.png"), flip: false);
+
+            long changed = 0;
+            for (var i = 0; i < closeFlat.Length; i += 4)
+                if (Math.Abs(closeFlat[i] - closeRoofs[i]) > 10
+                    || Math.Abs(closeFlat[i + 1] - closeRoofs[i + 1]) > 10
+                    || Math.Abs(closeFlat[i + 2] - closeRoofs[i + 2]) > 10) changed++;
+            roofFraction = (double)changed / (Width * Height);
+            // The same city both times, or the measurement is of a rebuild rather than a roof.
+            roofSameCity = roofCount > 0 && flatCount > 0
+                && Math.Abs(roofCount - flatCount) < Math.Max(flatCount * 0.05, 20);
+            Console.WriteLine($"  pitched roofs close up: {flatCount} buildings flat, {roofCount} after,"
+                + $" {engine.BuildingTiles.RoofedCount} given a roof, {roofFraction:P1} of the frame changed");
+
+            if (context.SupportsRayQuery)
+            {
+                var errorsBefore = context.ValidationErrors;
+                // The per-frame cap on acceleration-structure builds is there to stop a burst
+                // costing a frame; here it only means the shadows arrive over several seconds,
+                // which a capture does not wait for.
+                var capWasRoofs = device.MaxOccluderBuildsPerFrame;
+                device.MaxOccluderBuildsPerFrame = 10000;
+                engine.Gpu.RayTracedShadows = 0.8f;
+                engine.TerrainOptions.LightAltitudeDegrees = 26;
+                Settle(engine, Width, Height, 30);
+                for (var i = 0; i < 300; i++) { engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0); Thread.Sleep(4); }
+                var shadowed = new byte[Width * Height * 4];
+                device.Readback(shadowed);
+                long darker = 0;
+                for (var i = 0; i < closeRoofs.Length; i += 4)
+                    if (closeRoofs[i] - shadowed[i] > 12) darker++;
+                roofShadowFraction = (double)darker / (Width * Height);
+                roofShadowsClean = context.ValidationErrors == errorsBefore;
+                Console.WriteLine($"  roofs with shadows: {roofShadowFraction:P1} darkened,"
+                    + $" {context.ValidationErrors - errorsBefore} validation errors");
+                SavePng(shadowed, Width, Height, Path.Combine(outDir, "vk-roofs-shadowed.png"), flip: false);
+                Console.WriteLine($"  occluders over the roofed suburb: {device.OccluderCount}");
+                device.MaxOccluderBuildsPerFrame = capWasRoofs;
+                engine.Gpu.RayTracedShadows = 0f;
+                engine.TerrainOptions.LightAltitudeDegrees = 45;
+            }
+            engine.Roofs.Enabled = false;
+            SettledBuildings();
+        }
+
         engine.TerrainOptions.HillshadeStrength = shadeWasStyles;
         (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution, engine.Camera.Pitch) = camWas;
         Settle(engine, Width, Height, 60);
@@ -1387,6 +1486,13 @@ if (scene)
             qualityTraces, qualityTraces ? "shadows on" : "shadows stayed off on a device that can trace");
         failures += Check("a preset turns on the facades this backend draws",
             presetDrawsFacades, presetDrawsFacades ? "facades on" : "facades stayed off on the backend that has them");
+        failures += Check("the same city is standing with roofs on and off",
+            roofSameCity, roofSameCity ? "building counts match" : "the city was still rebuilding when it was captured");
+        failures += Check("pitched roofs change the shape of a street of houses",
+            roofFraction > 0.02, $"{roofFraction:P1} of the frame changed");
+        failures += Check("and cast ray-traced shadows without a validation message",
+            roofShadowFraction > 0.01 && roofShadowsClean,
+            roofShadowsClean ? $"{roofShadowFraction:P1} darkened, no messages" : "validation complained");
         failures += Check("colouring by what a building is for repaints a real part of the city",
             styleFraction > 0.03, $"{styleFraction:P1} of the frame changed");
         failures += Check("and gives it more than one colour, rather than one answer everywhere",
