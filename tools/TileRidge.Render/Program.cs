@@ -260,6 +260,10 @@ engine.Gpu.Multisampling = options.Multisampling;
 if (options.Anisotropy is { } aniso) engine.Gpu.Anisotropy = (float)aniso;
 engine.Gpu.GpuTiming = options.GpuTiming;
 engine.Gpu.BuildingFacades = (float)options.Facades;
+// Glass reflects as hard as the samples have it unless the flag says otherwise. Left at the
+// bare default a video of a glass city came out with no reflection in it at all, because
+// nothing here had ever set this.
+engine.Gpu.Reflections = (float)(options.Reflections ?? options.Facades * 0.7);
 engine.Gpu.RayTracedShadows = (float)options.Shadows;
 
 if (options.City is not null)

@@ -74,6 +74,13 @@ public sealed class BuildingTileLayer : IDisposable
         /// moment their ground arrives.
         /// </summary>
         public BuildingStyle[]? Styles { get; init; }
+
+        /// <summary>
+        /// Which footprints belong to the same building, kept beside them for the same reason as
+        /// the styles: it is read out of the tile's hidden outlines, which are not stored, and a
+        /// rebuild without it would put a glass skin on every setback tower whose ground arrived.
+        /// </summary>
+        public BuildingSites? Sites { get; init; }
         public int TileExtent { get; init; }
 
         /// <summary>Roads through this tile, in world Mercator. Null unless streets were asked for.</summary>
@@ -101,6 +108,7 @@ public sealed class BuildingTileLayer : IDisposable
         /// <summary>Held only while provisional; dropped once the tile is built on real ground.</summary>
         public List<TileBuilding>? Footprints;
         public BuildingStyle[]? Styles;
+        public BuildingSites? Sites;
         public int TileExtent;
         public List<Mapsui.MPoint[]>? Streets;
     }
@@ -271,7 +279,15 @@ public sealed class BuildingTileLayer : IDisposable
         if (bytes.Length == 0 || _schema is null) return null;
         if (!TilePyramid.TryGetExtent(_schema, key, out var extent)) return null;
 
-        var buildings = VectorTileReader.ReadBuildings(bytes, out var tileExtent);
+        var outlines = new List<TileSite>();
+        var buildings = VectorTileReader.ReadBuildings(bytes, out var tileExtent, outlines);
+        // Which of those footprints are parts of one building, from the outlines the schema marks
+        // hide_3d. Grouped here, off the GL thread, with everything else about the tile. The rules
+        // are in metres, so the grouping needs the tile's own scale: one tile unit is a different
+        // number of metres at every zoom level and every latitude.
+        var sites = outlines.Count > 0
+            ? new BuildingSites(outlines, buildings, MetresPerTileUnit(extent, tileExtent))
+            : BuildingSites.None;
         // What each building is for, from the tenants and the land in this same tile. Decoded
         // here, off the GL thread, with everything else about the tile; the join is a few
         // milliseconds on a dense tile and would be a stutter on the thread that draws.
@@ -293,7 +309,7 @@ public sealed class BuildingTileLayer : IDisposable
         // roads are still worth having.
         if (buildings.Count == 0 && streets is null) return null;
         if (tileExtent <= 0) tileExtent = 4096;
-        return Build(key, extent, buildings, tileExtent, streets, styles);
+        return Build(key, extent, buildings, tileExtent, sites, streets, styles);
     }
 
     /// <summary>
@@ -312,6 +328,14 @@ public sealed class BuildingTileLayer : IDisposable
     /// houses came out as no buildings at all. A field on a type whose work is not single
     /// threaded is a bug waiting for a second core.
     /// </summary>
+    /// <summary>
+    /// Ground metres to one tile coordinate unit, at this tile's own latitude. The facade rules
+    /// are written in metres, and a tile unit is a different number of them at every zoom level
+    /// and every latitude.
+    /// </summary>
+    private static double MetresPerTileUnit(Extent extent, int tileExtent) =>
+        extent.Width / Math.Max(tileExtent, 1) / MercatorElevation.UnitsPerMetre(extent.CenterY);
+
     private static IReadOnlyList<Vector2> MetresRing(
         List<Vector2> into, List<Vector2> ring, double unitsPerMetre)
     {
@@ -344,6 +368,7 @@ public sealed class BuildingTileLayer : IDisposable
     }
 
     private Decoded? Build(TileKey key, Extent extent, List<TileBuilding> buildings, int tileExtent,
+                           BuildingSites sites,
                            List<Mapsui.MPoint[]>? streets = null, BuildingStyle[]? styles = null)
     {
         var mesh = new MeshBuilder();
@@ -358,6 +383,7 @@ public sealed class BuildingTileLayer : IDisposable
         // Metres to map units, at this tile's own latitude: a building's height is in metres and
         // the renderer draws in Mercator-stretched units, as everything else here does.
         var unitsPerMetre = MercatorElevation.UnitsPerMetre(extent.CenterY);
+        var metresPerTileUnit = MetresPerTileUnit(extent, tileExtent);
         var scaleX = extent.Width / tileExtent;
         var scaleY = extent.Height / tileExtent;
 
@@ -376,16 +402,6 @@ public sealed class BuildingTileLayer : IDisposable
             // because the palette has eight entries and anything above that reads off the end
             // of it.
             var style = styles is not null && index < styles.Length ? styles[index] : BuildingStyle.Unknown;
-            var metres = MetresRing(metresRing, ring, unitsPerMetre);
-            var footprint = Math.Abs(MeshBuilder.SignedArea(metres));
-            var variant = FacadeVariants.For(
-                building.HeightMetres, footprint, building.MinHeightMetres, style);
-            mesh.Style = (float)style % MeshBuilder.StyleCount
-                       + (float)variant * MeshBuilder.VariantScale;
-            // Bays and storeys in map units, because the rings are. The mesh builder divides
-            // each wall into a whole number of them so a pane starts at every corner.
-            mesh.BayMetres = (float)(FacadeVariants.BayMetres(variant) * unitsPerMetre);
-            mesh.StoreyMetres = (float)(FacadeVariants.StoreyMetres(variant) * unitsPerMetre);
 
             ring.Clear();
             double cx = 0, cy = 0;
@@ -399,6 +415,25 @@ public sealed class BuildingTileLayer : IDisposable
             }
             if (ring.Count < 3) continue;
             cx /= ring.Count; cy /= ring.Count;
+
+            // Measured from the building, not from a list the loop happens to have filled. It
+            // used to be taken from `ring` before `ring` was refilled, which read the previous
+            // footprint: every building wore its neighbour's facade, and the first in a tile was
+            // measured as having no area at all. Taking it from `building` makes that impossible
+            // rather than merely fixed.
+            var site = sites.SiteOf(building.Ring);
+            var shape = BuildingSites.Measure(building, metresPerTileUnit) with
+            {
+                SiteFloorplateMetres = site.FloorplateMetres,
+                SiteIsGlass = site.AllGlass,
+            };
+            var variant = FacadeVariants.For(shape, style);
+            mesh.Style = (float)style % MeshBuilder.StyleCount
+                       + (float)variant * MeshBuilder.VariantScale;
+            // Bays and storeys in map units, because the rings are. The mesh builder divides
+            // each wall into a whole number of them so a pane starts at every corner.
+            mesh.BayMetres = (float)(FacadeVariants.BayMetres(variant) * unitsPerMetre);
+            mesh.StoreyMetres = (float)(FacadeVariants.StoreyMetres(variant) * unitsPerMetre);
 
             var ground = sample?.Invoke(cx, cy);
             if (ground is null) anyMissing = true;
@@ -441,6 +476,7 @@ public sealed class BuildingTileLayer : IDisposable
             Classified = classified,
             NeedsGround = anyMissing,
             Footprints = anyMissing ? buildings : null,
+            Sites = anyMissing ? sites : null,
             Styles = anyMissing ? styles : null,
             TileExtent = tileExtent,
             Streets = streets,
@@ -642,6 +678,7 @@ public sealed class BuildingTileLayer : IDisposable
         var extent = stale.Extent;
         var footprints = stale.Footprints!;
         var storedStyles = stale.Styles;
+        var storedSites = stale.Sites ?? BuildingSites.None;
         var tileExtent = stale.TileExtent;
         // The roads have to travel with the rebuild. They were read out of tile bytes that are
         // long gone, so a rebuilt tile that does not carry them forward loses them for good —
@@ -660,7 +697,7 @@ public sealed class BuildingTileLayer : IDisposable
         _ = Task.Run(() =>
         {
             Decoded? rebuilt = null;
-            try { rebuilt = Build(key, extent, footprints, tileExtent, streets, storedStyles); }
+            try { rebuilt = Build(key, extent, footprints, tileExtent, storedSites, streets, storedStyles); }
             catch { /* a rebuild failing must not take the process with it; the tile keeps the mesh it has */ }
 
             lock (_pendingLock)
@@ -720,6 +757,7 @@ public sealed class BuildingTileLayer : IDisposable
             LastUsed = ++_tick,
             Provisional = decoded.NeedsGround,
             Footprints = decoded.Footprints,
+            Sites = decoded.Sites,
             Styles = decoded.Styles,
             TileExtent = decoded.TileExtent,
             Streets = decoded.Streets,

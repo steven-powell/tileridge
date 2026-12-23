@@ -102,8 +102,13 @@ public class FacadeTests
     public void The_variant_comes_from_shape_and_is_refined_by_use(
         double height, double area, double minHeight, BuildingStyle style, FacadeVariant expected)
     {
-        Assert.Equal(expected, FacadeVariants.For(height, area, minHeight, style));
+        Assert.Equal(expected, FacadeVariants.For(Square(height, area, minHeight), style));
     }
+
+    /// <summary>A square footprint of the given area: the plainest outline there is.</summary>
+    private static BuildingShape Square(
+        double height, double area, double minHeight = 0, int slices = 0) =>
+        new(height, minHeight, area, 4 * Math.Sqrt(area), slices);
 
     [Fact]
     public void A_variant_is_chosen_even_when_nothing_classified_the_building()
@@ -113,10 +118,90 @@ public class FacadeTests
         // must never depend on it.
         foreach (var height in new double[] { 4, 9, 20, 45, 120 })
         {
-            var v = FacadeVariants.For(height, 400, 0, BuildingStyle.Unknown);
+            var v = FacadeVariants.For(Square(height, 400), BuildingStyle.Unknown);
             Assert.True(FacadeVariants.BayMetres(v) > 0);
             Assert.True(FacadeVariants.StoreyMetres(v) > 0);
         }
+    }
+
+    [Theory]
+    // Measured from the tiles these rules were designed against, to the metre, including what
+    // the hide_3d outline around each building says about it. Named cases, because every other
+    // check here is relative and a relative check passed a whole session with Fresnel inverted.
+    //
+    // The CN Tower, Toronto. The tile publishes no outline around it, so there is no site: shaft,
+    // one of the three legs, and two antenna segments. None has a storey in it.
+    [InlineData(440, 0, 281, 63, 0, false, FacadeVariant.Mast)]      // the shaft, ground to pod
+    [InlineData(330, 0, 149, 55, 0, false, FacadeVariant.Mast)]      // a leg
+    [InlineData(530, 505, 38, 23, 0, false, FacadeVariant.Mast)]     // the antenna, 25 m at 505
+    [InlineData(457, 440, 413, 73, 0, false, FacadeVariant.Mast)]    // the widest antenna segment
+    // The Bank of America Tower, New York, 2009: slabs and fins from the pavement, no tier above
+    // the ground anywhere in it, tallest floorplate 240 m. The whole thing wears one skin.
+    [InlineData(240, 0, 1098, 127, 240, true, FacadeVariant.Glass)]  // a shaft
+    [InlineData(236, 0, 1031, 136, 240, true, FacadeVariant.Glass)]  // the other shaft
+    [InlineData(257, 0, 274, 73, 240, true, FacadeVariant.Glass)]    // a facet, as slender as a mast
+    [InlineData(245, 0, 225, 65, 240, true, FacadeVariant.Glass)]    // and another
+    [InlineData(366, 0, 26, 20, 240, true, FacadeVariant.Mast)]      // the spire, clear above it all
+    [InlineData(30, 0, 3843, 419, 240, true, FacadeVariant.CurtainWall)]  // the podium is not the tower
+    // 30 Hudson Yards, New York, 2019.
+    [InlineData(395, 0, 1562, 157, 395, true, FacadeVariant.Glass)]
+    // The Empire State Building, 1931. Its two ground-rising parts are the same shape as a modern
+    // tower and nothing about them alone says otherwise; what says otherwise is the six
+    // floorplate-sized tiers stacked above them, which make the whole site not glass.
+    [InlineData(330, 0, 769, 113, 330, false, FacadeVariant.CurtainWall)]
+    [InlineData(320, 0, 1157, 121, 330, false, FacadeVariant.CurtainWall)]
+    [InlineData(444, 330, 56, 30, 330, false, FacadeVariant.Mast)]   // its own mast
+    public void Named_buildings_get_the_facade_they_were_measured_for(
+        double height, double minHeight, double area, double perimeter,
+        double siteFloorplate, bool siteIsGlass, FacadeVariant expected)
+    {
+        var shape = new BuildingShape(height, minHeight, area, perimeter, siteFloorplate, siteIsGlass);
+        Assert.Equal(expected, FacadeVariants.For(shape, BuildingStyle.Unknown));
+    }
+
+    [Fact]
+    public void A_stadium_roof_is_not_a_glass_tower()
+    {
+        // Eighteen storeys high, six thousand square metres on the ground and round enough to
+        // pass every other test. Without a lower bound on how tall it is for its base, a dome
+        // came out mirror-glazed.
+        var dome = new BuildingShape(63, 0, 6424, 290);
+        Assert.NotEqual(FacadeVariant.Glass, FacadeVariants.For(dome, BuildingStyle.Unknown));
+    }
+
+    [Fact]
+    public void A_mast_stays_a_mast_whatever_the_classifier_says_about_it()
+    {
+        // The classifier only runs with the colour switch on. If the mast test sat below it, the
+        // CN Tower would grow windows the moment someone turned colouring on.
+        var shaft = new BuildingShape(440, 0, 281, 63, 0);
+        foreach (var style in Enum.GetValues<BuildingStyle>())
+            Assert.Equal(FacadeVariant.Mast, FacadeVariants.For(shaft, style));
+    }
+
+    [Fact]
+    public void A_glazed_fin_is_not_mistaken_for_a_mast()
+    {
+        // As slender as a mast and nowhere near as plain: these are the facets of the Bank of
+        // America Tower, measured. A blank stripe down the face of a glass tower is worse than
+        // a window grid on it.
+        foreach (var (h, area, perim) in new[] { (279.0, 175.0, 70.0), (262.0, 305.0, 117.0) })
+            Assert.NotEqual(
+                FacadeVariant.Mast,
+                FacadeVariants.For(new BuildingShape(h, 0, area, perim, 0), BuildingStyle.Unknown));
+    }
+
+    [Fact]
+    public void A_thin_slice_high_up_is_not_counted_as_eighteen_floors()
+    {
+        // The CN Tower's observation decks are 8 to 22 metres thick and sit 330 metres up.
+        // Measured from the ground they are a hundred storeys; measured from their own underside
+        // they are two or three, which is what they are.
+        foreach (var (h, min, area, perim) in
+                 new[] { (370.0, 360.0, 1146.0, 120.0), (338.0, 330.0, 1400.0, 133.0) })
+            Assert.NotEqual(
+                FacadeVariant.Glass,
+                FacadeVariants.For(new BuildingShape(h, min, area, perim, 0), BuildingStyle.Unknown));
     }
 
     [Fact]

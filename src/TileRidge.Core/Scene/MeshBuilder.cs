@@ -385,6 +385,24 @@ public sealed class MeshBuilder
     }
 
     /// <summary>
+    /// The length of a closed ring, in whatever units its points are in. Used with the area to
+    /// tell a plain outline from a sliver: the two together give compactness, which is what
+    /// separates a tower's shaft from its glazed fins.
+    /// </summary>
+    public static float Perimeter(IReadOnlyList<Vector2> ring)
+    {
+        if (ring.Count < 2) return 0f;
+        double total = 0;
+        for (int i = 0; i < ring.Count; i++)
+        {
+            var a = ring[i];
+            var b = ring[(i + 1) % ring.Count];
+            total += Math.Sqrt((double)(b.X - a.X) * (b.X - a.X) + (double)(b.Y - a.Y) * (b.Y - a.Y));
+        }
+        return (float)total;
+    }
+
+    /// <summary>
     /// A surface of revolution about the z axis, from a profile of (radius, height) points.
     ///
     /// This is what lets a marker pin need no billboard shader: a shape that is symmetric about

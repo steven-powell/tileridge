@@ -58,14 +58,14 @@ public sealed class BuildingPalette
 
     private readonly ShapeColour[] _colours =
     [
-        new(0.78f, 0.76f, 0.73f),   // unknown: the colour buildings have always been
+        new(0.87f, 0.84f, 0.78f),   // unknown: pale stone, which is most of a city
         new(0.56f, 0.72f, 0.50f),   // residential, green
         new(0.42f, 0.58f, 0.78f),   // commercial, blue
         new(0.84f, 0.52f, 0.60f),   // retail, pink
         new(0.86f, 0.76f, 0.36f),   // industrial, yellow
         new(0.70f, 0.62f, 0.82f),   // civic, violet
-        new(0.78f, 0.76f, 0.73f),   // spare
-        new(0.78f, 0.76f, 0.73f),   // spare
+        new(0.87f, 0.84f, 0.78f),   // spare
+        new(0.87f, 0.84f, 0.78f),   // spare
     ];
 
     /// <summary>Reads or sets the colour for one style.</summary>

@@ -2216,6 +2216,71 @@ engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
     // none — zero, measured — so it proved nothing and has been dropped rather than left
     // passing. The rebuilds that matter happen while the city settles, above.
 
+    // --- downtown: the all-glass skin, and the shaft with nothing on it ---
+    //
+    // The suburb above has neither. Both of the things this section is for live in a city
+    // centre: a tower tall and plain enough to be built of glass, and the CN Tower, which is
+    // 440 metres of concrete with no storey in it anywhere.
+    {
+        // Centred on the CN Tower, so it cannot wander out of frame as the view is tuned, with
+        // the financial district standing behind it along this bearing.
+        var tower = GeoJson.ToMercator(-79.3871, 43.6426);
+        engine.Camera.CenterX = tower.X;
+        engine.Camera.CenterY = tower.Y;
+        engine.Camera.Resolution = 1.1;
+        engine.Camera.Pitch = 68;
+        engine.Camera.Bearing = 215;
+        engine.BuildingColours.Enabled = false;   // the palette would colour over the glass tint
+        engine.Gpu.BuildingFacades = 1f;
+        engine.Gpu.Reflections = 0.7f;
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+        SettledBuildings();
+        var downtownPath = RenderTo("gl-downtown-glass");
+
+        // Glass is cool and stone is warm, and nothing else in this frame is cool: the basemap
+        // under a city centre is grey and pink, and the sky is above the skyline rather than in
+        // it. Counting blue-over-red pixels is therefore a count of glass wall on screen.
+        var coolPixels = CoolPixels(downtownPath);
+        Console.WriteLine($"   {coolPixels} pixels of cool glass in the downtown frame");
+        failures += Check("an all-glass tower reads as glass, not as another stone box",
+            coolPixels > 20000, $"{coolPixels} cool pixels");
+
+        // And the CN Tower has no windows on it. Measured as how much the picture changes from
+        // one row to the next down a strip of the shaft, against the same figure over the
+        // building pixels of the whole frame — which is full of window grids, so it is high.
+        // Self-calibrating, so it does not depend on this frame's exposure.
+        var unitsHere = MercatorElevation.UnitsPerMetre(engine.Camera.CenterY);
+        var shaft = new TileRidge.Camera.GroundProjector(engine.Camera);
+        var (tx, ty, towerVisible) = shaft.ToScreen(tower.X, tower.Y, 230 * unitsHere);
+        Console.WriteLine($"   the CN Tower shaft projects to ({tx:F0}, {ty:F0}) visible={towerVisible}");
+        failures += Check("the CN Tower is in the downtown frame",
+            towerVisible && tx > 20 && tx < width - 20 && ty > 20 && ty < height - 20,
+            $"({tx:F0}, {ty:F0}) in {width}x{height}");
+        if (towerVisible)
+        {
+            var onShaft = RowRoughness(downtownPath, (int)tx - 4, (int)ty - 90, 9, 180, out var shaftPixels);
+            var onCity = RowRoughness(downtownPath, 0, 0, width, height, out _);
+            Console.WriteLine($"   row-to-row roughness: shaft {onShaft:F2} over {shaftPixels} pixels,"
+                + $" whole frame {onCity:F2}");
+            // The pixel count is asserted as well as the roughness. A strip that fell off the
+            // edge of the frame measures nothing, and nothing is smoother than concrete: this
+            // check passed on an empty rectangle before the count was here.
+            failures += Check("the CN Tower's shaft has no floors drawn on it",
+                shaftPixels > 1000 && onShaft < onCity * 0.5,
+                $"shaft {onShaft:F2} over {shaftPixels} px, against {onCity:F2} for the frame");
+        }
+
+        engine.Gpu.BuildingFacades = 0f;
+        engine.Gpu.Reflections = 0f;
+        engine.Camera.Resolution = 0.5;
+        engine.Camera.Pitch = 58;
+        engine.Camera.CenterX = suburb.X;
+        engine.Camera.CenterY = suburb.Y;
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+    }
+
     engine.BuildingColours.Enabled = false;
     engine.Roofs.Enabled = false;
     engine.SetBuildingSource(null);
@@ -2710,6 +2775,49 @@ static double LongAxisDegrees(string a, string b)
 /// Pixels that are warmer in <paramref name="b"/> than in <paramref name="a"/>: a lit window,
 /// rather than anything that merely got brighter.
 /// </summary>
+/// <summary>
+/// Pixels whose blue beats their red by a clear margin: glass, in a frame of stone and tarmac.
+/// </summary>
+static long CoolPixels(string path)
+{
+    using var b = SKBitmap.Decode(path);
+    if (b is null) return 0;
+    long cool = 0;
+    for (int y = 0; y < b.Height; y++)
+        for (int x = 0; x < b.Width; x++)
+        {
+            var p = b.GetPixel(x, y);
+            // Bright enough to be a lit wall rather than a shadow, and clearly blue of grey.
+            if (p.Blue > p.Red + 14 && p.Blue > 70) cool++;
+        }
+    return cool;
+}
+
+/// <summary>
+/// Mean absolute difference between one row of a rectangle and the next, in grey levels. A wall
+/// of windows alternates dark glass with light slab every few rows and scores high; a shaft of
+/// concrete scores near nothing.
+/// </summary>
+static double RowRoughness(string path, int x0, int y0, int w, int h, out long samples)
+{
+    samples = 0;
+    using var b = SKBitmap.Decode(path);
+    if (b is null) return 0;
+    x0 = Math.Max(0, x0); y0 = Math.Max(0, y0);
+    int x1 = Math.Min(b.Width, x0 + w), y1 = Math.Min(b.Height, y0 + h);
+    long total = 0, n = 0;
+    for (int y = y0; y + 1 < y1; y++)
+        for (int x = x0; x < x1; x++)
+        {
+            var p = b.GetPixel(x, y);
+            var q = b.GetPixel(x, y + 1);
+            int a = (p.Red + p.Green + p.Blue) / 3, c = (q.Red + q.Green + q.Blue) / 3;
+            total += Math.Abs(a - c); n++;
+        }
+    samples = n;
+    return n == 0 ? 0 : (double)total / n;
+}
+
 static long WarmerPixels(string a, string b)
 {
     using var ba = SKBitmap.Decode(a);

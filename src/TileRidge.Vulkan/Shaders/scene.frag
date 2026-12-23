@@ -151,8 +151,14 @@ float facade(float upness, out vec3 glow, out float glass)
     // is still glass: a distant tower has to keep its sheen, or a skyline loses exactly
     // the thing that makes it read as glass. Fall back to the variant's glass fraction.
     float wideFar = step(0.5, vVariant) * (1.0 - step(1.5, vVariant));
-    float blankFar = step(2.5, vVariant);
-    float farGlass = mix(mix(0.42, 0.74, wideFar), 0.10, blankFar) * (1.0 - upness);
+    float blankFar = step(2.5, vVariant) * (1.0 - step(3.5, vVariant));
+    float sheetFar = step(3.5, vVariant) * (1.0 - step(4.5, vVariant));
+    float mastFar = step(4.5, vVariant);
+    float farGlass = mix(0.42, 0.74, wideFar);
+    farGlass = mix(farGlass, 0.10, blankFar);
+    farGlass = mix(farGlass, 0.95, sheetFar);   // an all-glass tower is glass all over
+    farGlass = mix(farGlass, 0.00, mastFar);    // a shaft has no glass at all
+    farGlass *= (1.0 - upness);
     if (detail <= 0.001) { glass = farGlass; return 1.0; }
 
     // ---- roofs ----
@@ -168,9 +174,14 @@ float facade(float upness, out vec3 glow, out float glass)
 
     // How much of the bay is glass, and how tall the glass is, by variant:
     // 0 domestic, 1 curtain wall, 2 tall, 3 blank.
+    // 0 domestic, 1 curtain wall, 2 tall, 3 blank, 4 all-glass, 5 mast. Every mask is
+    // bounded above as well as below: an open-ended step for the last one meant the two
+    // variants added after it inherited whatever the last one did.
     float wide = step(0.5, vVariant) * (1.0 - step(1.5, vVariant));   // 1 on curtain wall
     float tall = step(1.5, vVariant) * (1.0 - step(2.5, vVariant));   // 1 on tall
-    float blank = step(2.5, vVariant);                                 // 1 on blank
+    float blank = step(2.5, vVariant) * (1.0 - step(3.5, vVariant));  // 1 on blank
+    float sheet = step(3.5, vVariant) * (1.0 - step(4.5, vVariant));  // 1 on all-glass
+    float mast = step(4.5, vVariant);                                  // 1 on a shaft
 
     float uLo = mix(0.17, 0.06, wide);
     float uHi = mix(0.83, 0.94, wide);
@@ -184,6 +195,12 @@ float facade(float upness, out vec3 glow, out float glass)
     float window = band(uf, uLo, uHi, pxU) * band(vf, vLo, vHi, pxV);
     // A works has almost no glass: one high strip rather than a grid.
     window = mix(window, band(vf, 0.62, 0.80, pxV) * band(uf, 0.1, 0.9, pxU) * 0.6, blank);
+    // A curtain wall of the kind built since about 1970 is not a wall with windows in it.
+    // It is a glazed skin: glass across almost the whole bay and almost the whole storey,
+    // with only a slim mullion at each bay edge and a thin spandrel line at each floor.
+    window = mix(window, band(uf, 0.06, 0.94, pxU) * band(vf, 0.05, 0.98, pxV), sheet);
+    // A shaft, a leg or an antenna has no storeys, so it has no windows either.
+    window = mix(window, 0.0, mast);
 
     // The floor slab between storeys: a slightly lighter band at the bottom of each.
     float slab = band(vf, 0.02, 0.14, pxV);
@@ -193,11 +210,25 @@ float facade(float upness, out vec3 glow, out float glass)
 
     // Glass is darker than the wall by day and varies pane to pane, which is most of
     // what makes a facade read as a facade rather than a grid drawn on a box.
-    float glassTone = mix(0.34, 0.62, paneHash(pane + vec2(11.0, 7.0)));
-    glassTone = mix(glassTone, mix(0.22, 0.44, paneHash(pane + vec2(3.0, 2.0))), wide);
+    float glassTone = mix(0.48, 0.72, paneHash(pane + vec2(11.0, 7.0)));
+    glassTone = mix(glassTone, mix(0.36, 0.58, paneHash(pane + vec2(3.0, 2.0))), wide);
     float wallFactor = mix(1.0, glassTone, window)
                      * mix(1.0, 1.08, slab)
                      * grain;
+
+    // An all-glass skin instead: barely any variation pane to pane, because a curtain
+    // wall is one specification of glass and what changes across it is what it reflects,
+    // not what it is. The mullions and spandrels are the dark part, not the glass.
+    float sheetTone = mix(0.76, 0.90, paneHash(pane + vec2(17.0, 23.0)));
+    float sheetFactor = mix(0.52, sheetTone, window);
+    wallFactor = mix(wallFactor, sheetFactor, sheet);
+
+    // And a shaft: nothing but its own material, streaked the way board-marked concrete
+    // is, with no floor band anywhere — a mast has no floors to band.
+    float mastFactor = mix(0.93, 1.06,
+        paneHash(vec2(floor(cell.x * 2.0), floor(cell.y * 0.25)) + vec2(31.0, 13.0)));
+    wallFactor = mix(wallFactor, mastFactor, mast);
+
     wallFactor = mix(1.0, wallFactor, detail);
 
     // After dark, some windows are on: a warm light, only where there is glass, and
@@ -205,7 +236,11 @@ float facade(float upness, out vec3 glow, out float glass)
     float night = 1.0 - clamp(pc.fade.z, 0.0, 1.0);
     if (night > 0.01)
     {
-        float lit = step(mix(0.72, 0.55, wide), paneHash(pane + vec2(3.0, 19.0)));
+        // One cell of a glazed skin is a bay by a storey, which is a window-sized
+        // piece of it; more of them are lit than on a punched facade, because a lit
+        // office floor shows through the whole bay rather than through one opening.
+        float lit = step(mix(mix(0.72, 0.55, wide), 0.48, sheet),
+                         paneHash(pane + vec2(3.0, 19.0)));
         float brightness = mix(0.35, 1.0, paneHash(pane + vec2(29.0, 5.0)));
         // (1 - upness), because a flat roof has no windows in it.
         glow = vec3(1.0, 0.84, 0.58)
@@ -219,6 +254,20 @@ float facade(float upness, out vec3 glow, out float glass)
     return mix(wallFactor, roofFactor, upness);
 }
 
+/// A cool cast on an all-glass skin and nothing at all on anything else.
+///
+/// Glass is not stone. The green-blue of float glass is most of why a tower built in
+/// 2010 reads as one beside a tower faced in limestone, and a tint is the only way to
+/// say that here: the colour itself belongs to the palette, which is about what a
+/// building is for rather than what it is made of.
+/// Walls only: the top of a glass tower is a mechanical deck, not a window, and a
+/// blue roof on every tower in a city is the one place this reads as a mistake.
+vec3 facadeTint(float upness)
+{
+    float sheet = step(3.5, vVariant) * (1.0 - step(4.5, vVariant));
+    return mix(vec3(1.0), vec3(0.80, 0.93, 1.06), sheet * (1.0 - upness));
+}
+
 /// What a ray leaving the surface sees, when nothing is in its way.
 ///
 /// Built from the colour behind the map rather than from an invented blue, because that
@@ -229,15 +278,21 @@ float facade(float upness, out vec3 glow, out float glass)
 vec3 environment(vec3 dir)
 {
     float up = clamp(dir.z, 0.0, 1.0);
-    // Haze: the same hue, lifted towards white, strongest along the horizon.
-    vec3 haze = mix(palette.sky.rgb, vec3(1.0), 0.32);
-    vec3 env = mix(haze, palette.sky.rgb * 1.6, pow(up, 0.65));
+    float day = clamp(pc.fade.z, 0.0, 1.0);
+    // What glass reflects by day is daylight, not the colour behind the map. That colour
+    // is a night sky, and reflecting it made a mirrored tower darker than a painted one:
+    // the more reflective the glass, the duller the city, which is the opposite of the
+    // point. So the reflected sky is the backdrop lifted towards a daylit one by however
+    // much daylight there is, and at dusk it returns to the backdrop and agrees with it.
+    vec3 zenith = mix(palette.sky.rgb, vec3(0.30, 0.47, 0.76), 0.88 * day);
+    vec3 haze = mix(mix(palette.sky.rgb, vec3(1.0), 0.32), vec3(0.78, 0.85, 0.94), 0.88 * day);
+    vec3 env = mix(haze, zenith, pow(up, 0.65));
     // The sun's own disc, broad and soft: a sheet of glass turned towards it goes bright
     // across the whole pane rather than at one point.
     float toSun = max(dot(dir, pc.light.xyz), 0.0);
     env += vec3(1.0, 0.93, 0.80) * pow(toSun, 48.0) * 1.6;
     env += vec3(1.0, 0.95, 0.86) * pow(toSun, 6.0) * 0.30;
-    return env * clamp(pc.fade.z, 0.0, 1.0);
+    return env * day;
 }
 
 void main()
@@ -249,7 +304,8 @@ void main()
     if (lit > 0.0) lit *= sunlight(n);
     // Lit by the same direction as the terrain hillshade, so a wall facing the light agrees with
     // the ground beside it. The floor keeps unlit faces from going black.
-    float shade = mix(0.42, 1.0, lit);
+    float ambient = mix(0.42, 0.50, step(0.001, pc.light.w));
+    float shade = mix(ambient, 1.0, lit);
 
     // 1 on a flat roof and on a pitched one, 0 on a wall.
     float upness = max(clamp(n.z, 0.0, 1.0), vRoof);
@@ -261,7 +317,7 @@ void main()
         // Ambient occlusion at the foot of a wall, and roofs read lighter than walls with a
         // height cue on top. Switched off for markers and traffic, which are not buildings.
         float ramp = clamp(vUp / pc.light.w, 0.0, 1.0);
-        occlusion = mix(mix(0.58, 1.0, ramp), 1.0, upness);
+        occlusion = mix(mix(0.64, 1.0, ramp), 1.0, upness);
         roof = upness * (0.05 + 0.11 * clamp(vUp / 80.0, 0.0, 1.0));
     }
 
@@ -278,7 +334,11 @@ void main()
         glass = gl * pc.fade.w;
     }
 
-    vec3 surface = vColor * (shade * occlusion + roof) * detail;
+    // The tint applies only where the facade does, so that with facades off this is
+    // exactly the colour it always was — which the two backends are compared on.
+    vec3 tint = mix(vec3(1.0), facadeTint(upness),
+                    clamp(pc.fade.w, 0.0, 1.0) * step(0.001, pc.light.w));
+    vec3 surface = vColor * tint * (shade * occlusion + roof) * detail;
 
     // Reflection. Only on glass, and only as much of it as the angle gives: a pane seen face on
     // is mostly transparent and shows the room behind, while the same pane seen along the wall
@@ -300,7 +360,11 @@ void main()
             // why a glass tower is a mirror from across the street and a house window
             // is not. Without the distinction the towers this is for barely change.
             float coated = step(0.5, vVariant) * (1.0 - step(1.5, vVariant));
+            float sheet = step(3.5, vVariant) * (1.0 - step(4.5, vVariant));
             float f0 = mix(0.04, 0.10, coated);
+            // An all-glass tower is a mirror, not a window: this is the one variant
+            // where raising it cannot wash out a window grid, because it has none.
+            f0 = mix(f0, 0.34, sheet);
             float fresnel = f0 + (1.0 - f0) * pow(1.0 - cosA, 5.0);
             vec3 env = environment(reflect(-v, fn));
             // What the glass is pointed at, where this card can ask. A pane facing another

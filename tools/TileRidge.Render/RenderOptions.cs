@@ -157,6 +157,12 @@ public sealed class RenderOptions
     /// <summary>Procedural windows and floor bands on the buildings, 0 to 1. Vulkan only.</summary>
     public double Facades { get; private set; }
 
+    /// <summary>
+    /// How strongly glass reflects, 0 to 1. Null follows the facades, which is what the samples
+    /// do: there is no glass to reflect with until the facades are drawn.
+    /// </summary>
+    public double? Reflections { get; private set; }
+
     /// <summary>Ray-traced cast shadows, 0 to 1. Vulkan with ray query only.</summary>
     public double Shadows { get; private set; }
 
@@ -276,6 +282,7 @@ public sealed class RenderOptions
                 case "--anisotropy": o.Anisotropy = Number("--anisotropy"); break;
                 case "--no-anisotropy": o.Anisotropy = 1; break;
                 case "--facades": o.Facades = Number("--facades"); break;
+                case "--reflections": o.Reflections = Number("--reflections"); break;
                 case "--shadows": o.Shadows = Number("--shadows"); break;
                 case "--gpu-time": o.GpuTiming = true; break;
                 case "--best-effort": o.BestEffort = true; break;
@@ -321,6 +328,7 @@ public sealed class RenderOptions
         if (o.Multisampling is not (0 or 1 or 2 or 4 or 8 or 16))
             throw new ArgumentException($"--msaa wants 0, 2, 4, 8 or 16; got {o.Multisampling}");
         if (o.Facades is < 0 or > 1) throw new ArgumentException("--facades wants 0 to 1");
+        if (o.Reflections is < 0 or > 1) throw new ArgumentException("--reflections wants 0 to 1");
         if (o.Shadows is < 0 or > 1) throw new ArgumentException("--shadows wants 0 to 1");
         if (o.Hillshade is < 0 or > 1) throw new ArgumentException("--hillshade wants 0 to 1");
         if (o.Anisotropy is < 1 or > 16) throw new ArgumentException("--anisotropy wants 1 to 16");
@@ -431,6 +439,7 @@ public sealed class RenderOptions
           --anisotropy N       1 to 16; the engine's own default is 8
           --no-anisotropy      turn it off, which is the same as --anisotropy 1
           --facades N          windows and floor bands on the buildings, 0 to 1
+          --reflections N      how strongly glass reflects, 0 to 1; follows --facades
           --shadows N          ray-traced cast shadows, 0 to 1 (Vulkan with ray query)
           --gpu-time           report the card's own frame timing
           --validate           Vulkan validation layers; needs the Vulkan SDK

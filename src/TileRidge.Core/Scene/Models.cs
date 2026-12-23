@@ -84,5 +84,5 @@ public static class Models
     ];
 
     /// <summary>Building walls. Deliberately plain: the basemap under them carries the detail.</summary>
-    public static readonly (float R, float G, float B) BuildingColour = (0.78f, 0.76f, 0.73f);
+    public static readonly (float R, float G, float B) BuildingColour = (0.87f, 0.84f, 0.78f);
 }

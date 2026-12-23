@@ -202,7 +202,9 @@ public sealed class CityScene
             // as metres too. Nothing classified these buildings, so the variant comes from
             // their shape alone, which is what it is designed to do.
             var ring = new List<Vector2>(f.Ring);
-            var variant = FacadeVariants.For(f.Height, Math.Abs(MeshBuilder.SignedArea(ring)), 0,
+            var variant = FacadeVariants.For(
+                new BuildingShape(f.Height, 0, Math.Abs(MeshBuilder.SignedArea(ring)),
+                    MeshBuilder.Perimeter(ring), 0),
                 BuildingStyle.Unknown);
             mesh.Style = (float)variant * MeshBuilder.VariantScale;
             mesh.BayMetres = FacadeVariants.BayMetres(variant);

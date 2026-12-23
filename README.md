@@ -272,16 +272,38 @@ approaches the size of a pixel, so a distant city is a flat wall rather than a s
 Each wall carries a whole number of bays and storeys, worked out when the mesh is built, so a
 window starts at every corner and ends at the one opposite.
 
-Buildings do not all wear the same facade. The variant comes from height, footprint and whether
-the building starts above the ground, and `BuildingColours` refines it where the classifier
-placed the building — but never depends on it.
+Buildings do not all wear the same facade. The variant comes from the footprint and the heights
+the tile published — how tall, how big on the ground, how plain the outline, and how the
+building is put together — and `BuildingColours` refines it where the classifier placed the
+building, but never depends on it.
 
-| variant | what it looks like |
-|---|---|
-| domestic | punched windows in a small grid: houses, shops, small blocks |
-| curtain wall | wide bands of glass between floor slabs: offices, apartment towers |
-| tall | tall narrow windows with a lot of wall between: civic and older stock |
-| blank | almost no glass, one high strip: works, depots, warehouses |
+| variant | what it looks like | picked for |
+|---|---|---|
+| domestic | punched windows in a small grid | houses, shops, small blocks |
+| curtain wall | wide bands of glass between floor slabs | offices, apartment towers |
+| tall | tall narrow windows with a lot of wall between | civic and older stock |
+| blank | almost no glass, one high strip | works, depots, warehouses |
+| glass | an unbroken glazed skin, slim mullions, no punched window | towers of 18 floors or more on a large, plain floorplate |
+| mast | no windows at all, only the grain of the material | shafts, legs, antennae and spires |
+
+![A glass tower, a stone one and a concrete shaft in the same street](docs/glass-towers.png)
+
+A tower is drawn as glass when it has eighteen floors of its own, a floorplate big enough to be
+an office or apartment building rather than a stick, is tall for its base, has a plain outline,
+and has no stack of tiers above it. That last test is what separates it from a 1930s skyscraper
+of the same proportions: nothing in a footprint and a height does. It comes from the `hide_3d`
+outline the schema publishes around a multi-part building, the only thing in a vector tile that
+says which parts are one building — the Empire State Building has six floorplate-sized tiers
+starting above the ground, the Bank of America Tower none, 30 Hudson Yards one.
+
+Where there is an outline, the verdict is the whole building's and all of it wears one skin. A
+tower is published as a dozen slabs and fins of differing shapes, and judging them one at a time
+gave a building that was glass up one facet and stone up the next.
+
+A mast is anything far too slender to hold floors, judged from its absolute top rather than its
+own height, so a six-metre stick standing five hundred metres up is a mast and not a shed. It
+also has to have a plain outline and to stand clear of its own building's floorplates, or a
+tower's glazed fins would go blank and its spire would not.
 
 After dark the windows light up, each at its own brightness, and roofs stay dark.
 
@@ -295,12 +317,14 @@ engine.Gpu.Reflections = 0.7;    // 0..1; needs BuildingFacades, since only glas
 
 Glass reflects what is around it, and only as much of it as the angle gives: a pane seen face
 on is mostly transparent and shows the room behind, the same pane seen along the wall is a
-mirror. The coated glass of a curtain wall reflects several times what a house window does,
-which is why a tower is a mirror from across the street and a window is not.
+mirror. How much it reflects depends on what it is made of — a house window a little, the coated
+glass of a curtain wall several times that, an all-glass tower several times again, which is why
+a tower is a mirror from across the street and a window is not.
 
-What it reflects is built from the colour behind the map rather than from an invented blue, so
-glass can never be brighter than the sky beside it — paler towards the horizon, brighter
-towards the sun, and almost nothing at night, when the lit windows carry the building instead.
+What it reflects is the colour behind the map lifted towards a daylit sky, by however much
+daylight there is: paler towards the horizon, brighter towards the sun, and at dusk back to the
+backdrop, which it then agrees with. At night it reflects almost nothing and the lit windows
+carry the building instead.
 
 On Vulkan with `VK_KHR_ray_query` the reflected ray is traced against the same structure the
 shadows use, so a pane pointed at the tower opposite reflects the tower rather than the sky.

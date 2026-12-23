@@ -14,6 +14,17 @@ public readonly record struct TilePoi(Vector2 Point, string Class);
 /// <param name="Class">residential, industrial, retail, commercial, school, and so on.</param>
 public readonly record struct TileLandUse(Vector2[] Ring, string Class);
 
+/// <summary>
+/// A footprint the schema marks <c>hide_3d</c>: the outline of a whole building whose mass is
+/// published as separate parts. It is never extruded — the parts are what stands there — but it
+/// is exactly the grouping key those parts otherwise lack, so it is returned for classification.
+/// </summary>
+public readonly record struct TileSite(
+    /// <summary>The outline, in the same tile-local coordinates as the buildings.</summary>
+    Vector2[] Ring,
+    /// <summary>The height the outline claims, which is the whole building's.</summary>
+    float HeightMetres);
+
 public readonly record struct TileBuilding(
     /// <summary>The outer ring. Holes are not returned; see the remarks on <see cref="VectorTileReader"/>.</summary>
     Vector2[] Ring,
@@ -83,7 +94,13 @@ public static class VectorTileReader
     /// layer, which is an ordinary answer over water or open country.
     /// </summary>
     /// <param name="extent">The layer's coordinate extent, normally 4096. Set on return.</param>
-    public static List<TileBuilding> ReadBuildings(ReadOnlySpan<byte> tile, out int extent)
+    /// <param name="sites">
+    /// If given, receives the <c>hide_3d</c> outlines. They are not buildings and are never
+    /// returned as such; pass a list only when something needs to know which parts belong
+    /// together. Leave it null and they are discarded as before.
+    /// </param>
+    public static List<TileBuilding> ReadBuildings(
+        ReadOnlySpan<byte> tile, out int extent, List<TileSite>? sites = null)
     {
         extent = 4096;
         var result = new List<TileBuilding>();
@@ -94,7 +111,7 @@ public static class VectorTileReader
         {
             if (field != 3 || wire != WireType.Bytes) { reader.Skip(wire); continue; }
             var layer = reader.Bytes();
-            ReadLayer(layer, result, ref extent);
+            ReadLayer(layer, result, ref extent, sites);
         }
         return result;
     }
@@ -371,7 +388,8 @@ public static class VectorTileReader
         return cx >= 0 && cx < extent && cy >= 0 && cy < extent;
     }
 
-    private static void ReadLayer(ReadOnlySpan<byte> layer, List<TileBuilding> into, ref int extent)
+    private static void ReadLayer(
+        ReadOnlySpan<byte> layer, List<TileBuilding> into, ref int extent, List<TileSite>? sites)
     {
         // The name first, on its own cheap pass. A planet tile carries sixteen layers and the
         // buildings are one of them: parsing every layer's key and value dictionary before looking
@@ -408,14 +426,15 @@ public static class VectorTileReader
         extent = localExtent;
 
         foreach (var (start, length) in featureSpans)
-            ReadFeature(layer.Slice(start, length), keys, values, into);
+            ReadFeature(layer.Slice(start, length), keys, values, into, sites);
     }
 
     private static bool IsBuildingLayer(ReadOnlySpan<byte> layer)
         => LayerNameIsOneOf(layer, BuildingLayers);
 
     private static void ReadFeature(
-        ReadOnlySpan<byte> feature, List<string> keys, List<object?> values, List<TileBuilding> into)
+        ReadOnlySpan<byte> feature, List<string> keys, List<object?> values,
+        List<TileBuilding> into, List<TileSite>? sites)
     {
         var tags = new List<int>();
         int geometryType = 0;
@@ -454,7 +473,15 @@ public static class VectorTileReader
             // The schema's own marker for geometry that should not be extruded.
             else if (key == "hide_3d" && values[v] is bool b) hide = b;
         }
-        if (hide) return;
+        if (hide)
+        {
+            // Not a building: the parts inside it are. Kept only as a grouping key, and only
+            // when something asked for one.
+            if (sites is not null)
+                foreach (var ring in ReadRings(feature.Slice(geomStart, geomLength)))
+                    sites.Add(new TileSite(ring, height));
+            return;
+        }
         if (height <= 0) height = FallbackHeightMetres;
 
         foreach (var ring in ReadRings(feature.Slice(geomStart, geomLength)))
