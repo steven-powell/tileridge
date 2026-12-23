@@ -165,6 +165,17 @@ internal static partial class Program
         if (_view is not null) _view.Engine.BuildingColours.Enabled = on;
     }
 
+    /// <summary>Windows, mullions and floor bands on the walls, 0 to 1.</summary>
+    [JSExport]
+    internal static void SetFacades(double strength)
+    {
+        if (_view is not null) _view.Engine.Gpu.BuildingFacades = (float)strength;
+    }
+
+    /// <summary>What the facade strength is now, so the page can show what a preset chose.</summary>
+    [JSExport]
+    internal static double Facades() => _view?.Engine.Gpu.BuildingFacades ?? 0;
+
     /// <summary>What multisampling is set to now, so the page can show what a preset chose.</summary>
     [JSExport]
     internal static int Multisampling() => _view?.Engine.Gpu.Multisampling ?? 0;

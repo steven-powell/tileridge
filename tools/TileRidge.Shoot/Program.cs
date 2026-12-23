@@ -2204,10 +2204,13 @@ engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
     var nightLitPath = RenderTo("gl-buildings-night-lit");
     engine.Gpu.BuildingFacades = 0f;
     engine.SetDaylightForTest(null);
-    var nightChanged = ChangedFraction(nightPlainPath, nightLitPath);
-    Console.WriteLine($"   after dark, lit windows change {nightChanged:P1} of the OpenGL frame");
+    // Warm pixels, not any change. The night floor brightens every building pixel when facades
+    // come on, so "the frame changed" would pass with the glow deleted; a lit window is warm,
+    // which the floor is not.
+    var warmPixels = WarmerPixels(nightPlainPath, nightLitPath);
+    Console.WriteLine($"   after dark {warmPixels} pixels are lit windows on the OpenGL frame");
     failures += Check("OpenGL lights windows after dark",
-        nightChanged > 0.005, $"{nightChanged:P1} of the frame");
+        warmPixels > 2000, $"{warmPixels} warm pixels");
 
     // Turning terrain off and on again was tried here as a way to force a rebuild. It caused
     // none — zero, measured — so it proved nothing and has been dropped rather than left
@@ -2703,6 +2706,25 @@ static double LongAxisDegrees(string a, string b)
 /// The fraction of pixels that changed at all. For small objects this is far steadier than a
 /// mean difference: a few hundred cars move a lot of pixels a little, which averages away to
 /// almost nothing across a frame but is unmistakable when counted.
+/// <summary>
+/// Pixels that are warmer in <paramref name="b"/> than in <paramref name="a"/>: a lit window,
+/// rather than anything that merely got brighter.
+/// </summary>
+static long WarmerPixels(string a, string b)
+{
+    using var ba = SKBitmap.Decode(a);
+    using var bb = SKBitmap.Decode(b);
+    if (ba is null || bb is null || ba.Width != bb.Width || ba.Height != bb.Height) return 0;
+    long warm = 0;
+    for (int y = 0; y < ba.Height; y++)
+        for (int x = 0; x < ba.Width; x++)
+        {
+            var p = ba.GetPixel(x, y); var q = bb.GetPixel(x, y);
+            if (q.Red > p.Red + 25 && q.Red > q.Blue + 10) warm++;
+        }
+    return warm;
+}
+
 static double ChangedFraction(string a, string b)
 {
     using var ba = SKBitmap.Decode(a);

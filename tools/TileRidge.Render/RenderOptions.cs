@@ -12,8 +12,8 @@ public enum RenderBackend
     /// <summary>
     /// Vulkan, with no window and no swapchain at all.
     ///
-    /// Everything the OpenGL backend draws, plus the two things only it can: procedural building
-    /// facades and ray-traced cast shadows. It also sidesteps the compositor entirely, which on
+    /// Everything the OpenGL backend draws, plus the one thing only it can: ray-traced cast
+    /// shadows. It also sidesteps the compositor entirely, which on
     /// a machine whose Vulkan or WPF presentation path has gone wrong is the only way to see
     /// what the renderer is actually drawing.
     /// </summary>

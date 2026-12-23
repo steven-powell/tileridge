@@ -76,6 +76,10 @@ export function wireSpin() {
 // The graphics-card switches. Shown with what the browser actually did, because WebGL2 cannot
 // offer everything the desktop driver can and a switch that quietly does nothing is worse than
 // no switch: free video memory is deliberately not reported by any browser, for instance.
+export function repaintFacades() {
+  document.getElementById('tileridge-facades')?.paint?.();
+}
+
 export function wireBuildingColours() {
   const b = document.getElementById('tileridge-building-colours');
   if (!b) return;
@@ -85,6 +89,21 @@ export function wireBuildingColours() {
     b.classList.toggle('on', on);
     b.textContent = on ? 'All one colour' : 'Colour by use';
   };
+}
+
+export function wireFacades() {
+  const b = document.getElementById('tileridge-facades');
+  if (!b) return;
+  const paint = () => {
+    // Read it back rather than remembering: a graphics preset sets this too, and a button
+    // that showed what it last asked for would contradict the map beside it.
+    const on = (exports?.Program.Facades() ?? 0) > 0;
+    b.classList.toggle('on', on);
+    b.textContent = on ? 'Plain walls' : 'Windows on walls';
+  };
+  b.onclick = () => { exports?.Program.SetFacades(b.classList.contains('on') ? 0 : 1); paint(); };
+  b.paint = paint;
+  paint();
 }
 
 export function wireGpu() {
@@ -126,6 +145,7 @@ export function wireGpu() {
         timing.classList.toggle('on', timingNow);
         timing.textContent = timingNow ? 'Stop measuring GPU time' : 'Measure GPU time';
       }
+      repaintFacades();
       show();
     }));
   };

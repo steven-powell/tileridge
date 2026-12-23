@@ -31,6 +31,7 @@ bool shadowsLiveInDuskSweep = false;
 bool facadesChangeTheWall = false;
 bool facadesFadeWithDistance = false;
 bool facadesLightUpAtNight = false;
+bool roofsAreInView = false;
 bool roofsStayDark = false;
 long warmerPixelsReported = 0;
 bool exaggerationSurvives = false;
@@ -1033,6 +1034,8 @@ if (scene)
     // same order as the tilted one, and if they do not it is a rounding error beside it.
     //
     // Self-calibrating, so a change to how many panes light up moves both numbers together.
+    // Measured: 0 lit pixels from above with the roof exemption in place, 28,976 without it,
+    // against about 100,000 from the tilted view either way.
     // Orthographic, not just pitch 0. A perspective camera looking straight down still shows
     // the sides of everything away from the centre of the frame, and that wall glow is real:
     // it read 17,258 pixels with the roof exemption working, which is a fifth of the tilted
@@ -1050,6 +1053,23 @@ if (scene)
     long warmFromAbove = 0;
     for (var i = 0; i < downLit.Length; i += 4)
         if (downLit[i] > downPlain[i] + 25 && downLit[i] > downLit[i + 2] + 10) warmFromAbove++;
+
+    // The control. Without it "no window light from above" passes on a picture with no roofs
+    // in it, or with the facade not running on them at all — the two ways this check could
+    // report success while measuring nothing. By day the same view must visibly change when
+    // facades come on, which is only true if roofs are in sight and taking the facade path.
+    engine.SetDaylightForTest(1f);
+    engine.Gpu.BuildingFacades = 0f;
+    var downDayPlain = Shot();
+    engine.Gpu.BuildingFacades = 1f;
+    var downDayLit = Shot();
+    long roofPixelsChanged = 0;
+    for (var i = 0; i < downDayLit.Length; i += 4)
+        if (Math.Abs(downDayLit[i] - downDayPlain[i]) > 4) roofPixelsChanged++;
+    Console.WriteLine($"    and by day the same view changes on {roofPixelsChanged} pixels,"
+        + " so roofs are in sight and taking the facade path");
+    roofsAreInView = roofPixelsChanged > 20000;
+
     engine.Camera.Pitch = pitchWas;
     engine.Camera.Projection = projectionWas;
     engine.Gpu.BuildingFacades = 0f;
@@ -1486,6 +1506,9 @@ if (scene)
             : "the pattern crawls when the camera moves a fraction of a pixel");
     failures += Check("windows light up at night, and not on the roofs",
         facadesLightUpAtNight, facadesLightUpAtNight ? "lit panes found" : "no lit windows");
+    failures += Check("roofs are in sight from above and drawn by the facade shader",
+        roofsAreInView, roofsAreInView ? "the picture changes when facades come on"
+                                       : "nothing changed, so the check above measured nothing");
     failures += Check("no window light lands on a flat roof",
         roofsStayDark,
         roofsStayDark ? $"{warmerPixelsReported} lit pixels from straight above, a rounding error beside the tilted view"
@@ -1569,8 +1592,11 @@ if (scene)
         SavePng(nightSceneGl, Width, Height, Path.Combine(outDir, "night-gl.png"), flip: false);
         Console.WriteLine($"  the two backends after dark: {nightFraction:P2} of pixels differ,"
             + $" mean channel difference {(double)nightSum / (Width * Height * 3):F3} of 255");
+        // 1.21% measured, against 13.72% when the pane hash was still built on sin() and the
+        // two drivers disagreed about it. The residual is whole lit panes on a few buildings
+        // in one part of the frame, not an edge effect, and it is not understood.
         failures += Check("the two backends agree after dark as well as by day",
-            nightFraction < 0.03, $"{nightFraction:P2} of pixels differ at daylight 0");
+            nightFraction < 0.02, $"{nightFraction:P2} of pixels differ at daylight 0");
     }
 
     failures += Check("shadows appear on a host that draws only when asked",

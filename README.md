@@ -258,27 +258,23 @@ level and, after dark, the lit windows on the facades.
 
 ## Facades
 
-![Manhattan, towers shadowing the avenues and each other](docs/city-shadows.png)
+![A city at night, lit window by window](docs/city-night.png)
 
 ```csharp
 engine.Gpu.BuildingFacades = 1.0;    // windows, mullions, floor bands, grain
 ```
 
-Windows, mullions, floor bands and grain, computed in the fragment shader from where each pixel
-sits on its own wall. No texture files, nothing to license, nothing to download, and sharp at
-any zoom. Every backend draws them. After dark 28% of the panes light up on an ordinary wall
-and 45% on a curtain wall, each at its own brightness.
+Windows, mullions, floor bands and grain, on every backend. Computed in the fragment shader
+from where each pixel sits on its own wall, so there are no texture files, nothing to license,
+nothing to download, and they stay sharp at any zoom. The pattern fades out as a pane
+approaches the size of a pixel, so a distant city is a flat wall rather than a shimmer.
 
-Each wall is divided into a whole number of bays and storeys when the mesh is built, so a pane
-starts at every corner and ends at the one opposite. The shader cannot do that itself: given a
-position, all it can do is project onto some axis, which puts the first pane's edge wherever
-the model origin happens to fall and leaves a sliced pane at both ends of every wall.
+Each wall carries a whole number of bays and storeys, worked out when the mesh is built, so a
+window starts at every corner and ends at the one opposite.
 
 Buildings do not all wear the same facade. The variant comes from height, footprint and whether
-the building starts above the ground — a low building covering a lot of ground is a shed, a tall
-one an office, the rest the ordinary street — and `BuildingColours` refines it where the
-classifier placed the building. It never depends on that classification, which only runs when
-colouring is on and in a dense centre places about a third of what you can see.
+the building starts above the ground, and `BuildingColours` refines it where the classifier
+placed the building — but never depends on it.
 
 | variant | what it looks like |
 |---|---|
@@ -287,12 +283,11 @@ colouring is on and in a dense centre places about a third of what you can see.
 | tall | tall narrow windows with a lot of wall between: civic and older stock |
 | blank | almost no glass, one high strip: works, depots, warehouses |
 
-The pane hash is integer arithmetic rather than the usual `fract(sin(dot(...)) * large)`. That
-one is catastrophically sensitive to how `sin` is implemented, and the GLSL and SPIR-V builds of
-the same shader put 4.09% of a daylit city on different pixels and 13.72% of it at night,
-because the lit-or-dark decision flipped pane by pane.
+After dark the windows light up, each at its own brightness, and roofs stay dark.
 
 ## Ray-traced shadows
+
+![Manhattan, towers shadowing the avenues and each other](docs/city-shadows.png)
 
 Vulkan only, where the card has `VK_KHR_ray_query`. The other backends report it unavailable
 rather than quietly ignoring the setting.
