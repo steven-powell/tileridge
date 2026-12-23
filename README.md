@@ -194,6 +194,8 @@ OpenStreetMap or a topographic basemap suits them better.
 
 ### Colouring buildings by what they are for
 
+![A Toronto suburb: housing green, towers blue, retail pink, works yellow, a school violet](docs/building-styles.png)
+
 ```csharp
 engine.BuildingColours.Enabled = true;
 engine.BuildingColours[BuildingStyle.Industrial] = new ShapeColour(0.86f, 0.76f, 0.36f);
