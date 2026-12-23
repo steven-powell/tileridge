@@ -23,7 +23,7 @@ var rainier = ToMercator(-121.7603, 46.8523);
 int vkDrawn = 0, glDrawn = 0;
 (double Median, double P99, double Max) vkPan = default, glPan = default;
 double vkSettled = 0, glSettled = 0;
-double meanDifference = 0, overEightPercent = 0, shadowedPercent = -1;
+double meanDifference = 0, overEightPercent = 0, shadowedPercent = -1, overheadShadowPercent = -1;
 bool shadowsMovedWithLight = false;
 bool duskStaysInRange = true;
 bool nightIsFlat = true;
@@ -497,6 +497,43 @@ var vkPixels = new byte[Width * Height * 4];
         shadowsMovedWithLight = firstOnly + secondOnly > both;
         Console.WriteLine($"  moving the sun north-west to south-east: {firstOnly} pixels shaded only "
             + $"by the first, {secondOnly} only by the second, {both} by both");
+
+        // ---- the hillside shadowing itself ----
+        //
+        // Put the sun almost overhead. Nothing on a mountain can legitimately be in shadow then
+        // except the few faces that overhang and the floors of the deepest valleys: a reading of
+        // a few percent is the scene, and a large one is the terrain shadowing itself, because
+        // the ray left the smooth interpolated normal and re-entered the flat triangle under it.
+        //
+        // That is not a theoretical failure. With the ray lifted two metres straight up, as it
+        // was, the sunless faces of the Rockies and the hills behind Rio filled with solid black
+        // blobs, and they survived every check above: they move with the sun, they darken a
+        // meaningful part of the frame, and they are nowhere near the night tests. Only the
+        // overhead sun separates them from a shadow.
+        engine.TerrainOptions.LightAzimuthDegrees = 315;
+        engine.TerrainOptions.LightAltitudeDegrees = 80;
+        engine.Gpu.RayTracedShadows = 0f;
+        for (int i = 0; i < 40; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+        var overheadLit = new byte[Width * Height * 4];
+        device.Readback(overheadLit);
+
+        engine.Gpu.RayTracedShadows = 0.7f;
+        for (int i = 0; i < 60; i++) engine.RenderFrame(0, Width, Height, 1.0, 1 / 60.0);
+        var overheadShaded = new byte[Width * Height * 4];
+        device.Readback(overheadShaded);
+        SavePng(overheadShaded, Width, Height, Path.Combine(outDir, "vk-shadows-overhead.png"), flip: false);
+
+        long overheadDark = 0;
+        for (int i = 0; i < overheadLit.Length; i += 4)
+        {
+            var before = overheadLit[i] + overheadLit[i + 1] + overheadLit[i + 2];
+            var after = overheadShaded[i] + overheadShaded[i + 1] + overheadShaded[i + 2];
+            if (before - after > 24) overheadDark++;
+        }
+        overheadShadowPercent = 100.0 * overheadDark / (Width * Height);
+        Console.WriteLine($"  with the sun 80 degrees up, {overheadShadowPercent:F2}% of the mountain "
+            + "is in shadow (a large figure is the hillside shadowing itself)");
+        engine.TerrainOptions.LightAltitudeDegrees = 12;
 
         // A pan with the rays on: the structures are rebuilt as tiles come and go, which a
         // settled view never exercises at all.
@@ -1748,6 +1785,12 @@ if (shadowedPercent >= 0)
 {
     failures += Check("ray-traced shadows darken a meaningful part of a low-sun mountain view",
         shadowedPercent > 5.0, $"{shadowedPercent:F1}% of the frame");
+    // 0.1%, because the fault it is there to catch reads 0.53% on this view and the fix reads
+    // 0.00%. A looser bar passed both, which is to say it proved nothing; it was set by
+    // guesswork first and by the two measurements afterwards.
+    failures += Check("a mountain under an overhead sun does not shadow itself",
+        overheadShadowPercent >= 0 && overheadShadowPercent < 0.1,
+        $"{overheadShadowPercent:F2}% of the frame shaded with the sun 80 degrees up");
     failures += Check("the shadows move when the sun does, rather than merely darkening",
         shadowsMovedWithLight, shadowsMovedWithLight ? "more pixels changed sides than stayed" : "they did not move");
     failures += Check("the nightfall checks are actually looking at shadows",

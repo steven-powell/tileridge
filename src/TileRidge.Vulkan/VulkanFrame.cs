@@ -354,10 +354,15 @@ public sealed unsafe partial class VulkanGlDevice
                 Rect = new Vector4(t.RectX, t.RectY, t.RectW, t.RectH),
                 ColorUv = new Vector4(t.ColorScale, t.ColorU0, t.ColorV0, 0),
                 OverlayUv = new Vector4(t.OverlayScale, t.OverlayU0, t.OverlayV0, 0),
-                Params = new Vector4(t.UnitsPerMetre, t.SkirtDepthMetres, t.BaseHeightMetres, 0),
+                // w: how far apart this tile's terrain posts are, in render units. The shadow
+                // ray's clearance is set from it, because the ray leaves on the smooth
+                // interpolated normal while the thing it can hit is the flat triangle under
+                // it, and the two part company by about the rise of one quad.
+                Params = new Vector4(t.UnitsPerMetre, t.SkirtDepthMetres, t.BaseHeightMetres,
+                                     MathF.Max(t.RectW, t.RectH) / Math.Max(_grid?.Resolution ?? 1, 1)),
                 VectorUv = new Vector4(t.VectorScale, t.VectorU0, t.VectorV0, 0),
             };
-            _vk.CmdPushConstants(_drawCmd, _tileLayout, ShaderStageFlags.VertexBit, 0, TilePushBytes, &push);
+            _vk.CmdPushConstants(_drawCmd, _tileLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, TilePushBytes, &push);
 
             CollectTerrainOccluder(t);
             var heights = t.HeightBuffer != 0 && _buffers.TryGetValue(t.HeightBuffer, out var hb) ? hb : _flatHeights;

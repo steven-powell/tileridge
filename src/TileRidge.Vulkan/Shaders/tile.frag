@@ -24,6 +24,16 @@ layout(set = 0, binding = 0) uniform TileFrame {
 // descriptor set each would mean a pool to size, reset and run out of.
 #ifdef RAY_QUERY
 layout(set = 0, binding = 1) uniform accelerationStructureEXT uOccluders;
+
+// The same block tile.vert pushes, declared again here because the shadow ray's clearance is
+// set from params.w. Only this variant declares it: the one that does not trace never reads it.
+layout(push_constant) uniform TilePush {
+    vec4 rect;
+    vec4 colorUv;
+    vec4 overlayUv;
+    vec4 params;       // w = render units between this tile's terrain posts
+    vec4 vectorUv;
+} tile;
 #endif
 
 layout(set = 1, binding = 0) uniform sampler2D uTexture;
@@ -31,14 +41,35 @@ layout(set = 1, binding = 1) uniform sampler2D uOverlay;
 layout(set = 1, binding = 2) uniform sampler2D uVector;
 
 // Returns 1 where the sun reaches this point and 1 - strength where something stands in the way.
-float sunlight()
+float sunlight(vec3 n)
 {
 #ifdef RAY_QUERY
     if (frame.shadow.x <= 0.0) return 1.0;
     rayQueryEXT q;
-    // Started a little above the surface: a ray leaving exactly the ground it is shading hits
+    // Started a little off the surface: a ray leaving exactly the ground it is shading hits
     // that same triangle and every point shadows itself.
-    vec3 origin = vWorld + vec3(0.0, 0.0, frame.shadow.y);
+    //
+    // Along the normal, not straight up. Straight up clears the surface by the whole offset
+    // only where the ground is level; on a cliff face it clears it by the offset times the
+    // cosine of the slope, which leaves the ray inside the hill.
+    //
+    // And how far out is the old offset plus a term for the shape of the ground: how far one
+    // quad of the mesh climbs across its own width, which is the post spacing times the tangent
+    // of the slope. That is the gap the ray has to clear, because it leaves on the smooth
+    // interpolated normal while the only thing it can hit is the flat triangle underneath, and
+    // the two part company by about the rise of a quad.
+    //
+    // Both halves of that matter. Terrain arrives at a few posts to the kilometre out in the
+    // mountains and a few to the block in a city, so the gap is a number of posts and not a
+    // number of metres - and it goes to nothing as the ground levels out, which is what keeps a
+    // tower's shadow reaching the street. On the sunless faces of the Rockies, hundreds of
+    // metres to a post and close to vertical, it comes to hundreds of metres. That is what it
+    // takes: without it those faces fill with solid black blobs. Not shadow - the hillside
+    // shadowing itself.
+    float c = clamp(n.z, 0.05, 1.0);
+    float tanSlope = min(sqrt(max(1.0 - c * c, 0.0)) / c, 8.0);
+    float lift = frame.shadow.y + tile.params.w * 8.0 * tanSlope;
+    vec3 origin = vWorld + n * lift;
     rayQueryInitializeEXT(q, uOccluders,
         gl_RayFlagsTerminateOnFirstHitEXT | gl_RayFlagsOpaqueEXT,
         0xFFu, origin, 0.0, normalize(frame.light.xyz), frame.shadow.z);
@@ -75,7 +106,7 @@ void main()
 
     // Cast shadow goes on before the roads, as the hillshade does: a road in shadow should be
     // darkened with the ground it is painted on.
-    rgb *= sunlight();
+    rgb *= sunlight(normalize(vNormal));
 
     // Night, as one mix from the finished daytime colour to a flat moonlit one.
     //

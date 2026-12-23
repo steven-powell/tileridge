@@ -351,6 +351,13 @@ so a peak throws a shadow across the valley beyond it and a tower throws one dow
 across the building opposite. Terrain, buildings, traffic, people and placed models are all
 shadowed; terrain and buildings are what cast.
 
+A shadow ray starts a little off the surface it is shading, along the normal, or every point
+shadows itself. How far off is set by the shape of the ground: how far one quad of the terrain
+mesh climbs across its own width. That goes to nothing where the ground is level, so a tower's
+shadow still reaches the street, and comes to hundreds of metres on a mountainside drawn at
+hundreds of metres to a post - which is what it takes to keep the steepest faces from filling
+with black.
+
 ## Drawing on the map
 
 Lines, rings, circles, rectangles and points, draped over the terrain. Nothing is rasterised:

@@ -101,7 +101,11 @@ public sealed unsafe partial class VulkanGlDevice
         VulkanContext.Check(_vk.CreateDescriptorSetLayout(_c.Device, &tci, null, out _tileTextureLayout), "texture layout");
 
         var tileSets = stackalloc DescriptorSetLayout[2] { _tileFrameLayout, _tileTextureLayout };
-        var tilePush = new PushConstantRange { StageFlags = ShaderStageFlags.VertexBit, Offset = 0, Size = TilePushBytes };
+        // Both stages: the fragment shader reads the post spacing out of it to set how far off
+        // the surface a shadow ray starts. A varying would have done the same, but the non-tracing
+        // variant of the shader does not read it, the optimiser drops the input, and the pipeline
+        // then has a vertex output with nothing to match it.
+        var tilePush = new PushConstantRange { StageFlags = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, Offset = 0, Size = TilePushBytes };
         var tlci = new PipelineLayoutCreateInfo
         {
             SType = StructureType.PipelineLayoutCreateInfo,
