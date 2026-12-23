@@ -66,6 +66,9 @@ var scene = args.Contains("--scene");   // buildings, traffic and markers rather
 var overlay = args.Contains("--overlay");   // roads and labels over the basemap
 var flat = args.Contains("--2d");           // orthographic, where the projection matrix differs
 var markers = args.Contains("--markers");   // pins, which have their own shader path
+// Shapes the caller drew, solid and see-through. The translucent one goes through a pipeline of
+// its own on Vulkan - depth read but not written - which nothing else here exercises.
+var shapes = args.Contains("--shapes");
 // The baked district's cars and people. They are the one DrawScene path that re-uploads its
 // instance buffer every frame, and the only one never compared backend to backend.
 var movers = args.Contains("--movers");
@@ -204,6 +207,36 @@ void Configure(TileRidgeEngine engine)
         for (var i = -1; i <= 1; i++)
             engine.Markers.Add(new MapMarker(engine.Camera.CenterX + i * step,
                                              engine.Camera.CenterY + i * step));
+    }
+    if (shapes)
+    {
+        // One solid and one see-through, which is the only place either is compared backend to
+        // backend at all.
+        engine.Shapes.Clear();
+        var r = engine.Camera.Resolution * 200;
+        Mapsui.MPoint[] Ring(double offset) =>
+        [
+            new(engine.Camera.CenterX - r + offset, engine.Camera.CenterY - r),
+            new(engine.Camera.CenterX + offset,     engine.Camera.CenterY - r),
+            new(engine.Camera.CenterX + offset,     engine.Camera.CenterY + r),
+            new(engine.Camera.CenterX - r + offset, engine.Camera.CenterY + r),
+        ];
+        engine.Shapes.Add(new MapShape
+        {
+            Kind = ShapeKind.Polygon,
+            Points = Ring(0),
+            Fill = new ShapeColour(0.1f, 0.6f, 1f),
+            Stroke = new ShapeColour(1f, 1f, 1f),
+            StrokeWidthPixels = 3,
+        });
+        engine.Shapes.Add(new MapShape
+        {
+            Kind = ShapeKind.Polygon,
+            Points = Ring(r * 1.4),
+            Fill = new ShapeColour(1f, 0.2f, 0.1f, 0.4f),
+            Stroke = new ShapeColour(1f, 0.9f, 0.2f, 0.7f),
+            StrokeWidthPixels = 3,
+        });
     }
 }
 
@@ -439,7 +472,13 @@ var vkPixels = new byte[Width * Height * 4];
     }
 
     // ---- ray-traced shadows ----
-    if (context.SupportsRayQuery && !scene && !movers)
+    // Not with shapes on screen. The battery below is about the ground: hillshade, cast
+    // shadows, dusk and midnight. A drawn shape is an annotation and is deliberately exempt
+    // from the hour - it keeps the colour it was given after dark - but it is still shaded by
+    // the light, and a draped one takes the slope of the hill with it. So moving the sun at
+    // midnight does change it, which is right for an annotation and makes the midnight check
+    // below say something it was not written to say. Measured: 1.6% of the frame.
+    if (context.SupportsRayQuery && !scene && !movers && !shapes)
     {
         Console.WriteLine();
         Console.WriteLine("--- ray-traced shadows ---");

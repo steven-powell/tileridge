@@ -614,9 +614,20 @@ public sealed class TileRidgeEngine : IDisposable
     /// </summary>
     public void SetVectorSource(ITileByteSource? source)
     {
+        if (_vectorChanges is not null) { _vectorChanges.Changed -= RefreshVectorLayer; _vectorChanges = null; }
         _vector.SetSource(source);
+        // A source whose content lives in memory - ground images, a Mapsui map being edited -
+        // says when it changes. Subscribing here is what makes adding a picture show up without
+        // the caller having to remember to ask for it.
+        if (source is ITileSourceChanges changing)
+        {
+            _vectorChanges = changing;
+            changing.Changed += RefreshVectorLayer;
+        }
         InvalidateRequested?.Invoke();
     }
+
+    private ITileSourceChanges? _vectorChanges;
 
     /// <summary>Removes the vector layer. Its textures are released on the next frame.</summary>
     public void ClearVectorSource() => SetVectorSource(null);

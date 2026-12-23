@@ -820,10 +820,13 @@ public sealed class SilkGlDevice : IGlDevice
             // A see-through thing reads the depth buffer but does not write it: writing would
             // let it hide whatever is drawn after it, and two of them would blot each other out
             // in whichever order they happened to arrive.
+            //
+            // Back faces are still culled, and that matters more here than it does for a solid.
+            // A draped shape is built with every triangle in both windings, so that a ring wound
+            // either way is visible from above; drawn with the culling off, each pixel of it
+            // blends twice and a third opaque comes out two thirds. Measured: 68% against the
+            // 35% it should be.
             _gl.DepthMask(!d.Translucent);
-            // And it has an inside worth seeing. Culling the back of a solid is right; culling
-            // the back of a glass wedge takes away the far wall you can see through the near one.
-            if (d.Translucent) _gl.Disable(EnableCap.CullFace); else _gl.Enable(EnableCap.CullFace);
 
             _gl.BindBuffer(BufferTargetARB.ElementArrayBuffer, mesh.Ebo);
             _gl.DrawElementsInstanced(PrimitiveType.Triangles, (uint)mesh.IndexCount,

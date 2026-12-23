@@ -9,8 +9,10 @@ public sealed unsafe partial class VulkanGlDevice
     private DescriptorSetLayout _tileTextureLayout;  // set 1: pushed, two samplers per tile
     private PipelineLayout _tileLayout, _sceneLayout;
     private Pipeline _tilePipeline, _tilePipelineRt, _scenePipeline, _scenePipelineRt;
-    // The same scene, for things you can see through: the depth buffer is read but not
-    // written, and the back faces stay, because the far side of a glass wedge is part of it.
+    // The same scene, for things you can see through: the depth buffer is read but not written,
+    // so a translucent thing never hides what is drawn after it. Back faces are still culled -
+    // a draped shape carries every triangle in both windings, and without culling each of its
+    // pixels blends twice.
     private Pipeline _sceneGlassPipeline, _sceneGlassPipelineRt;
     private int _pipelineSamples = -1;
 
@@ -214,7 +216,7 @@ public sealed unsafe partial class VulkanGlDevice
 
         _sceneGlassPipeline = BuildPipeline(sceneVert, sceneFrag, entry, _sceneLayout,
             sceneBindings, 2, sceneAttrs, 9, samples,
-            cull: CullModeFlags.None, depthWrite: false, blend: true);
+            cull: CullModeFlags.BackBit, depthWrite: false, blend: true);
 
         if (_c.SupportsRayQuery)
         {
@@ -224,7 +226,7 @@ public sealed unsafe partial class VulkanGlDevice
                 cull: CullModeFlags.BackBit, depthWrite: true, blend: true);
             _sceneGlassPipelineRt = BuildPipeline(sceneVert, sceneFragRt, entry, _sceneLayout,
                 sceneBindings, 2, sceneAttrs, 9, samples,
-                cull: CullModeFlags.None, depthWrite: false, blend: true);
+                cull: CullModeFlags.BackBit, depthWrite: false, blend: true);
             _vk.DestroyShaderModule(_c.Device, sceneFragRt, null);
         }
 

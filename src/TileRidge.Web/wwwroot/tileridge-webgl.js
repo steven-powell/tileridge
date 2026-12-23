@@ -590,10 +590,9 @@ export function drawScene(frame, draws, count) {
     gl.vertexAttribDivisor(sa.iColor, 1);
 
     // A see-through thing reads the depth buffer but does not write it, or it would hide
-    // whatever is drawn after it; and it keeps its back faces, which are the far side you can
-    // see through the near one.
+    // whatever is drawn after it. Back faces stay culled: a draped shape carries every triangle
+    // in both windings, so without culling each of its pixels would blend twice.
     gl.depthMask(!translucent);
-    if (translucent) gl.disable(gl.CULL_FACE); else gl.enable(gl.CULL_FACE);
 
     gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ebo);
     gl.drawElementsInstanced(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0, instances);

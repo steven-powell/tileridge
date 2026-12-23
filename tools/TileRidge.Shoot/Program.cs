@@ -1248,6 +1248,83 @@ SettleFully();
     failures += Check("a hole in a ring is left unfilled", holeKept,
                       holeKept ? "the middle still shows the map" : "the hole was painted over");
 
+    // ---- seeing through a shape ----
+    //
+    // The same ring twice, solid and then a third opaque, measured against the bare map. Two
+    // ways for this to be wrong and the one check catches both: an alpha that is ignored makes
+    // the translucent frame identical to the solid one, and a shape that has vanished makes it
+    // identical to the bare one.
+    TileRidge.Scene.MapShape Wedge(float alpha) => new()
+    {
+        Kind = TileRidge.Scene.ShapeKind.Polygon,
+        Points =
+        [
+            new Mapsui.MPoint(rainier.X - 2500, rainier.Y - 2500),
+            new Mapsui.MPoint(rainier.X + 2500, rainier.Y - 2500),
+            new Mapsui.MPoint(rainier.X + 2500, rainier.Y + 2500),
+            new Mapsui.MPoint(rainier.X - 2500, rainier.Y + 2500),
+        ],
+        Stroke = null,
+        Fill = new TileRidge.Scene.ShapeColour(1f, 0.15f, 0.1f, alpha),
+    };
+
+    double DrawWedge(float alpha, string file)
+    {
+        engine.Shapes.Clear();
+        engine.Shapes.Add(Wedge(alpha));
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+        var path = Path.Combine(outDir, file);
+        SavePng(gl, width, height, path);
+        return Diff(bare, path);
+    }
+
+    // On flat ground, where the arithmetic is exact: a sheet lying on a plane covers each pixel
+    // once, so an alpha of 0.35 has to change the frame by about 0.35 of what a solid one does.
+    engine.SetTerrainEnabled(false);
+    engine.Shapes.Clear();
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var flatBare = Path.Combine(outDir, "85-wedge-bare-flat.png");
+    SavePng(gl, width, height, flatBare);
+
+    double DrawWedgeOn(string baseline, float alpha, string file)
+    {
+        engine.Shapes.Clear();
+        engine.Shapes.Add(Wedge(alpha));
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+        var path = Path.Combine(outDir, file);
+        SavePng(gl, width, height, path);
+        return Diff(baseline, path);
+    }
+
+    var solidFlat = DrawWedgeOn(flatBare, 1f, "85-wedge-solid-flat.png");
+    var seeThroughFlat = DrawWedgeOn(flatBare, 0.35f, "86-wedge-translucent-flat.png");
+    var flatRatio = solidFlat <= 0 ? 0 : seeThroughFlat / solidFlat;
+    Console.WriteLine($"85-wedge           on flat ground: solid changes the frame by {solidFlat:F1} of 255, "
+                    + $"a third opaque by {seeThroughFlat:F1} ({flatRatio:P0} of it)");
+    failures += Check("a shape with an alpha lets the map through instead of painting a slab",
+                      flatRatio > 0.20 && flatRatio < 0.55,
+                      $"{flatRatio:P0} of the solid change (1 would mean the alpha is ignored, 0 that nothing was drawn)");
+
+    engine.SetTerrainEnabled(true);
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+
+    // And the same thing over a mountain. A draped sheet on a slope folds over itself where the
+    // camera looks along the hill, and with the depth buffer read but not written every one of
+    // those layers blends - so a third opaque reads about half rather than a third. Which is the
+    // right trade: writing depth would fix it and would stop two overlapping translucent shapes
+    // being visible through each other, which is the thing they are usually drawn for.
+    var solidWedge = DrawWedge(1f, "85-wedge-solid.png");
+    var seeThrough = DrawWedge(0.35f, "86-wedge-translucent.png");
+    var ratio = solidWedge <= 0 ? 0 : seeThrough / solidWedge;
+    Console.WriteLine($"   over a mountainside, where the drape folds over itself: {ratio:P0}");
+    failures += Check("and it is still see-through over terrain, if less so",
+                      ratio > 0.12 && ratio < 0.95,
+                      $"{ratio:P0} of the solid change");
+
     // Shapes must not keep an on-demand host awake once they have settled.
     Volatile.Write(ref dirty, true);
     var framesWithShapes = SettleOnDemand();
@@ -1263,6 +1340,69 @@ SettleFully();
     SavePng(gl, width, height, cleared);
     failures += Check("clearing the shapes removes them", Diff(bare, cleared) < 1.0,
                       $"diff after clearing = {Diff(bare, cleared):F2}");
+
+    // ---- a picture pinned to the ground ----
+    //
+    // Served through the vector slot, which means it takes the same path as the basemap: draped
+    // on the terrain, cut to the right level of detail, cached and drawn on every backend. What
+    // this checks is that the path works end to end, and that the picture lands where it was
+    // put rather than somewhere else.
+    var imageSource = new TileRidge.Overlays.GroundImageSource();
+    using (var paint = SKSurface.Create(new SKImageInfo(64, 64, SKColorType.Rgba8888, SKAlphaType.Premul)))
+    {
+        paint.Canvas.Clear(new SKColor(255, 0, 255));
+        var picture = paint.Snapshot();
+        // A patch about a kilometre and a half across, centred on the mountain: small
+        // enough that where it lands on screen is a question with an answer.
+        var sw = TileRidge.Geo.GeoJson.ToLonLat(rainier.X - 700, rainier.Y - 700);
+        var ne = TileRidge.Geo.GeoJson.ToLonLat(rainier.X + 700, rainier.Y + 700);
+        imageSource.Add(TileRidge.Overlays.GroundImage.FromLonLatBox(
+            picture, sw.Lon, sw.Lat, ne.Lon, ne.Lat));
+    }
+    engine.SetVectorSource(imageSource);
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var withPicture = Path.Combine(outDir, "87-ground-image.png");
+    SavePng(gl, width, height, withPicture);
+
+    long magenta = 0;
+    var onTheSpot = false;
+    var clearOfIt = false;
+    {
+        using var bmp = SKBitmap.Decode(withPicture);
+        static bool IsPicture(SKColor px) => px.Red > 150 && px.Blue > 150 && px.Green < 110;
+        for (var y = 0; y < bmp!.Height; y++)
+            for (var x = 0; x < bmp.Width; x++)
+                if (IsPicture(bmp.GetPixel(x, y))) magenta++;
+
+        // Where the middle of the patch should be, and a point well outside it, worked out from
+        // the camera rather than from the picture. A patch drawn in the wrong place fails both.
+        var projector = new TileRidge.Camera.GroundProjector(engine.Camera);
+        var ground = engine.GroundMetresAt(rainier.X, rainier.Y) ?? 0;
+        var units = ground * TileRidge.Terrain.MercatorElevation.UnitsPerMetre(rainier.Y)
+                  * (engine.TerrainOptions.Enabled ? engine.TerrainOptions.Exaggeration : 0.0);
+        var (cx, cy, centreVisible) = projector.ToScreen(rainier.X, rainier.Y, units);
+        var (ox, oy, outsideVisible) = projector.ToScreen(rainier.X + 4000, rainier.Y, units);
+        onTheSpot = centreVisible && IsPicture(bmp.GetPixel((int)cx, (int)cy));
+        clearOfIt = outsideVisible && !IsPicture(bmp.GetPixel((int)ox, (int)oy));
+    }
+    Console.WriteLine($"87-ground-image    {magenta} px of the picture on screen; "
+                    + $"its middle {(onTheSpot ? "is where it was pinned" : "is NOT where it was pinned")}, "
+                    + $"four kilometres away {(clearOfIt ? "is clear of it" : "IS covered by it")}");
+    failures += Check("a picture pinned to the ground is drawn", magenta > 2000, $"{magenta} px");
+    failures += Check("and it lands where it was pinned, not somewhere else",
+                      onTheSpot && clearOfIt,
+                      onTheSpot ? (clearOfIt ? "centre covered, outside clear" : "it spreads past its own corners")
+                                : "its middle is not drawn");
+
+    engine.ClearVectorSource();
+    imageSource.Dispose();
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var pictureGone = Path.Combine(outDir, "88-ground-image-cleared.png");
+    SavePng(gl, width, height, pictureGone);
+    failures += Check("and clearing it takes it away again", Diff(bare, pictureGone) < 1.0,
+                      $"diff after clearing = {Diff(bare, pictureGone):F2}");
 }
 
 // ---- coverage when the view jumps somewhere new ----
