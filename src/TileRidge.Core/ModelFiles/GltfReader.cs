@@ -41,6 +41,31 @@ public static class GltfReader
         ShapeColour Colour, string? MaterialName, bool DoubleSided = false);
 
     /// <summary>
+    /// One primitive of a skinned mesh, kept in bind space.
+    ///
+    /// Deliberately not transformed by the node it hangs from: "A skinned mesh primitive does not
+    /// use the global transform of the node that instantiates the mesh. Instead, the
+    /// transformation matrix is computed separately for each vertex." Baking that transform in,
+    /// as the unskinned path does, would apply it twice over - once here and again through the
+    /// joints, which already carry it.
+    /// </summary>
+    public sealed record SkinnedPrimitive(
+        List<Vector3> Positions, List<Vector3> Normals, List<uint> Indices,
+        ushort[] Joints, float[] Weights, int Skin,
+        ShapeColour Colour, string? MaterialName, bool DoubleSided,
+        List<Vector2> TexCoords, byte[]? BaseColourImage);
+
+    /// <summary>Everything a model with a skeleton in it is made of.</summary>
+    public sealed class Rigged
+    {
+        public required GltfRig Rig { get; init; }
+        public required List<SkinnedPrimitive> Skinned { get; init; }
+        /// <summary>Parts with no skin, already in world space as the ordinary path reads them.</summary>
+        public required List<RawPart> Static { get; init; }
+        public string? Copyright { get; init; }
+    }
+
+    /// <summary>
     /// Reads every triangle in the file's default scene.
     /// </summary>
     /// <param name="stream">The .glb or .gltf.</param>
@@ -161,8 +186,58 @@ public static class GltfReader
         return buffers;
     }
 
+    /// <summary>
+    /// Reads a file that has a skeleton in it: the hierarchy, the skins, the clips, and the
+    /// meshes left in bind space for posing.
+    /// </summary>
+    public static Rigged ReadRigged(Stream stream, Func<string, byte[]>? resolveUri = null)
+    {
+        ArgumentNullException.ThrowIfNull(stream);
+        using var memory = new MemoryStream();
+        stream.CopyTo(memory);
+        var bytes = memory.ToArray();
+
+        byte[]? binary = null;
+        JsonDocument document;
+        if (bytes.Length >= 12 && BinaryPrimitives.ReadUInt32LittleEndian(bytes) == Magic)
+        {
+            var version = BinaryPrimitives.ReadUInt32LittleEndian(bytes.AsSpan(4));
+            if (version != 2)
+                throw new NotSupportedException($"glTF version {version}: only version 2 is read.");
+            (document, binary) = ReadChunks(bytes);
+        }
+        else
+        {
+            document = JsonDocument.Parse(bytes);
+        }
+
+        using (document)
+        {
+            var root = document.RootElement;
+            Refuse(root);
+            var copyright = root.TryGetProperty("asset", out var asset)
+                         && asset.TryGetProperty("copyright", out var line)
+                         && line.ValueKind == JsonValueKind.String ? line.GetString() : null;
+            var buffers = ReadBuffers(root, binary, resolveUri);
+            var nodes = Array(root, "nodes");
+            var rig = GltfRig.Read(root, nodes, (accessor, components) =>
+                ReadFloats(root, buffers, accessor, components));
+
+            var skinned = new List<SkinnedPrimitive>();
+            var statics = ReadScene(root, buffers, textureColours: 0, resolveUri, skinned);
+            return new Rigged
+            {
+                Rig = rig,
+                Skinned = skinned,
+                Static = statics,
+                Copyright = string.IsNullOrWhiteSpace(copyright) ? null : copyright,
+            };
+        }
+    }
+
     private static List<RawPart> ReadScene(
-        JsonElement root, List<byte[]> buffers, int textureColours, Func<string, byte[]>? resolveUri)
+        JsonElement root, List<byte[]> buffers, int textureColours, Func<string, byte[]>? resolveUri,
+        List<SkinnedPrimitive>? skinned = null)
     {
         var parts = new List<RawPart>();
         var nodes = Array(root, "nodes");
@@ -196,15 +271,17 @@ public static class GltfReader
             if (node.TryGetProperty("mesh", out var meshRef) && meshRef.ValueKind == JsonValueKind.Number)
             {
                 var mesh = meshRef.GetInt32();
+                var skin = node.TryGetProperty("skin", out var skinRef)
+                        && skinRef.ValueKind == JsonValueKind.Number ? skinRef.GetInt32() : -1;
                 if (mesh >= 0 && mesh < meshes.Count)
-                    ReadMesh(meshes[mesh], world);
+                    ReadMesh(meshes[mesh], world, skin);
             }
             if (node.TryGetProperty("children", out var children))
                 foreach (var child in children.EnumerateArray()) Walk(child.GetInt32(), world);
             visited.Remove(index);
         }
 
-        void ReadMesh(JsonElement mesh, Matrix4x4 world)
+        void ReadMesh(JsonElement mesh, Matrix4x4 world, int skin = -1)
         {
             if (!mesh.TryGetProperty("primitives", out var primitives)) return;
             // Normals must be rotated, not translated, and must survive a non-uniform scale.
@@ -241,6 +318,54 @@ public static class GltfReader
                     }
 
                 var (colour, name, doubleSided) = Material(materials, primitive);
+
+                // A skinned primitive is kept exactly as the file holds it. The joints carry the
+                // transform that the unskinned path bakes in here, so baking it would apply it
+                // twice and send the figure off into the distance.
+                if (skin >= 0 && skinned is not null
+                    && attributes.TryGetProperty("JOINTS_0", out var jointRef)
+                    && attributes.TryGetProperty("WEIGHTS_0", out var weightRef))
+                {
+                    if (attributes.TryGetProperty("JOINTS_1", out _))
+                        throw new NotSupportedException(
+                            "JOINTS_1: this reads four joints a vertex, not eight.");
+
+                    var bind = ReadVec3(root, buffers, positionRef.GetInt32());
+                    var bindNormals = attributes.TryGetProperty("NORMAL", out var nr)
+                        ? ReadVec3(root, buffers, nr.GetInt32()) : [];
+                    var jointFloats = ReadFloats(root, buffers, jointRef.GetInt32(), 4);
+                    var weightFloats = ReadFloats(root, buffers, weightRef.GetInt32(), 4);
+                    var jointIndices = new ushort[jointFloats.Length];
+                    for (var i = 0; i < jointFloats.Length; i++)
+                        jointIndices[i] = (ushort)Math.Clamp((int)jointFloats[i], 0, ushort.MaxValue);
+
+                    // Weights are meant to sum to one and routinely do not, by enough to shrink a
+                    // limb visibly. Normalised here, once, rather than every pose.
+                    for (var v = 0; v + 3 < weightFloats.Length; v += 4)
+                    {
+                        var sum = weightFloats[v] + weightFloats[v + 1]
+                                + weightFloats[v + 2] + weightFloats[v + 3];
+                        if (sum > 1e-6f)
+                            for (var k = 0; k < 4; k++) weightFloats[v + k] /= sum;
+                        else
+                            weightFloats[v] = 1f;      // a vertex nothing claims follows its first joint
+                    }
+
+                    var uv = new List<Vector2>();
+                    byte[]? image = null;
+                    var set = BaseColourTexCoordSet(materials, primitive);
+                    if (set >= 0 && attributes.TryGetProperty($"TEXCOORD_{set}", out var uvRef))
+                    {
+                        var flat = ReadFloats(root, buffers, uvRef.GetInt32(), 2);
+                        for (var i = 0; i + 1 < flat.Length; i += 2) uv.Add(new Vector2(flat[i], flat[i + 1]));
+                        image = BaseColourImage(root, buffers, resolveUri, materials, primitive);
+                    }
+
+                    skinned.Add(new SkinnedPrimitive(
+                        bind, bindNormals, indices, jointIndices, weightFloats, skin,
+                        colour, name, doubleSided, uv, image));
+                    continue;
+                }
 
                 // Most models that matter here are one material with a white factor and all
                 // their colour in a picture, which arrives as a white model. Asked to, read the
@@ -299,6 +424,44 @@ public static class GltfReader
 
         return TextureColours.Split(
             positions, normals, indices, uv, bytes, factor, name, doubleSided, colours);
+    }
+
+    /// <summary>
+    /// Which set of texture coordinates a material's base colour picture reads, or -1 if it has
+    /// no picture. Almost always the first, but a model with two sets and a material pointing at
+    /// the second would otherwise be sampled through coordinates meant for something else.
+    /// </summary>
+    private static int BaseColourTexCoordSet(IReadOnlyList<JsonElement> materials, JsonElement primitive)
+    {
+        if (!primitive.TryGetProperty("material", out var reference)
+            || reference.ValueKind != JsonValueKind.Number) return -1;
+        var index = reference.GetInt32();
+        if (index < 0 || index >= materials.Count) return -1;
+        if (!materials[index].TryGetProperty("pbrMetallicRoughness", out var pbr)) return -1;
+        if (!pbr.TryGetProperty("baseColorTexture", out var baseColour)) return -1;
+        return baseColour.TryGetProperty("texCoord", out var which)
+            && which.ValueKind == JsonValueKind.Number ? which.GetInt32() : 0;
+    }
+
+    /// <summary>The bytes of a material's base colour picture, or null.</summary>
+    private static byte[]? BaseColourImage(
+        JsonElement root, List<byte[]> buffers, Func<string, byte[]>? resolveUri,
+        IReadOnlyList<JsonElement> materials, JsonElement primitive)
+    {
+        if (!primitive.TryGetProperty("material", out var reference)
+            || reference.ValueKind != JsonValueKind.Number) return null;
+        var index = reference.GetInt32();
+        if (index < 0 || index >= materials.Count) return null;
+        if (!materials[index].TryGetProperty("pbrMetallicRoughness", out var pbr)) return null;
+        if (!pbr.TryGetProperty("baseColorTexture", out var baseColour)) return null;
+        if (!baseColour.TryGetProperty("index", out var textureRef)
+            || textureRef.ValueKind != JsonValueKind.Number) return null;
+        var textures = Array(root, "textures");
+        var t = textureRef.GetInt32();
+        if (t < 0 || t >= textures.Count) return null;
+        if (!textures[t].TryGetProperty("source", out var sourceRef)
+            || sourceRef.ValueKind != JsonValueKind.Number) return null;
+        return ImageBytes(root, buffers, resolveUri, sourceRef.GetInt32());
     }
 
     /// <summary>The bytes of one of the file's images, from the binary chunk or from beside it.</summary>

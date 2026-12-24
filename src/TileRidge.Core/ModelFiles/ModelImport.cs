@@ -95,8 +95,24 @@ public static class ModelImport
         return full;
     }
 
+    /// <summary>
+    /// How a model is sized and where it is moved to, worked out once.
+    ///
+    /// Shared between the poses of an animated model, which is the whole point of it: assembled
+    /// independently, each pose would be measured on its own and get its own scale and its own
+    /// offset, so a walking figure would pulse in size and slide about under its own feet as the
+    /// bounding box of its arms and legs changed from frame to frame.
+    /// </summary>
+    internal readonly record struct Fitting(float Scale, Vector3 Shift);
+
+    /// <summary>Assembles one pose of an animated model with a size worked out across all of them.</summary>
+    internal static ModelMesh AssembleShared(
+        IReadOnlyList<GltfReader.RawPart> raw, ModelFit fit, string? name, string? copyright,
+        Fitting shared) => Assemble(raw, fit, name, copyright, shared);
+
     private static ModelMesh Assemble(
-        IReadOnlyList<GltfReader.RawPart> raw, ModelFit fit, string? name, string? copyright = null)
+        IReadOnlyList<GltfReader.RawPart> raw, ModelFit fit, string? name, string? copyright = null,
+        Fitting? shared = null)
     {
         if (raw.Count == 0 || raw.All(p => p.Indices.Count == 0))
             throw new InvalidDataException("the model holds no triangles.");
@@ -131,14 +147,8 @@ public static class ModelImport
         }
         if (placed.Count == 0) throw new InvalidDataException("the model holds no triangles.");
 
-        var size = max - min;
-        var scale = ScaleFor(fit, size);
-        // The footprint's centre and the lowest point, after scaling, so the model stands where
-        // its instance says it does.
-        var shift = new Vector3(
-            fit.CentreOnOrigin ? -(min.X + max.X) * 0.5f : 0,
-            fit.CentreOnOrigin ? -(min.Y + max.Y) * 0.5f : 0,
-            fit.RestOnGround ? -min.Z : 0);
+        var measured = Measure(min, max, fit);
+        var (scale, shift) = shared ?? measured;
 
         var parts = new List<ModelPart>(placed.Count);
         var finalMin = new Vector3(float.MaxValue);
@@ -209,6 +219,27 @@ public static class ModelImport
             Copyright = copyright,
             AppliedScale = scale,
         };
+    }
+
+    /// <summary>Works out the scale and the offset from a bounding box.</summary>
+    internal static Fitting Measure(Vector3 min, Vector3 max, ModelFit fit) => new(
+        ScaleFor(fit, max - min),
+        // The footprint's centre and the lowest point, so the model stands where its instance
+        // says it does.
+        new Vector3(
+            fit.CentreOnOrigin ? -(min.X + max.X) * 0.5f : 0,
+            fit.CentreOnOrigin ? -(min.Y + max.Y) * 0.5f : 0,
+            fit.RestOnGround ? -min.Z : 0));
+
+    /// <summary>Turns a position the way <see cref="Assemble"/> does, for measuring.</summary>
+    internal static Vector3 Place(Vector3 v, ModelFit fit)
+    {
+        var upright = Upright(v, fit.Up);
+        if (fit.YawDegrees == 0) return upright;
+        var yaw = (float)(fit.YawDegrees * Math.PI / 180);
+        var cos = MathF.Cos(yaw);
+        var sin = MathF.Sin(yaw);
+        return new Vector3(upright.X * cos + upright.Y * sin, -upright.X * sin + upright.Y * cos, upright.Z);
     }
 
     private static float ScaleFor(ModelFit fit, Vector3 size)
