@@ -318,6 +318,32 @@ Trees do not cast ray-traced shadows. Only one-instance meshes go into the accel
 structure, which is what a building tile is and what a wood of eight thousand instances is not.
 They are shaded by what does cast, though: a tower or a ridge throws its shadow across them.
 
+## A camera on the map, and what it sees
+
+```csharp
+var pose = new MapCameraPose(x, y, HeightMetres: 8, BearingDegrees: 135,
+                             TiltDegrees: 18, FieldOfViewDegrees: 55, RangeMetres: 160);
+
+CameraSimulation.Apply(cameraView.Engine.Camera, pose, groundMetres);     // what it sees
+foreach (var piece in CameraSimulation.ViewCone(pose, aspectRatio))        // where it looks
+    operatorMap.Engine.Shapes.Add(piece);
+```
+
+A pose says where a camera stands rather than where it looks: a position, a height above the
+ground beneath it, a compass bearing, a tilt down from the horizon, a lens angle and a useful
+range. `Apply` solves that into a map view whose eye lands where the camera actually is, so a
+second control shows roughly its picture. `ViewCone` gives the wedge on the ground for the
+operator's map.
+
+**Roughly.** It is the map's geometry from the camera's position, not the camera's picture: no
+lens distortion, no exposure, and only what the map holds. A view blocked in life by a fence or
+a tree the data has no record of is clear here.
+
+`samples/TileRidge.Sample.Nvr` puts the two side by side with sliders for the pose. The two
+controls share their tile sources but not their GPU resources — each builds its own engine, and
+two Avalonia GL controls get separate contexts, so a texture made in one is not a texture in the
+other.
+
 ## The sun
 
 ```csharp
