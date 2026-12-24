@@ -41,6 +41,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TileRidge.Avalonia.Vulkan",
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TileRidge.Sample.Avalonia.Vulkan", "samples\TileRidge.Sample.Avalonia.Vulkan\TileRidge.Sample.Avalonia.Vulkan.csproj", "{20658FD7-9FFD-45B5-BCA2-B4C06CF1878C}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TileRidge.Sample.Miami", "samples\TileRidge.Sample.Miami\TileRidge.Sample.Miami.csproj", "{7A41C2E8-5D16-44B9-9E3A-6C0F1B2D8A44}"
+EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TileRidge.VulkanCheck", "tools\TileRidge.VulkanCheck\TileRidge.VulkanCheck.csproj", "{1869514F-4185-4EF2-81FE-C8E9F4B29FCF}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TileRidge.Render", "tools\TileRidge.Render\TileRidge.Render.csproj", "{0188F84F-3C50-4892-8D42-388DC95B724E}"
@@ -239,6 +241,18 @@ Global
 		{20658FD7-9FFD-45B5-BCA2-B4C06CF1878C}.Release|x64.Build.0 = Release|Any CPU
 		{20658FD7-9FFD-45B5-BCA2-B4C06CF1878C}.Release|x86.ActiveCfg = Release|Any CPU
 		{20658FD7-9FFD-45B5-BCA2-B4C06CF1878C}.Release|x86.Build.0 = Release|Any CPU
+		{7A41C2E8-5D16-44B9-9E3A-6C0F1B2D8A44}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{7A41C2E8-5D16-44B9-9E3A-6C0F1B2D8A44}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{7A41C2E8-5D16-44B9-9E3A-6C0F1B2D8A44}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{7A41C2E8-5D16-44B9-9E3A-6C0F1B2D8A44}.Debug|x64.Build.0 = Debug|Any CPU
+		{7A41C2E8-5D16-44B9-9E3A-6C0F1B2D8A44}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{7A41C2E8-5D16-44B9-9E3A-6C0F1B2D8A44}.Debug|x86.Build.0 = Debug|Any CPU
+		{7A41C2E8-5D16-44B9-9E3A-6C0F1B2D8A44}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{7A41C2E8-5D16-44B9-9E3A-6C0F1B2D8A44}.Release|Any CPU.Build.0 = Release|Any CPU
+		{7A41C2E8-5D16-44B9-9E3A-6C0F1B2D8A44}.Release|x64.ActiveCfg = Release|Any CPU
+		{7A41C2E8-5D16-44B9-9E3A-6C0F1B2D8A44}.Release|x64.Build.0 = Release|Any CPU
+		{7A41C2E8-5D16-44B9-9E3A-6C0F1B2D8A44}.Release|x86.ActiveCfg = Release|Any CPU
+		{7A41C2E8-5D16-44B9-9E3A-6C0F1B2D8A44}.Release|x86.Build.0 = Release|Any CPU
 		{1869514F-4185-4EF2-81FE-C8E9F4B29FCF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{1869514F-4185-4EF2-81FE-C8E9F4B29FCF}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{1869514F-4185-4EF2-81FE-C8E9F4B29FCF}.Debug|x64.ActiveCfg = Debug|Any CPU

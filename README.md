@@ -767,7 +767,39 @@ tracking display wants.
 engine.PlacedModels.MinimumPixels = 8;      // a car stays a car-shaped symbol at any range
 ```
 
-**One thread.** The layer takes no locks, and the renderer walks its list while drawing. A feed
+### Thousands of them
+
+`ModelLayer` keeps an object per thing and works out what to draw each frame, which is the easier
+shape for a few dozen that each have a name. For thousands that your own simulation already
+tracks, `engine.Instances` asks for nothing it does not need: register a mesh once, hand over a
+block of copies, and the renderer uploads them when they change.
+
+```csharp
+var cars = engine.Instances.Add("traffic", carMesh);
+
+var copies = new MapInstance[tracks.Count];
+for (var i = 0; i < tracks.Count; i++)
+    copies[i] = new MapInstance
+    {
+        X = tracks[i].X, Y = tracks[i].Y,
+        GroundMetres = groundHere,
+        YawDegrees = tracks[i].Heading,
+        Colour = tracks[i].Hostile ? Red : Blue,
+    };
+cars.Set(copies);           // replaces the lot; copied, so your array stays yours
+```
+
+The copies are kept relative to their own middle rather than to the camera, so panning and zooming
+do not touch them. That is what it buys: **100,000 copies holding still cost 0.36 ms a frame while
+the map is panned, against 7.76 ms through `ModelLayer`**, whose positions are relative to the
+camera and so are rebuilt whenever it moves. With everything moving every tick it is 4.78 ms
+against 14.62. Below about ten thousand the two are much of a muchness for a set that holds still.
+
+The stretch used is the anchor's own, so a set covers a place rather than a hemisphere: a city, a
+port, a radar's range. `Visible` hides one without giving its buffers back; `Remove` gives them
+back on the next frame.
+
+**One thread.** Both layers take no locks, and the renderer walks its list while drawing. A feed
 arriving on its own thread must not touch it directly: hand the positions to the thread that
 drives your map - the one you add markers and shapes from, which for the desktop hosts means the
 UI thread - and apply them there inside a `BeginUpdate` block. `Snapshot()` gives a copy that is

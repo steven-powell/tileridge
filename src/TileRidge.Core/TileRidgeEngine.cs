@@ -279,6 +279,12 @@ public sealed class TileRidgeEngine : IDisposable
     public ModelLayer PlacedModels { get; } = new();
 
     /// <summary>
+    /// Meshes drawn many times over, for a caller that keeps its own positions: crowds, traffic,
+    /// a radar picture. Empty until something is added to it.
+    /// </summary>
+    public InstanceLayer Instances { get; } = new();
+
+    /// <summary>
     /// Lines, rings, circles and rectangles a consumer of the library draws on the map. Empty
     /// until something is put in it, and it costs nothing while it is empty.
     /// </summary>
@@ -575,6 +581,7 @@ public sealed class TileRidgeEngine : IDisposable
         // by a feed sat at its old spot until something else happened to ask for one, and in a
         // browser, where nothing polls, until the user touched the map.
         PlacedModels.Changed += () => InvalidateRequested?.Invoke();
+        Instances.Changed += () => InvalidateRequested?.Invoke();
         // New elevation can raise the ground under a model placed over a coarse tile. A flag
         // rather than the work, so a burst of arriving tiles costs one pass, not one each.
         _terrainProvider.HeightsChanged += () => _modelGroundStale = true;
@@ -1135,7 +1142,7 @@ public sealed class TileRidgeEngine : IDisposable
                 // size rather than dropped, since someone put it there on purpose.
                 var unitsPerPixel = p.UnitsPerHorizontalPixelAt(
                     placement.X, placement.Y, lift * units);
-                if (unitsPerPixel is { } upp) scale = SymbolScale(placement, minPixels, upp, units);
+                if (unitsPerPixel is { } upp) scale = SymbolScale(placement.Mesh, minPixels, upp, units);
             }
 
             foreach (var part in placement.Mesh.Parts)
@@ -1195,6 +1202,156 @@ public sealed class TileRidgeEngine : IDisposable
     }
 
     /// <summary>
+    /// Draws the sets a caller hands over in bulk.
+    ///
+    /// Anchored on each set's own middle rather than on the camera, which is the whole point of
+    /// it: the positions a caller gives are turned into metres from that anchor once, and panning
+    /// the map changes only one uniform. A set that holds still is uploaded once and then costs
+    /// nothing on the processor. The placement layer cannot do that - its positions are relative
+    /// to the camera, so they are rebuilt whenever the camera moves, which is every frame.
+    ///
+    /// The stretch is the anchor's own, so a set covers a place rather than a hemisphere: Web
+    /// Mercator stretches with latitude, and one number for it is right near the anchor and
+    /// progressively wrong away from it. A city, a port, a radar's range: those are the shape of
+    /// thing this is for.
+    /// </summary>
+    private int DrawInstanceSets(IGlDevice device, float lx, float ly, float lz, double maxGround)
+    {
+        // Buffers belonging to sets the caller has removed. Freed here because this is the only
+        // place with both a device and a thread entitled to use it.
+        if (Instances.Retired.Count > 0)
+        {
+            foreach (var retired in Instances.Retired) ReleaseInstanceSet(device, retired);
+            Instances.Retired.Clear();
+        }
+        if (Instances.Count == 0) return 0;
+
+        var exaggerationNow = TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0;
+        var minPixels = Instances.MinimumPixels;
+        GroundProjector? projector = minPixels > 0 ? new GroundProjector(Camera) : null;
+        var eyeHere = EyeInSceneSpace();
+        var drawn = 0;
+
+        foreach (var set in Instances.Sets)
+        {
+            if (!set.Visible || set.Count == 0) continue;
+            if (!_instanceState.TryGetValue(set, out var state)) _instanceState[set] = state = new();
+
+            var copies = set.Copies;
+            // Rebuilt when the caller refills the set, when the terrain stretch changes, and when
+            // a symbol floor is on, because that depends on where the camera is.
+            var stale = state.Revision != set.Revision
+                     || state.Exaggeration != exaggerationNow
+                     || minPixels > 0;
+            if (stale)
+            {
+                double sumX = 0, sumY = 0;
+                for (var i = 0; i < copies.Length; i++) { sumX += copies[i].X; sumY += copies[i].Y; }
+                state.AnchorX = sumX / copies.Length;
+                state.AnchorY = sumY / copies.Length;
+                state.Units = MercatorElevation.UnitsPerMetre(state.AnchorY);
+
+                state.Built.Clear();
+                var units = state.Units;
+                for (var i = 0; i < copies.Length; i++)
+                {
+                    ref readonly var copy = ref copies[i];
+                    var scale = copy.Scale;
+                    if (projector is { } p && scale > 0)
+                    {
+                        var lifted = copy.GroundMetres * exaggerationNow + copy.MetresAboveGround;
+                        var unitsPerPixel = p.UnitsPerHorizontalPixelAt(copy.X, copy.Y, lifted * units);
+                        if (unitsPerPixel is { } upp)
+                            scale *= SymbolScale(set.Mesh, minPixels, upp, units);
+                    }
+                    state.Built.Add(new SceneInstance
+                    {
+                        EastMetres = (float)((copy.X - state.AnchorX) / units),
+                        NorthMetres = (float)((copy.Y - state.AnchorY) / units),
+                        UpMetres = (float)(copy.GroundMetres * exaggerationNow + copy.MetresAboveGround),
+                        YawRadians = (float)(copy.YawDegrees * Math.PI / 180),
+                        Scale = scale,
+                        Red = copy.Colour.R, Green = copy.Colour.G, Blue = copy.Colour.B,
+                        Alpha = copy.Colour.A,
+                    });
+                }
+                state.Revision = set.Revision;
+                state.Exaggeration = exaggerationNow;
+                state.Uploaded = false;
+            }
+
+            if (state.Built.Count == 0) continue;
+            var built = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(state.Built);
+
+            var frame = new SceneFrameUniforms(
+                Camera.GetViewProjection((Camera.CenterX, Camera.CenterY)),
+                AnchorX: (float)(state.AnchorX - Camera.CenterX),
+                AnchorY: (float)(state.AnchorY - Camera.CenterY),
+                UnitsPerMetre: (float)state.Units,
+                // Plain, as for a placed model: the height already carries the exaggeration,
+                // applied to the ground part of it alone.
+                GroundUnitsPerMetre: (float)state.Units,
+                LightX: lx, LightY: ly, LightZ: lz,
+                FadeStart: (float)(maxGround * 0.65), FadeEnd: (float)maxGround,
+                BaseShadeMetres: 0f,
+                Daylight: Daylight,
+                StyleColouring: BuildingColours.Enabled ? 1f : 0f,
+                EyeX: eyeHere.X, EyeY: eyeHere.Y, EyeZ: eyeHere.Z,
+                Reflections: Gpu.Reflections,
+                SkyR: BackgroundColor.R, SkyG: BackgroundColor.G, SkyB: BackgroundColor.B);
+
+            _instanceDraws.Clear();
+            foreach (var part in set.Mesh.Parts)
+            {
+                if (part.Indices.Length == 0) continue;
+                if (!state.Meshes.TryGetValue(part, out var mesh))
+                    state.Meshes[part] = mesh = device.CreateMesh(part.Vertices, part.Indices);
+
+                // One instance buffer per part, holding the same copies. The colour differs per
+                // part and lives in the vertices' own material, so the buffers really are alike;
+                // sharing one between parts would be a saving of memory for a tangle of
+                // ownership, since a part may come and go with its mesh.
+                if (!state.Buffers.TryGetValue(part, out var buffer))
+                {
+                    state.Buffers[part] = device.CreateInstanceBuffer(built);
+                }
+                else if (!state.Uploaded)
+                {
+                    device.UpdateInstanceBuffer(buffer, built);
+                }
+                _instanceDraws.Add(new SceneDrawRecord(mesh, state.Buffers[part], built.Length));
+            }
+            state.Uploaded = true;
+            if (_instanceDraws.Count == 0) continue;
+            drawn += DrawSceneWithSky(device, frame,
+                System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_instanceDraws));
+        }
+        return drawn;
+    }
+
+    private void ReleaseInstanceSet(IGlDevice device, InstanceSet set)
+    {
+        if (!_instanceState.Remove(set, out var state)) return;
+        foreach (var mesh in state.Meshes.Values) device.DeleteMesh(mesh);
+        foreach (var buffer in state.Buffers.Values) device.DeleteInstanceBuffer(buffer);
+    }
+
+    /// <summary>What the renderer keeps for one set between frames.</summary>
+    private sealed class InstanceSetState
+    {
+        public double AnchorX, AnchorY, Units = 1;
+        public double Exaggeration = double.NaN;
+        public int Revision = -1;
+        public bool Uploaded;
+        public readonly List<SceneInstance> Built = [];
+        public readonly Dictionary<ModelPart, uint> Meshes = [];
+        public readonly Dictionary<ModelPart, uint> Buffers = [];
+    }
+
+    private readonly Dictionary<InstanceSet, InstanceSetState> _instanceState = [];
+    private readonly List<SceneDrawRecord> _instanceDraws = [];
+
+    /// <summary>
     /// How much to blow a model up so it stays visible, or 1 to leave it the size it is.
     ///
     /// A thing in the world shrinks with distance, and past a point it is smaller than a pixel
@@ -1204,10 +1361,10 @@ public sealed class TileRidgeEngine : IDisposable
     /// the ground rather than sinking it.
     /// </summary>
     private static float SymbolScale(
-        MapModelPlacement placement, double minPixels, double unitsPerPixel, double unitsPerMetre)
+        ModelMesh mesh, double minPixels, double unitsPerPixel, double unitsPerMetre)
     {
         if (unitsPerMetre <= 0) return 1f;
-        var size = placement.Mesh.Size;
+        var size = mesh.Size;
         var across = Math.Max(Math.Abs(size.X), Math.Abs(size.Y));
         if (across <= 1e-6) return 1f;
         var wanted = minPixels * unitsPerPixel;          // map units the symbol should cover
@@ -1458,6 +1615,11 @@ public sealed class TileRidgeEngine : IDisposable
         _pinMesh = 0; _pinBuffer = 0;
         _treeMeshes = null;
         _modelMeshes.Clear(); _modelBuffers.Clear();
+        // The context is gone, so these handles name nothing. Dropped rather than deleted, and
+        // the sets themselves are left alone: the caller still owns them and the next device
+        // builds their meshes again from the copies they still hold.
+        _instanceState.Clear();
+        Instances.Retired.Clear();
         BuildingTiles.Forget();
         Scene?.Forget();
         Traffic.Scene?.Forget();
@@ -1488,11 +1650,18 @@ public sealed class TileRidgeEngine : IDisposable
                 foreach (var mesh in treeMeshes) if (mesh != 0) _device.DeleteMesh(mesh);
             foreach (var mesh in _modelMeshes.Values) _device.DeleteMesh(mesh);
             foreach (var buffer in _modelBuffers.Values) _device.DeleteInstanceBuffer(buffer);
+            foreach (var state in _instanceState.Values)
+            {
+                foreach (var mesh in state.Meshes.Values) _device.DeleteMesh(mesh);
+                foreach (var buffer in state.Buffers.Values) _device.DeleteInstanceBuffer(buffer);
+            }
             BuildingTiles.ShutdownGl();
         }
         _pinMesh = 0; _pinBuffer = 0;
         _treeMeshes = null;
         _modelMeshes.Clear(); _modelBuffers.Clear();
+        _instanceState.Clear();
+        Instances.Retired.Clear();
         _base.ShutdownGl();
         _overlay.ShutdownGl();
         _vector.ShutdownGl();
@@ -2275,6 +2444,7 @@ public sealed class TileRidgeEngine : IDisposable
         sceneInstances += DrawTreeTiles(device, lx, ly, lz, maxGround);
         sceneInstances += DrawShapes(device, lx, ly, lz, maxGround);
         sceneInstances += DrawPlacedModels(device, lx, ly, lz, maxGround);
+        sceneInstances += DrawInstanceSets(device, lx, ly, lz, maxGround);
         var markersDrawn = DrawMarkers(device, lx, ly, lz, maxGround);
         // Last, over everything: a drop in front of a tower has to be drawn after it.
         sceneInstances += DrawWeather(device, deltaSeconds);

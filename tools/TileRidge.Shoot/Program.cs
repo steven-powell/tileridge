@@ -3609,6 +3609,144 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     SettleFully();
 }
 
+// --- meshes handed over in bulk ---
+//
+// The bulk layer keeps its copies relative to their own middle rather than to the camera, which
+// is what lets a set that holds still be uploaded once and then cost nothing while the map is
+// panned. That anchoring is also the thing most likely to be quietly wrong: get the stretch or
+// the offset out by a factor and every copy lands somewhere plausible but not where it was put.
+//
+// So the check is a comparison, not a count. The same car at the same coordinates goes through
+// both layers in turn, and the two frames have to agree. A bulk set drawn at its own anchor with
+// the wrong stretch would still draw cars, still change the frame, and still pass anything that
+// merely asked whether something appeared.
+{
+    var camWas = (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution,
+        engine.Camera.Pitch, engine.Camera.Bearing);
+    var terrainWas = engine.TerrainOptions.Enabled;
+    engine.TerrainOptions.Enabled = false;
+
+    var miami = GeoJson.ToMercator(-80.1300, 25.7900);
+    engine.Camera.CenterX = miami.X;
+    engine.Camera.CenterY = miami.Y;
+    engine.Camera.Resolution = 0.6;
+    engine.Camera.Pitch = 50;
+    engine.Camera.Bearing = 0;
+
+    var car = Models.Car();
+    var marker = new ModelMesh
+    {
+        Parts = [new ModelPart
+        {
+            Vertices = car.Vertices,
+            Indices = car.Indices,
+            Colour = new ShapeColour(1f, 0f, 0f),
+        }],
+        Min = new System.Numerics.Vector3(-0.9f, -2.2f, 0),
+        Max = new System.Numerics.Vector3(0.9f, 2.2f, 1.6f),
+        Name = "car",
+    };
+
+    // Spread over a kilometre, so an anchor at their middle is a long way from most of them and
+    // a wrong stretch shows up as a spreading error rather than a shift.
+    var spots = new List<(double X, double Y, double Yaw)>();
+    for (var i = 0; i < 40; i++)
+    {
+        var a = i * 0.37;
+        spots.Add((miami.X + Math.Cos(a) * (20 + i * 4.5), miami.Y + Math.Sin(a) * (20 + i * 4.5), i * 9));
+    }
+
+    long RedOf(string path)
+    {
+        using var bmp = SKBitmap.Decode(path);
+        long count = 0;
+        for (var y = 0; y < bmp.Height; y++)
+            for (var x = 0; x < bmp.Width; x++)
+            {
+                var c = bmp.GetPixel(x, y);
+                if (c.Red > 150 && c.Green < 90 && c.Blue < 90) count++;
+            }
+        return count;
+    }
+
+    engine.Instances.Clear();
+    engine.PlacedModels.Clear();
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var emptyPath = RenderTo("gl-bulk-none");
+    var emptyRed = RedOf(emptyPath);
+
+    // Through the placement layer.
+    foreach (var (x, y, yaw) in spots)
+        engine.PlacedModels.Add(new MapModelPlacement($"p{x:F0}{y:F0}", x, y, marker, yaw));
+    for (var f = 0; f < 12; f++)
+    { engine.RenderFrame(0, width, height, 1.0, 1.0 / 60); Thread.Sleep(6); }
+    var placedPath = RenderTo("gl-bulk-placements");
+    var placedRed = RedOf(placedPath);
+    engine.PlacedModels.Clear();
+
+    // The same cars, through the bulk layer.
+    var set = engine.Instances.Add("cars", marker);
+    var copies = new MapInstance[spots.Count];
+    for (var i = 0; i < spots.Count; i++)
+        copies[i] = new MapInstance
+        {
+            X = spots[i].X, Y = spots[i].Y,
+            YawDegrees = (float)spots[i].Yaw,
+            Colour = new ShapeColour(1f, 0f, 0f),
+        };
+    set.Set(copies);
+    for (var f = 0; f < 12; f++)
+    { engine.RenderFrame(0, width, height, 1.0, 1.0 / 60); Thread.Sleep(6); }
+    var bulkPath = RenderTo("gl-bulk-instances");
+    var bulkRed = RedOf(bulkPath);
+
+    var differ = ChangedFraction(placedPath, bulkPath);
+    Console.WriteLine($"   40 cars: {emptyRed} red px with none, {placedRed} as placements,"
+        + $" {bulkRed} in bulk; the two frames differ by {differ:P3}");
+
+    failures += Check("a bulk set draws its copies",
+        bulkRed > emptyRed + 400, $"{emptyRed} -> {bulkRed} red px");
+    failures += Check("and lands them exactly where placements put them",
+        differ < 0.0005, $"{differ:P3} of pixels differ");
+    // Not a tautology: both have to have drawn something, or two blank frames would agree.
+    failures += Check("and both ways actually drew the cars",
+        placedRed > emptyRed + 400 && Math.Abs(placedRed - bulkRed) < placedRed * 0.02,
+        $"placements {placedRed}, bulk {bulkRed}");
+
+    // Hiding a set takes it off the map without giving its buffers back.
+    set.Visible = false;
+    for (var f = 0; f < 6; f++) engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+    var hiddenRed = RedOf(RenderTo("gl-bulk-hidden"));
+    set.Visible = true;
+    for (var f = 0; f < 6; f++) engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+    var backRed = RedOf(RenderTo("gl-bulk-shown"));
+    Console.WriteLine($"   hidden {hiddenRed} red px, shown again {backRed}");
+    failures += Check("hiding a set takes it off the map",
+        hiddenRed <= emptyRed + 50, $"{hiddenRed} red px against {emptyRed} with no set at all");
+    failures += Check("and showing it again brings it back unchanged",
+        Math.Abs(backRed - bulkRed) < 50, $"{bulkRed} -> {backRed} red px");
+
+    // A height above the ground works the same here as for a placement.
+    for (var i = 0; i < copies.Length; i++) copies[i].MetresAboveGround = 220;
+    set.Set(copies);
+    for (var f = 0; f < 8; f++) engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+    var liftedPath = RenderTo("gl-bulk-lifted");
+    var liftedChange = ChangedFraction(bulkPath, liftedPath);
+    Console.WriteLine($"   lifting every copy 220 m changes {liftedChange:P2} of the frame");
+    failures += Check("a height above the ground lifts a bulk copy too",
+        liftedChange > 0.003 && RedOf(liftedPath) > emptyRed + 400,
+        $"{liftedChange:P2} of the frame, {RedOf(liftedPath)} red px");
+
+    engine.Instances.Clear();
+    engine.PlacedModels.Clear();
+    engine.TerrainOptions.Enabled = terrainWas;
+    (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution,
+        engine.Camera.Pitch, engine.Camera.Bearing) = camWas;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+}
+
 Console.WriteLine(failures == 0 ? "ALL SHOTS OK" : $"{failures} CHECK(S) FAILED");
 return failures == 0 ? 0 : 2;
 
