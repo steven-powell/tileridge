@@ -46,6 +46,10 @@ public static class ModelPlacements
                 // pyramids turned three ways should still be one file read once.
                 Up = string.Equals(Text(properties, "modelup"), "z", StringComparison.OrdinalIgnoreCase)
                     ? ModelAxis.ZUp : ModelAxis.YUp,
+                // A model whose paint is all in a picture arrives white without this. 12 suits a
+                // vehicle or a figure; 0, the default, leaves the file's own materials alone.
+                TextureColours = (int)(Number(properties, "modeltexturecolours")
+                                    ?? Number(properties, "modeltexturecolors") ?? 0),
             };
             if (fit.KeepsOwnSize)
                 throw new ArgumentException(

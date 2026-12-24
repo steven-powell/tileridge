@@ -57,7 +57,8 @@ public static class GltfReader
     /// of somebody's trees and names nobody is the thing their licence asks you not to do.
     /// </summary>
     public static IReadOnlyList<RawPart> Read(
-        Stream stream, out string? copyright, Func<string, byte[]>? resolveUri = null)
+        Stream stream, out string? copyright, Func<string, byte[]>? resolveUri = null,
+        int textureColours = 0)
     {
         ArgumentNullException.ThrowIfNull(stream);
         using var memory = new MemoryStream();
@@ -89,7 +90,7 @@ public static class GltfReader
                         ? line.GetString() : null;
             if (string.IsNullOrWhiteSpace(copyright)) copyright = null;
             var buffers = ReadBuffers(root, binary, resolveUri);
-            return ReadScene(root, buffers);
+            return ReadScene(root, buffers, textureColours, resolveUri);
         }
     }
 
@@ -160,7 +161,8 @@ public static class GltfReader
         return buffers;
     }
 
-    private static List<RawPart> ReadScene(JsonElement root, List<byte[]> buffers)
+    private static List<RawPart> ReadScene(
+        JsonElement root, List<byte[]> buffers, int textureColours, Func<string, byte[]>? resolveUri)
     {
         var parts = new List<RawPart>();
         var nodes = Array(root, "nodes");
@@ -239,9 +241,106 @@ public static class GltfReader
                     }
 
                 var (colour, name, doubleSided) = Material(materials, primitive);
+
+                // Most models that matter here are one material with a white factor and all
+                // their colour in a picture, which arrives as a white model. Asked to, read the
+                // picture and deal the triangles out by what it paints on them.
+                if (textureColours >= 2)
+                {
+                    var split = SplitByTexture(
+                        root, buffers, resolveUri, materials, primitive, attributes,
+                        positions, normals ?? [], indices, colour, name, doubleSided, textureColours);
+                    if (split is not null) { parts.AddRange(split); continue; }
+                }
+
                 parts.Add(new RawPart(positions, normals ?? [], indices, colour, name, doubleSided));
             }
         }
+    }
+
+    /// <summary>
+    /// Finds a primitive's base colour picture and its texture coordinates, and splits the
+    /// triangles by what the picture paints. Null whenever any part of that is missing.
+    /// </summary>
+    private static List<RawPart>? SplitByTexture(
+        JsonElement root, List<byte[]> buffers, Func<string, byte[]>? resolveUri,
+        IReadOnlyList<JsonElement> materials, JsonElement primitive, JsonElement attributes,
+        List<Vector3> positions, List<Vector3> normals, List<uint> indices,
+        ShapeColour factor, string? name, bool doubleSided, int colours)
+    {
+        if (!primitive.TryGetProperty("material", out var reference)
+            || reference.ValueKind != JsonValueKind.Number) return null;
+        var materialIndex = reference.GetInt32();
+        if (materialIndex < 0 || materialIndex >= materials.Count) return null;
+        if (!materials[materialIndex].TryGetProperty("pbrMetallicRoughness", out var pbr)) return null;
+        if (!pbr.TryGetProperty("baseColorTexture", out var baseColour)) return null;
+        if (!baseColour.TryGetProperty("index", out var textureRef)
+            || textureRef.ValueKind != JsonValueKind.Number) return null;
+
+        // Which of the model's sets of texture coordinates this material reads. Almost always
+        // the first, but a model with a second set and a material pointing at it would otherwise
+        // be sampled through coordinates meant for something else.
+        var set = baseColour.TryGetProperty("texCoord", out var which)
+               && which.ValueKind == JsonValueKind.Number ? which.GetInt32() : 0;
+        if (!attributes.TryGetProperty($"TEXCOORD_{set}", out var uvRef)) return null;
+
+        var textures = Array(root, "textures");
+        var index = textureRef.GetInt32();
+        if (index < 0 || index >= textures.Count) return null;
+        if (!textures[index].TryGetProperty("source", out var sourceRef)
+            || sourceRef.ValueKind != JsonValueKind.Number) return null;
+
+        var bytes = ImageBytes(root, buffers, resolveUri, sourceRef.GetInt32());
+        if (bytes is null) return null;
+
+        var uvFloats = ReadFloats(root, buffers, uvRef.GetInt32(), components: 2);
+        var uv = new List<Vector2>(uvFloats.Length / 2);
+        for (var i = 0; i + 1 < uvFloats.Length; i += 2) uv.Add(new Vector2(uvFloats[i], uvFloats[i + 1]));
+
+        return TextureColours.Split(
+            positions, normals, indices, uv, bytes, factor, name, doubleSided, colours);
+    }
+
+    /// <summary>The bytes of one of the file's images, from the binary chunk or from beside it.</summary>
+    private static byte[]? ImageBytes(
+        JsonElement root, List<byte[]> buffers, Func<string, byte[]>? resolveUri, int imageIndex)
+    {
+        var images = Array(root, "images");
+        if (imageIndex < 0 || imageIndex >= images.Count) return null;
+        var image = images[imageIndex];
+
+        if (image.TryGetProperty("bufferView", out var viewRef) && viewRef.ValueKind == JsonValueKind.Number)
+        {
+            var views = Array(root, "bufferViews");
+            var v = viewRef.GetInt32();
+            if (v < 0 || v >= views.Count) return null;
+            var view = views[v];
+            var buffer = view.TryGetProperty("buffer", out var b) ? b.GetInt32() : 0;
+            if (buffer < 0 || buffer >= buffers.Count) return null;
+            var start = Offset(view, "byteOffset");
+            var length = view.GetProperty("byteLength").GetInt32();
+            var source = buffers[buffer];
+            if (start < 0 || length < 0 || start + length > source.Length) return null;
+            return source.AsSpan(start, length).ToArray();
+        }
+
+        if (image.TryGetProperty("uri", out var uriRef) && uriRef.ValueKind == JsonValueKind.String)
+        {
+            var uri = uriRef.GetString();
+            if (string.IsNullOrEmpty(uri)) return null;
+            const string dataPrefix = "data:";
+            if (uri.StartsWith(dataPrefix, StringComparison.Ordinal))
+            {
+                var comma = uri.IndexOf(',');
+                if (comma < 0 || !uri.AsSpan(0, comma).Contains("base64", StringComparison.Ordinal)) return null;
+                try { return Convert.FromBase64String(uri[(comma + 1)..]); }
+                catch (FormatException) { return null; }
+            }
+            if (resolveUri is null) return null;
+            try { return resolveUri(Uri.UnescapeDataString(uri)); }
+            catch (Exception) { return null; }     // a missing picture is not a failure to import
+        }
+        return null;
     }
 
     private static (ShapeColour Colour, string? Name, bool DoubleSided) Material(

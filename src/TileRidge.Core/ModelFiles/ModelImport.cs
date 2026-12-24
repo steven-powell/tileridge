@@ -44,7 +44,8 @@ public static class ModelImport
         string? copyright = null;
         var parts = extension switch
         {
-            ".glb" or ".gltf" => GltfReader.Read(stream, out copyright, uri => File.ReadAllBytes(Beside(folder, uri))),
+            ".glb" or ".gltf" => GltfReader.Read(stream, out copyright,
+                uri => File.ReadAllBytes(Beside(folder, uri)), fit.TextureColours),
             ".obj" => ObjReader.Read(stream, name =>
             {
                 var beside = Beside(folder, name);
@@ -70,7 +71,7 @@ public static class ModelImport
         string? copyright = null;
         var parts = extension switch
         {
-            ".glb" or ".gltf" => GltfReader.Read(stream, out copyright),
+            ".glb" or ".gltf" => GltfReader.Read(stream, out copyright, null, fit.TextureColours),
             ".obj" => ObjReader.Read(stream),
             _ => throw new NotSupportedException($"{format}: not one of {string.Join(", ", Extensions)}."),
         };

@@ -46,6 +46,21 @@ public sealed record ModelFit
     /// <summary>Which way is up in the file.</summary>
     public ModelAxis Up { get; init; } = ModelAxis.YUp;
 
+    /// <summary>
+    /// How many colours to take out of the model's texture, or 0 to ignore its textures.
+    ///
+    /// The renderer draws a part in one flat colour and samples no texture, so a model whose
+    /// paint lives entirely in a picture - which is most of what a library hands out, a single
+    /// material with a white base colour and one atlas - arrives white. Set this and every
+    /// triangle is sampled at the middle of its texture coordinates and dealt into one part per
+    /// colour found, so a red car comes in as red bodywork, black tyres and grey glass.
+    ///
+    /// About 12 suits a vehicle or a figure. Fewer flattens the thing towards one colour; many
+    /// more mostly adds parts that differ by a shade, and each part is a draw. Ignored by a model
+    /// whose materials already carry their own colours, which arrive as they are either way.
+    /// </summary>
+    public int TextureColours { get; init; }
+
     /// <summary>True when nothing was said about size, so the file's own units are kept.</summary>
     public bool KeepsOwnSize =>
         HeightMetres is null && WidthMetres is null && DepthMetres is null && Scale is null;

@@ -701,6 +701,20 @@ Each material becomes one part with one flat colour, lit by the renderer's own l
 stands on the highest ground its footprint covers, found from the terrain once elevation for its
 spot arrives.
 
+Much of what a free model library hands out is one material with a white base colour and all its
+paint in a texture, which arrives white. `TextureColours` reads the picture instead: every triangle
+is sampled at the middle of its texture coordinates and the triangles are dealt into one part per
+colour found, so a red car comes in as red bodywork, black tyres and grey glass. About 12 suits a
+vehicle or a figure.
+
+```csharp
+var car = ModelImport.Load("police-car.glb", new ModelFit { HeightMetres = 1.4, TextureColours = 12 });
+```
+
+It costs draws rather than frames: the model becomes a dozen parts instead of one, and each part is
+still drawn once however many copies are standing on the map. Setting `Tint` on a placement
+overrides all of them with the one colour, which undoes it.
+
 ### Flying, and things that move
 
 `MetresAboveGround` lifts a model off the ground it stands on. It is a real number of metres and
