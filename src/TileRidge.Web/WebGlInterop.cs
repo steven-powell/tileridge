@@ -69,6 +69,12 @@ internal static partial class WebGlInterop
         string vertexSource, string fragmentSource,
         [JSMarshalAs<JSType.MemoryView>] Span<byte> quad);
 
+    [JSImport("createSkyProgram", Module)]
+    internal static partial void CreateSkyProgram(string vertexSource, string fragmentSource);
+
+    [JSImport("drawSky", Module)]
+    internal static partial int DrawSky([JSMarshalAs<JSType.MemoryView>] Span<byte> sky);
+
     [JSImport("drawWeather", Module)]
     internal static partial int DrawWeather(
         [JSMarshalAs<JSType.MemoryView>] Span<byte> weather, int count);

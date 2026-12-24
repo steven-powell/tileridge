@@ -264,6 +264,21 @@ public sealed class WebGlDevice : IGlDevice
 
     private bool _weatherReady;
 
+    private bool _skyReady;
+
+    public int DrawSky(in SkyUniforms sky)
+    {
+        if (sky.Enabled <= 0f) return 0;
+        if (!_skyReady)
+        {
+            _skyReady = true;
+            var header = Capabilities.ShaderHeader;
+            WebGlInterop.CreateSkyProgram(header + SkyShaders.Vertex, header + SkyShaders.Fragment);
+        }
+        var u = sky;
+        return WebGlInterop.DrawSky(MemoryMarshal.AsBytes(new Span<SkyUniforms>(ref u)));
+    }
+
     public int DrawWeather(in WeatherUniforms weather)
     {
         var count = (int)weather.Count;

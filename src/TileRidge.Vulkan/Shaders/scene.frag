@@ -38,6 +38,7 @@ layout(set = 0, binding = 2) uniform ScenePalette {
     vec4 sky;             // rgb behind the map, which a reflection off glass must agree with
     vec4 lightCount;      // x = how many map lights are set
     vec4 lights[12];      // three a light: xyz+range, dir+cosOuter, rgb+cosInner
+    vec4 skySun;          // xyz towards the real sun, w how much haze its sky has
 } palette;
 
 // The lamps standing on the map. Same arithmetic as LightShaders.Common, which the GL and WebGL
@@ -311,6 +312,8 @@ vec3 facadeTint(float upness)
 /// sky beside it. Paler towards the horizon, the way haze is, and brighter towards the
 /// sun. Daylight scales it, so at night glass reflects almost nothing and the lit windows
 /// carry the building instead.
+#include "sky.glsl"
+
 vec3 environment(vec3 dir)
 {
     float up = clamp(dir.z, 0.0, 1.0);
@@ -328,7 +331,19 @@ vec3 environment(vec3 dir)
     float toSun = max(dot(dir, pc.light.xyz), 0.0);
     env += vec3(1.0, 0.93, 0.80) * pow(toSun, 48.0) * 1.6;
     env += vec3(1.0, 0.95, 0.86) * pow(toSun, 6.0) * 0.30;
-    return env * day;
+    env *= day;
+
+    // With a sky drawn, reflect that sky rather than this approximation of one: the same
+    // function, the same tonemapping and the same sun, so a mirrored tower and the sky beside
+    // it agree at every hour instead of only at noon. The glint stays, because a sheet of glass
+    // turned towards the sun is brighter than the sun's own scattering.
+    if (palette.sky.w > 0.0)
+    {
+        vec3 real = skyScatter(dir, palette.skySun.xyz, pc.fade.z, palette.skySun.w);
+        real += vec3(1.0, 0.93, 0.80) * pow(toSun, 48.0) * 1.6 * day;
+        env = mix(env, real, clamp(palette.sky.w, 0.0, 1.0));
+    }
+    return env;
 }
 
 void main()

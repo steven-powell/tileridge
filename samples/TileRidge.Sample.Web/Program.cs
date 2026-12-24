@@ -38,7 +38,7 @@ internal static partial class Program
 
         // Mount Rainier, tilted, because flat ground shows none of the point of this.
         view.GoTo(centerX: -13554253, centerY: 5912730, resolution: 24, pitch: 55);
-        view.Camera.MaxPitch = 65;
+        view.Camera.MaxPitch = MapCamera.PitchCeiling;
 
         // The module has to be imported before any of its functions can be called. Relative
         // paths resolve against _framework/, so "../" is the application base.
@@ -379,6 +379,20 @@ internal static partial class Program
     /// 0 clear, 1 rain, 2 snow, with an intensity of 0 to 1. Returns how many particles the
     /// next frame will draw, which is zero while it is clear.
     /// </summary>
+    /// <summary>
+    /// Turns the sky on, and tilts into it: below about 67 degrees the whole frame is ground
+    /// and an atmosphere would be drawn entirely behind it, so the button would do nothing
+    /// visible and look broken.
+    /// </summary>
+    [JSExport]
+    internal static bool SetSky(bool on)
+    {
+        if (_view is null) return false;
+        _view.Engine.Sky.Enabled = on;
+        if (on && _view.Camera.Pitch < 72) _view.Engine.SetPitch(72);
+        return _view.Engine.Sky.Enabled;
+    }
+
     [JSExport]
     internal static int SetWeather(int kind, double intensity)
     {

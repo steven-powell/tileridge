@@ -38,6 +38,26 @@ public static class CameraGeometry
     }
 
     /// <summary>
+    /// The camera's own axes in world space, read back out of the view matrix.
+    ///
+    /// <para>Taken from the matrix rather than rebuilt from pitch and bearing. The two must agree,
+    /// and deriving them twice is a standing invitation for them to stop agreeing: bearing turns
+    /// the view anticlockwise, which is the opposite of a compass bearing, and the up vector is
+    /// chosen differently at pitch 0 because the view direction is parallel to world up there.
+    /// A look-at matrix holds the basis in its columns, so this reads them straight off.</para>
+    ///
+    /// <para><c>Forward</c> points from the eye towards what the camera is looking at.</para>
+    /// </summary>
+    public static (Vector3 Right, Vector3 Up, Vector3 Forward) GetBasis(this MapCamera cam)
+    {
+        var v = cam.GetViewMatrix((cam.CenterX, cam.CenterY));
+        var right = new Vector3(v.M11, v.M21, v.M31);
+        var up = new Vector3(v.M12, v.M22, v.M32);
+        var backward = new Vector3(v.M13, v.M23, v.M33);
+        return (right, up, -backward);
+    }
+
+    /// <summary>
     /// Intersects the ray through a screen point with the ground plane.
     /// Returns null when the point is at or above the horizon, which is a real case on a tilted view
     /// and must be handled by callers rather than clamped silently.

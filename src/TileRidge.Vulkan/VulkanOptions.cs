@@ -303,6 +303,7 @@ public sealed unsafe partial class VulkanGlDevice
         if (_tileLayout.Handle != 0) _vk.DestroyPipelineLayout(_c.Device, _tileLayout, null);
         if (_sceneLayout.Handle != 0) _vk.DestroyPipelineLayout(_c.Device, _sceneLayout, null);
         if (_weatherLayout.Handle != 0) _vk.DestroyPipelineLayout(_c.Device, _weatherLayout, null);
+        if (_skyLayout.Handle != 0) _vk.DestroyPipelineLayout(_c.Device, _skyLayout, null);
         if (_tileFrameLayout.Handle != 0) _vk.DestroyDescriptorSetLayout(_c.Device, _tileFrameLayout, null);
         if (_tileTextureLayout.Handle != 0) _vk.DestroyDescriptorSetLayout(_c.Device, _tileTextureLayout, null);
         if (_descriptorPool.Handle != 0) _vk.DestroyDescriptorPool(_c.Device, _descriptorPool, null);

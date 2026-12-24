@@ -96,6 +96,9 @@ public static class SceneShaders
         uniform vec3 uEye;            // where the eye is, in the same space as vWorld
         uniform float uReflections;   // how strongly glass reflects, 0 to 1
         uniform vec3 uSky;            // the colour behind the map, which a reflection must agree with
+        uniform float uSkyStrength;   // how far a reflection is the sky itself, not uSky
+        uniform float uSkyHaze;
+        uniform vec3 uSunDir;         // the true sun, which uLightDir is not below the horizon
         uniform vec3 uLightDir;
 
         /// Strength of the procedural facade, 0 to 1. Zero leaves buildings flat-shaded.
@@ -285,6 +288,8 @@ public static class SceneShaders
             return mix(vec3(1.0), vec3(0.80, 0.93, 1.06), sheet * (1.0 - upness));
         }
 
+""" + "\n" + SkyShaders.Common + "\n" + """
+
         /// What a ray leaving the surface sees, when nothing is in its way.
         ///
         /// Built from the colour behind the map rather than from an invented blue, because that
@@ -309,7 +314,20 @@ public static class SceneShaders
             float toSun = max(dot(dir, uLightDir), 0.0);
             env += vec3(1.0, 0.93, 0.80) * pow(toSun, 48.0) * 1.6;
             env += vec3(1.0, 0.95, 0.86) * pow(toSun, 6.0) * 0.30;
-            return env * day;
+            env *= day;
+
+            // With a sky drawn, reflect that sky rather than this approximation of one: the
+            // same function, the same tonemapping and the same sun, so a mirrored tower and
+            // the sky beside it agree at every hour instead of only at noon. The glint stays,
+            // because a sheet of glass turned towards the sun is brighter than the sun's own
+            // scattering and the scattering alone would lose it.
+            if (uSkyStrength > 0.0)
+            {
+                vec3 real = skyScatter(dir, uSunDir, uDaylight, uSkyHaze);
+                real += vec3(1.0, 0.93, 0.80) * pow(toSun, 48.0) * 1.6 * day;
+                env = mix(env, real, clamp(uSkyStrength, 0.0, 1.0));
+            }
+            return env;
         }
 
         void main()

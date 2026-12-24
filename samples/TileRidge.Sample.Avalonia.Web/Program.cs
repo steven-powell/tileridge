@@ -27,7 +27,7 @@ internal static class Program
         }
         view.UseDefaultSources();
         view.GoTo(centerX: -13554253, centerY: 5912730, resolution: 24, pitch: 55);
-        view.Camera.MaxPitch = 65;
+        view.Camera.MaxPitch = MapCamera.PitchCeiling;
 
         // Fetched after the map is already drawing, so the page is useful immediately.
         await view.LoadCityAsync("cities/amsterdam.json");
@@ -124,6 +124,31 @@ public class ControlPanel : UserControl
             ? $"{engine.Sun.Now:yyyy-MM-dd HH:mm} UTC   daylight {engine.Daylight:F2}"
             : "";
         sunTimer.Start();
+
+        panel.Children.Add(Header("Sky"));
+        var skyCheck = new CheckBox { Content = "Atmosphere", Foreground = Brushes.White };
+        var skyNote = Note("Off. Tilts the view up to show it: the horizon only comes into frame past about 67 degrees.");
+        var skyHazeNote = Note("Haze 1.0");
+        var skyHaze = new Slider { Minimum = 0.2, Maximum = 4, Value = 1 };
+        skyCheck.IsCheckedChanged += (_, _) =>
+        {
+            engine.Sky.Enabled = skyCheck.IsChecked == true;
+            if (engine.Sky.Enabled && engine.Camera.Pitch < 72) engine.SetPitch(72);
+            skyNote.Text = engine.Sky.Enabled
+                ? "On \u2014 Rayleigh and Mie scattering, reflected in glass too."
+                : "Off. Tilts the view up to show it: the horizon only comes into frame past about 67 degrees.";
+            engine.InvalidateNow();
+        };
+        skyHaze.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != RangeBase.ValueProperty) return;
+            engine.Sky.Haze = skyHaze.Value;
+            skyHazeNote.Text = $"Haze {skyHaze.Value:F1}";
+        };
+        panel.Children.Add(skyCheck);
+        panel.Children.Add(skyNote);
+        panel.Children.Add(skyHazeNote);
+        panel.Children.Add(skyHaze);
 
         panel.Children.Add(Header("Spin"));
         var spin = new CheckBox { Content = "Rotate the view", Foreground = Brushes.White };

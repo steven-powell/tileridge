@@ -196,6 +196,19 @@ public interface IGlDevice : IDisposable
     /// </summary>
     int DrawWeather(in WeatherUniforms weather);
 
+    /// <summary>
+    /// Draws the sky: one triangle over the whole frame, with the atmosphere evaluated per pixel.
+    ///
+    /// <para>First in the frame, before any tile. The ground's distance fade is a fade to alpha,
+    /// so what a faded tile blends onto has to be already drawn; putting the sky last and masking
+    /// it by depth would leave the faded band sitting on the clear colour instead. Depth is
+    /// neither read nor written, and nothing is blended: this pass replaces the clear.</para>
+    ///
+    /// <para>Returns 1 when it drew and 0 when it did not, so a caller can tell the difference
+    /// between a sky that is switched off and a backend that has no sky at all.</para>
+    /// </summary>
+    int DrawSky(in SkyUniforms sky) => 0;
+
     /// <summary>Drops every handle without deleting, for when the context has already gone.</summary>
     void Forget();
 }

@@ -116,4 +116,20 @@ public readonly record struct SceneFrameUniforms(
     ///
     /// Appended last, for the same reason as the fields above.
     /// </summary>
-    float LitByLamps = 1f);
+    float LitByLamps = 1f,
+    /// <summary>
+    /// How far a reflection off glass is the sky's own colour rather than the backdrop-derived
+    /// approximation, 0 to 1. 0 keeps exactly what was drawn before a sky existed.
+    ///
+    /// <para>This is what stops a sunset putting an orange sky behind a tower whose windows
+    /// still reflect a blue one. Appended last, as above.</para>
+    /// </summary>
+    float SkyStrength = 0f,
+    /// <summary>How much dust is in that sky, matching the sky pass. Appended last, as above.</summary>
+    float SkyHaze = 1f,
+    /// <summary>
+    /// Where the sun really is, which is not where <c>LightX/Y/Z</c> says it is: the lighting
+    /// vector is held above the horizon so that no slope is shaded from underneath, while a sky
+    /// needs the true altitude or it has no sunset in it. Appended last, as above.
+    /// </summary>
+    float SunX = 0f, float SunY = 0f, float SunZ = 1f);

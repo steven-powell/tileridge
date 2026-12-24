@@ -28,6 +28,12 @@ public sealed unsafe partial class VulkanGlDevice
     /// The weather pass's whole input, 128 bytes: a matrix and four vec4. Laid out to match
     /// <see cref="WeatherUniforms"/> field for field and the WeatherPush block in weather.vert.
     /// </summary>
+    /// <summary>Matches <see cref="SkyUniforms"/> field for field, and SkyPush in sky.frag.</summary>
+    private struct SkyPushBlock
+    {
+        public Vector4 Forward, Right, Up, Sun;
+    }
+
     private struct WeatherPushBlock
     {
         public Matrix4x4 ViewProj;
@@ -391,6 +397,27 @@ public sealed unsafe partial class VulkanGlDevice
     /// <summary>The quad every particle is drawn from: four corners, made once.</summary>
     private uint _weatherQuad;
 
+    public int DrawSky(in SkyUniforms sky)
+    {
+        if (sky.Enabled <= 0f || !_renderingOpen || _skyPipeline.Handle == 0) return 0;
+
+        var push = new SkyPushBlock
+        {
+            Forward = new Vector4(sky.ForwardX, sky.ForwardY, sky.ForwardZ, sky.Daylight),
+            Right = new Vector4(sky.RightX, sky.RightY, sky.RightZ, sky.Haze),
+            Up = new Vector4(sky.UpX, sky.UpY, sky.UpZ, sky.SunDisc),
+            Sun = new Vector4(sky.SunX, sky.SunY, sky.SunZ, 0f),
+        };
+
+        _vk.CmdBindPipeline(_drawCmd, PipelineBindPoint.Graphics, _skyPipeline);
+        // No descriptor sets and no vertex buffer: this layout declares neither, and the
+        // triangle is built from the vertex index.
+        _vk.CmdPushConstants(_drawCmd, _skyLayout,
+            ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, SkyPushBytes, &push);
+        _vk.CmdDraw(_drawCmd, 3, 1, 0, 0);
+        return 1;
+    }
+
     public int DrawWeather(in WeatherUniforms weather)
     {
         var count = (int)weather.Count;
@@ -451,7 +478,14 @@ public sealed unsafe partial class VulkanGlDevice
         extras[32] = frame.EyeX; extras[33] = frame.EyeY; extras[34] = frame.EyeZ;
         extras[35] = frame.Reflections;
         extras[36] = frame.SkyR; extras[37] = frame.SkyG; extras[38] = frame.SkyB;
-        extras[39] = 0f;
+        // w was this vec4's spare float. It carries how far a reflection off glass is the sky's
+        // own colour rather than the approximation built from the backdrop.
+        extras[39] = frame.SkyStrength;
+        // One more vec4, after the lights: where the sun really is, and how dusty its sky is.
+        extras[SkySunFloat + 0] = frame.SunX;
+        extras[SkySunFloat + 1] = frame.SunY;
+        extras[SkySunFloat + 2] = frame.SunZ;
+        extras[SkySunFloat + 3] = frame.SkyHaze;
 
         var solidPipeline = ShadowsThisFrame ? _scenePipelineRt : _scenePipeline;
         var glassPipeline = ShadowsThisFrame ? _sceneGlassPipelineRt : _sceneGlassPipeline;

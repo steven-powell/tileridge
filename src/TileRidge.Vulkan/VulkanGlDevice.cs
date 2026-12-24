@@ -78,13 +78,16 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
         }
     }
 
-    private const int SceneExtraVec4s = 23;
+    private const int SceneExtraVec4s = 24;
 
     /// <summary>Float index of the light count in that buffer: eight palette, eye, sky.</summary>
     private const int LightCountFloat = (8 + 1 + 1) * 4;
 
     /// <summary>Float index of the first light's first vec4.</summary>
     private const int LightsFloat = LightCountFloat + 4;
+
+    /// <summary>Float index of the vec4 after the lights: the real sun, and its sky's haze.</summary>
+    private const int SkySunFloat = LightsFloat + TileRidge.Rendering.LightShaders.Capacity * 12;
     private const ulong StylePaletteBytes = SceneExtraVec4s * 4 * sizeof(float);
 
     /// <summary>

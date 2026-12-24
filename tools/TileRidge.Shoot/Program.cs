@@ -3248,6 +3248,175 @@ var anisoOn = engine.GpuFeatures.Features.First(f => f.Name == "anisotropy");
 failures += Check("anisotropy a context can provide is not reported as a refusal",
     !anisoOn.Disappointed && anisoOn.IsOn, anisoOn.ToString());
 
+// ---- 9g. the sky ------------------------------------------------------------------------
+//
+// Tilted past the horizon, with the atmosphere drawn behind the map. Everything here is read
+// off the frame rather than out of the shader: the shader is the thing under test.
+{
+    var skyDir = Path.Combine(outDir, "sky");
+    Directory.CreateDirectory(skyDir);
+
+    var savedMaxPitch = engine.Camera.MaxPitch;
+    var savedPitch = engine.Camera.Pitch;
+    var savedRes = engine.Camera.Resolution;
+    var savedBearing = engine.Camera.Bearing;
+    var savedCentre = (engine.Camera.CenterX, engine.Camera.CenterY);
+    var savedAzimuth = engine.TerrainOptions.LightAzimuthDegrees;
+    var savedAltitude = engine.TerrainOptions.LightAltitudeDegrees;
+    var savedMode = engine.Camera.Projection;
+    var savedLevel = engine.LightLevel;
+
+    engine.Camera.MaxPitch = MapCamera.PitchCeiling;
+    engine.Camera.Projection = ProjectionMode.Perspective;
+    engine.Camera.CenterX = rainier.X;
+    engine.Camera.CenterY = rainier.Y;
+    engine.Camera.Resolution = 24.0;
+    engine.Camera.Bearing = 0;
+    engine.Camera.Pitch = 85;
+    engine.SetTerrainEnabled(true);
+    engine.TerrainOptions.Exaggeration = 1.0;
+    engine.TerrainOptions.LightAltitudeDegrees = 45;
+    engine.TerrainOptions.LightAzimuthDegrees = 90;          // due east, square across the view
+    engine.Sky.Enabled = false;
+    SettleFully();
+
+    string Frame(string name)
+    {
+        for (var i = 0; i < 4; i++) engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+        gl.Finish();
+        var path = Path.Combine(skyDir, name + ".png");
+        SavePng(gl, width, height, path);
+        return path;
+    }
+
+    var noSky = Frame("00-off");
+
+    // A sky that is off must leave the frame exactly as it was, bit for bit: everything here is
+    // opt-in, and an existing application that never asks for one must see no change at all.
+    engine.Sky.Enabled = true;
+    engine.Sky.Enabled = false;
+    var offAgain = Frame("01-off-again");
+    failures += Check("a sky switched off and on again leaves the frame untouched",
+        ChangedPixels(noSky, offAgain, 0) == 0,
+        $"{ChangedPixels(noSky, offAgain, 0)} pixels differ");
+
+    engine.Sky.Enabled = true;
+    var sunEast = Frame("02-sun-east");
+
+    // Where the rays say the horizon is. Everything above it is sky and nothing below it is.
+    var (_, basisUp, basisForward) = engine.Camera.GetBasis();
+    var tanHalf = Math.Tan(engine.Camera.FieldOfView * Math.PI / 360.0);
+    var horizonRow = (int)Math.Round((1.0 - -basisForward.Z / (basisUp.Z * tanHalf)) * 0.5 * height);
+
+    // The sky has to be there at all: the frame must change above the horizon and not below it,
+    // where the ground is opaque and nothing the sky does can reach.
+    var above = ChangedFractionInRegion(noSky, sunEast, 0.0, Math.Max(horizonRow - 20, 1) / (double)height);
+    var below = ChangedFractionInRegion(noSky, sunEast, Math.Min(horizonRow + 120, height - 2) / (double)height, 1.0);
+    failures += Check("the sky fills the frame above the horizon",
+        above > 0.9, $"{above:P1} of the band above the horizon changed (row {horizonRow})");
+    failures += Check("and leaves the opaque ground below it alone",
+        below < 0.02, $"{below:P2} of the near ground changed");
+
+    // The sun's side is brighter. Measured as one frame against the other with the sun moved
+    // across, so the mountain and everything else in the frame are identical between them and
+    // the only difference is where the sun is: a sky that ignored the sun entirely, or mirrored
+    // it, fails both halves at once.
+    engine.TerrainOptions.LightAzimuthDegrees = 270;          // due west
+    var sunWest = Frame("03-sun-west");
+    // Only the rows above the horizon. Measured over the whole frame this passed with the sun
+    // deleted from the sky shader entirely: the terrain's own hillshading moves when the sun
+    // does, and swamped the sky it was supposed to be measuring.
+    var skyRows = (0, Math.Max(horizonRow - 10, 2));
+    var eastGain = BrightenedInBand(sunEast, sunWest, eastHalf: true, skyRows.Item1, skyRows.Item2);
+    var westGain = BrightenedInBand(sunEast, sunWest, eastHalf: false, skyRows.Item1, skyRows.Item2);
+    failures += Check("moving the sun east brightens the east of the sky",
+        eastGain > 3.0, $"east {eastGain:+0.00;-0.00} west {westGain:+0.00;-0.00}");
+    failures += Check("and darkens the west by the same move",
+        westGain < -3.0, $"east {eastGain:+0.00;-0.00} west {westGain:+0.00;-0.00}");
+
+    // By day the sky is blue overhead and pale at the horizon; at a low sun the horizon is red.
+    engine.TerrainOptions.LightAzimuthDegrees = 90;
+    engine.TerrainOptions.LightAltitudeDegrees = 45;
+    var day = Frame("04-day");
+    var dayHigh = MeanColour(day, 0, 60);
+    var dayLow = MeanColour(day, Math.Max(horizonRow - 40, 70), Math.Max(horizonRow - 6, 80));
+    failures += Check("the sky overhead is blue",
+        dayHigh.B > dayHigh.R + 30 && dayHigh.B > dayHigh.G + 10,
+        $"overhead rgb {dayHigh.R:F0},{dayHigh.G:F0},{dayHigh.B:F0}");
+    failures += Check("and pales towards the horizon",
+        dayLow.R > dayHigh.R + 40 && dayLow.G > dayHigh.G + 20,
+        $"near the horizon {dayLow.R:F0},{dayLow.G:F0},{dayLow.B:F0} against {dayHigh.R:F0},{dayHigh.G:F0},{dayHigh.B:F0}");
+
+    engine.TerrainOptions.LightAltitudeDegrees = 2;
+    var dusk = Frame("05-dusk");
+    var duskLow = MeanColour(dusk, Math.Max(horizonRow - 40, 70), Math.Max(horizonRow - 6, 80));
+    failures += Check("a low sun turns the horizon red rather than leaving it blue",
+        duskLow.R > duskLow.B * 1.8 && duskLow.R > dayLow.B * 0.4,
+        $"dusk horizon {duskLow.R:F0},{duskLow.G:F0},{duskLow.B:F0} against day {dayLow.R:F0},{dayLow.G:F0},{dayLow.B:F0}");
+
+    // And does it without drawing a line where the two sides of the horizon meet. A fractional
+    // power in the height curve put one there: its slope is infinite at zero, so the rows either
+    // side of the horizon changed many times faster than the rest of the sky.
+    var step = WorstRowStep(dusk, Math.Max(horizonRow - 12, 2), Math.Min(horizonRow + 12, height - 2));
+    var typical = TypicalRowStep(dusk, Math.Max(horizonRow - 12, 2), Math.Min(horizonRow + 12, height - 2));
+    failures += Check("and without a line along the horizon",
+        step < Math.Max(typical * 3.0, 3.0), $"worst row step {step:F2}, typical {typical:F2}");
+
+    // The map's own light level reaches the sky. It did not at first: the night mix took the
+    // larger of the sun's own height and the daylight level, so a hand-dimmed map kept a sky at
+    // noon. The glass reflects through the same function, so this covers that too.
+    engine.TerrainOptions.LightAltitudeDegrees = 45;
+    var full = Frame("06-light-full");
+    engine.LightLevel = 0.25f;
+    var dim = Frame("07-light-dim");
+    var fullSky = MeanColour(full, 0, 60);
+    var dimSky = MeanColour(dim, 0, 60);
+    var ratio = (dimSky.R + dimSky.G + dimSky.B) / Math.Max(fullSky.R + fullSky.G + fullSky.B, 1e-6);
+    failures += Check("dimming the map dims the sky with it",
+        ratio is > 0.15 and < 0.4, $"the sky kept {ratio:P0} of its brightness at a light level of 25%");
+    engine.LightLevel = savedLevel;
+
+    // And after dark the sky is a night sky rather than a hole. The first version multiplied the
+    // whole colour by how light the map is, which is zero once the sun is more than six degrees
+    // down -- taking the night colour with it and leaving pure black, which the probe read as a
+    // luminance of 0.0 and nothing then in the harness would have caught.
+    var sunWas = engine.Sun.Enabled;
+    engine.Sun.Enabled = true;
+    engine.Sun.SetTime(new DateTimeOffset(2026, 6, 21, 10, 0, 0, TimeSpan.Zero));   // ~3am local
+    var night = Frame("09-night");
+    var nightSky = MeanColour(night, 0, 60);
+    failures += Check("the sky after dark is a night sky, not a hole in the frame",
+        nightSky.R + nightSky.G + nightSky.B > 8,
+        $"night sky rgb {nightSky.R:F1},{nightSky.G:F1},{nightSky.B:F1}");
+    failures += Check("and is blue rather than grey",
+        nightSky.B > nightSky.R * 1.4,
+        $"night sky rgb {nightSky.R:F1},{nightSky.G:F1},{nightSky.B:F1}");
+    failures += Check("and far darker than the same sky by day",
+        nightSky.R + nightSky.G + nightSky.B < (dayHigh.R + dayHigh.G + dayHigh.B) * 0.2,
+        $"night {nightSky.R + nightSky.G + nightSky.B:F0} against day {dayHigh.R + dayHigh.G + dayHigh.B:F0}");
+    engine.Sun.Enabled = sunWas;
+
+    // Switched off in a flat 2D map, where there is no eye to cast a ray from and no horizon to
+    // put a sky above: a map seen from straight down has a backdrop, not a sky.
+    engine.Camera.Projection = ProjectionMode.Orthographic;
+    engine.Camera.Pitch = 0;
+    SettleFully();
+    Frame("08-flat");
+    failures += Check("no sky is drawn on a flat 2D map",
+        !engine.SkyDrawn, $"SkyDrawn={engine.SkyDrawn}");
+
+    engine.Camera.MaxPitch = savedMaxPitch;
+    engine.Camera.Pitch = savedPitch;
+    engine.Camera.Resolution = savedRes;
+    engine.Camera.Bearing = savedBearing;
+    engine.Camera.CenterX = savedCentre.CenterX;
+    engine.Camera.CenterY = savedCentre.CenterY;
+    engine.Camera.Projection = savedMode;
+    engine.TerrainOptions.LightAzimuthDegrees = savedAzimuth;
+    engine.TerrainOptions.LightAltitudeDegrees = savedAltitude;
+    engine.Sky.Enabled = false;
+}
+
 Console.WriteLine(failures == 0 ? "ALL SHOTS OK" : $"{failures} CHECK(S) FAILED");
 return failures == 0 ? 0 : 2;
 
@@ -3978,4 +4147,84 @@ static double Diff(string a, string b)
             n += 3;
         }
     return n == 0 ? 0 : (double)sum / n;
+}
+
+/// <summary>Mean colour of a band of rows, which is how a sky's colour is read back.</summary>
+static (double R, double G, double B) MeanColour(string path, int y0, int y1)
+{
+    using var bmp = SKBitmap.Decode(path);
+    if (bmp is null) return (0, 0, 0);
+    y0 = Math.Clamp(y0, 0, bmp.Height - 1);
+    y1 = Math.Clamp(y1, y0 + 1, bmp.Height);
+    double r = 0, g = 0, b = 0; long n = 0;
+    for (var y = y0; y < y1; y++)
+        for (var x = 0; x < bmp.Width; x++)
+        {
+            var c = bmp.GetPixel(x, y);
+            r += c.Red; g += c.Green; b += c.Blue; n++;
+        }
+    return n == 0 ? (0, 0, 0) : (r / n, g / n, b / n);
+}
+
+/// <summary>
+/// The biggest jump in mean luminance between one row and the next, over a band.
+///
+/// A sky grades smoothly, so a step much larger than the rows around it is a line drawn across
+/// the frame -- which is what a discontinuity in the scattering looks like from the outside.
+/// </summary>
+static double WorstRowStep(string path, int y0, int y1) => RowSteps(path, y0, y1).DefaultIfEmpty(0).Max();
+
+/// <summary>The middling jump over the same band, which is what a real step has to stand out from.</summary>
+static double TypicalRowStep(string path, int y0, int y1)
+{
+    var steps = RowSteps(path, y0, y1).OrderBy(v => v).ToList();
+    return steps.Count == 0 ? 0 : steps[steps.Count / 2];
+}
+
+static IEnumerable<double> RowSteps(string path, int y0, int y1)
+{
+    using var bmp = SKBitmap.Decode(path);
+    if (bmp is null) yield break;
+    y0 = Math.Clamp(y0, 0, bmp.Height - 1);
+    y1 = Math.Clamp(y1, y0 + 2, bmp.Height);
+    double previous = double.NaN;
+    for (var y = y0; y < y1; y++)
+    {
+        double sum = 0;
+        for (var x = 0; x < bmp.Width; x++)
+        {
+            var c = bmp.GetPixel(x, y);
+            sum += 0.2126 * c.Red + 0.7152 * c.Green + 0.0722 * c.Blue;
+        }
+        var mean = sum / bmp.Width;
+        if (!double.IsNaN(previous)) yield return Math.Abs(mean - previous);
+        previous = mean;
+    }
+}
+
+/// <summary>
+/// <see cref="BrightenedInHalf"/> over a band of rows rather than the whole frame.
+///
+/// What this is for: asking whether the <em>sky</em> followed the sun. Over the whole frame the
+/// terrain's own hillshading answers instead, and it moves with the sun too -- so the question
+/// gets a confident yes from a sky that ignores the sun completely.
+/// </summary>
+static double BrightenedInBand(string lit, string unlit, bool eastHalf, int y0, int y1)
+{
+    using var a = SKBitmap.Decode(lit);
+    using var b = SKBitmap.Decode(unlit);
+    if (a is null || b is null || a.Width != b.Width || a.Height != b.Height) return 0;
+    y0 = Math.Clamp(y0, 0, a.Height - 1);
+    y1 = Math.Clamp(y1, y0 + 1, a.Height);
+    var x0 = eastHalf ? a.Width / 2 : 0;
+    var x1 = eastHalf ? a.Width : a.Width / 2;
+    double sum = 0; long n = 0;
+    for (var y = y0; y < y1; y++)
+        for (var x = x0; x < x1; x++)
+        {
+            var p = a.GetPixel(x, y); var q = b.GetPixel(x, y);
+            sum += (p.Red - q.Red) + (p.Green - q.Green) + (p.Blue - q.Blue);
+            n++;
+        }
+    return n == 0 ? 0 : sum / n;
 }

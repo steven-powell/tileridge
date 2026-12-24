@@ -78,6 +78,11 @@ var vectors = args.Contains("--vectors");
 // pass gets them from three uniform arrays on OpenGL and from set 0 binding 2 on Vulkan -- so
 // the two spellings of the same arithmetic are only held together by comparing them here.
 var lights = args.Contains("--lights");
+// The atmosphere. Its own pipeline on Vulkan, with no descriptor set and no vertex buffer, and
+// the first draw of the frame rather than the last -- so a viewport or scissor not yet set, or a
+// triangle wound the other way, would show here and nowhere else. It also puts the scattering
+// into the glass on the buildings, where the Vulkan copy of the function is a separate file.
+var sky = args.Contains("--sky");
 // How many textures a frame may upload. The default of eight is there so an arrival burst
 // cannot stall a frame; raising it says how much of a travelling frame that cap is costing,
 // which is the question a dedicated transfer queue would be answering.
@@ -211,6 +216,32 @@ void Configure(TileRidgeEngine engine)
         for (var i = -1; i <= 1; i++)
             engine.Markers.Add(new MapMarker(engine.Camera.CenterX + i * step,
                                              engine.Camera.CenterY + i * step));
+    }
+    if (sky)
+    {
+        engine.Sky.Enabled = true;
+        engine.Sky.Haze = 1.4;
+        // The camera is tilted past the horizon only when the city is not also being drawn.
+        //
+        // Every check in the scene mode is calibrated against the view that mode sets up, and a
+        // near-horizontal one fills the frame with window panes instead. Measured: the reflection
+        // check counts 309,121 pixels brightening at the scene camera and 617 at this one, and
+        // the night comparison goes from 1.19% of pixels differing to 43.39% -- the same 43.39%
+        // whether the sky is drawn or not, so none of it is the sky. With the city on, the sky is
+        // switched on where the camera already stands and the glass reflects it, which is the
+        // part worth comparing; the sky pass itself is compared by --sky on its own.
+        //
+        // The sun is well off the view axis in both angles: a flip in either would leave the
+        // bright side of the sky on the wrong side of the frame, and a sun straight ahead or
+        // straight up would hide it.
+        if (!scene)
+        {
+            engine.Camera.MaxPitch = MapCamera.PitchCeiling;
+            engine.Camera.Pitch = 80;
+            engine.Camera.Bearing = 20;
+            engine.TerrainOptions.LightAzimuthDegrees = 115;
+            engine.TerrainOptions.LightAltitudeDegrees = 12;
+        }
     }
     if (lights)
     {

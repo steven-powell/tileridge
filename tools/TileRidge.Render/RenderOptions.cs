@@ -79,6 +79,15 @@ public sealed class RenderOptions
     public string? TreeModels { get; private set; }
 
     /// <summary>What is falling: none, rain or snow.</summary>
+    /// <summary>
+    /// Draws the atmosphere behind the map. Only visible where the flight tilts past about 67
+    /// degrees, which is where the horizon comes into a 45 degree frame.
+    /// </summary>
+    public bool Sky { get; private set; }
+
+    /// <summary>How dusty that sky is: 1 is clear air, higher pales the horizon.</summary>
+    public double SkyHaze { get; private set; } = 1.0;
+
     public string? Weather { get; private set; }
 
     /// <summary>How hard, 0 to 1.</summary>
@@ -306,6 +315,8 @@ public sealed class RenderOptions
                     break;
                 }
                 case "--tree-models": o.TreeModels = Next("--tree-models"); break;
+                case "--sky": o.Sky = true; break;
+                case "--sky-haze": o.SkyHaze = Number("--sky-haze"); break;
                 case "--weather": o.Weather = Next("--weather").ToLowerInvariant(); break;
                 case "--weather-intensity": o.WeatherIntensity = Number("--weather-intensity"); break;
                 case "--city": o.City = Next("--city"); break;
@@ -365,6 +376,8 @@ public sealed class RenderOptions
         if (o.Trees is < 0 or > 4) throw new ArgumentException("--trees wants 0 to 4");
         if (o.TreeModels is { } treeModels && !Directory.Exists(treeModels))
             throw new ArgumentException($"--tree-models: no folder at '{treeModels}'");
+        if (o.SkyHaze is < 0.2 or > 4)
+            throw new ArgumentException("--sky-haze wants 0.2 to 4");
         if (o.Weather is { } weather && weather is not ("none" or "rain" or "snow"))
             throw new ArgumentException("--weather wants none, rain or snow");
         if (o.WeatherIntensity is < 0 or > 1)
@@ -488,6 +501,8 @@ public sealed class RenderOptions
                                built-in shapes. Any folder whose file names say what each
                                model is; nothing is bundled, and a pack's own licence and
                                credit are yours to honour
+          --sky                draw the atmosphere behind the map, and reflect it in glass
+          --sky-haze N         how much dust is in it, 0.2 to 4; 1 is clear air
           --weather KIND       none (default), rain or snow, falling around the camera
           --weather-intensity N  how hard, 0 to 1; default 0.5. Drives how many
                                particles there are, not how big they are

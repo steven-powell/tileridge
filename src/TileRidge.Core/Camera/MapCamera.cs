@@ -122,8 +122,12 @@ public sealed class MapCamera
 
     /// <summary>
     /// Tilt from straight-down, in degrees. 0 = classic 2D top-down; 45 = tilted.
-    /// Clamped to <see cref="MaxPitch"/>: past roughly 60 degrees the visible ground
-    /// runs to the horizon and the tile count explodes.
+    ///
+    /// <para>Clamped to <see cref="MaxPitch"/>, which defaults to 60. The horizon enters the
+    /// frame at <c>90 - FieldOfView / 2</c>, which is 67.5 degrees at the default 45 degree
+    /// lens; past that part of the view is sky, and an application that does not draw one would
+    /// show the background colour there. Raise the cap, and turn <c>Sky</c> on, to look out at
+    /// the horizon. At the 85 degree ceiling the horizon sits about 5 degrees above centre.</para>
     /// </summary>
     public double Pitch
     {

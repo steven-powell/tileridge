@@ -252,6 +252,19 @@ export function wireWeather() {
   };
 }
 
+export function wireSky() {
+  const b = document.getElementById('tileridge-sky');
+  if (!b) return;
+  let on = false;
+  b.onclick = () => {
+    on = !on;
+    // Trust what the engine says it did, not what was asked for.
+    on = exports?.Program.SetSky(on) ?? false;
+    b.classList.toggle('on', on);
+    b.textContent = on ? 'Sky: on' : 'Sky: off';
+  };
+}
+
 // Dusk and a floodlight together, because neither alone shows anything.
 export function wireFloodlight() {
   const b = document.getElementById('tileridge-floodlight');

@@ -99,6 +99,15 @@ public sealed class TileRidgeEngine : IDisposable
     /// <summary>Elevation data, when a terrain source has been set.</summary>
     public TerrainProvider Terrain => _terrainProvider;
 
+    /// <summary>Whether a sky is drawn behind the map, and what the air is like. Off by default.</summary>
+    public SkyOptions Sky { get; } = new();
+
+    /// <summary>
+    /// Whether the last frame actually drew a sky. Not the same as <c>Sky.Enabled</c>: the pass
+    /// stands down in orthographic and at zero tilt, where there is no horizon to put one above.
+    /// </summary>
+    public bool SkyDrawn { get; private set; }
+
     /// <summary>
     /// Where the eye is, in the space a scene vertex is drawn in: map units from the render
     /// origin, which is the point the camera is centred on.
@@ -501,6 +510,7 @@ public sealed class TileRidgeEngine : IDisposable
         // aimed from code would not appear until something else asked for a frame, which the
         // samples hid by calling InvalidateNow themselves.
         Lights.Changed = () => InvalidateRequested?.Invoke();
+        Sky.Changed = () => InvalidateRequested?.Invoke();
 
         BuildingTiles.Roofs.Changed = () =>
         {
@@ -792,14 +802,14 @@ public sealed class TileRidgeEngine : IDisposable
             SkyR: BackgroundColor.R, SkyG: BackgroundColor.G, SkyB: BackgroundColor.B);
 
         var drawn = _sceneDraws.Count > 0
-            ? device.DrawScene(frame, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_sceneDraws))
+            ? DrawSceneWithSky(device, frame, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_sceneDraws))
             : 0;
 
         if (_moverDraws.Count > 0)
         {
             // Same uniforms but no wall shading: see CityScene.BuildBuildingDrawList.
             var moverFrame = frame with { BaseShadeMetres = 0f };
-            drawn += device.DrawScene(moverFrame,
+            drawn += DrawSceneWithSky(device, moverFrame,
                 System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_moverDraws));
         }
         return drawn;
@@ -864,7 +874,7 @@ public sealed class TileRidgeEngine : IDisposable
             EyeX: eye.X, EyeY: eye.Y, EyeZ: eye.Z,
             Reflections: Gpu.Reflections,
             SkyR: BackgroundColor.R, SkyG: BackgroundColor.G, SkyB: BackgroundColor.B);
-            drawn += device.DrawScene(frame,
+            drawn += DrawSceneWithSky(device, frame,
                 System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_buildingDraws));
         }
 
@@ -986,7 +996,7 @@ public sealed class TileRidgeEngine : IDisposable
                 EyeX: eye.X, EyeY: eye.Y, EyeZ: eye.Z,
                 Reflections: 0f,
                 SkyR: BackgroundColor.R, SkyG: BackgroundColor.G, SkyB: BackgroundColor.B);
-            drawn += device.DrawScene(frame,
+            drawn += DrawSceneWithSky(device, frame,
                 System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_treeDraws));
         }
         return drawn;
@@ -1052,7 +1062,7 @@ public sealed class TileRidgeEngine : IDisposable
             // spare float rather than the frame-wide buffer.
             LitByLamps: 0f);
 
-        return device.DrawScene(frame, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_shapeDraws));
+        return DrawSceneWithSky(device, frame, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_shapeDraws));
     }
 
     private readonly List<SceneDrawRecord> _shapeDraws = new();
@@ -1146,7 +1156,7 @@ public sealed class TileRidgeEngine : IDisposable
             _modelDraws.Add(new SceneDrawRecord(mesh, buffer, instances.Count));
         }
         if (_modelDraws.Count == 0) return 0;
-        return device.DrawScene(frame,
+        return DrawSceneWithSky(device, frame,
             System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_modelDraws));
     }
 
@@ -1255,7 +1265,7 @@ public sealed class TileRidgeEngine : IDisposable
 
         _markerDraws.Clear();
         _markerDraws.Add(new SceneDrawRecord(_pinMesh, _pinBuffer, _markerInstances.Count));
-        return device.DrawScene(frame, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_markerDraws));
+        return DrawSceneWithSky(device, frame, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_markerDraws));
     }
 
     /// <summary>
@@ -1554,6 +1564,88 @@ public sealed class TileRidgeEngine : IDisposable
     /// with it; on the look-at point because a box centred on the eye is half behind the near
     /// plane, and in the flat orthographic view there is no eye to centre on.</para>
     /// </summary>
+    /// <summary>
+    /// Every scene pass goes through here so the sky reaches the glass.
+    ///
+    /// <para>Reflections are worked out per pass but the sky is a property of the frame, and
+    /// setting it at each of the seven places a scene pass is raised is seven chances to miss
+    /// one -- which would show as a single kind of object reflecting a different sky from the
+    /// rest. Set once, here.</para>
+    /// </summary>
+    private int DrawSceneWithSky(IGlDevice device, in SceneFrameUniforms frame, ReadOnlySpan<SceneDrawRecord> draws)
+        => device.DrawScene(
+            frame with
+            {
+                SkyStrength = _skyStrength,
+                SkyHaze = (float)Sky.Haze,
+                SunX = _skySunX, SunY = _skySunY, SunZ = _skySunZ,
+            },
+            draws);
+
+    private float _skyStrength;
+    private float _skySunX, _skySunY, _skySunZ = 1f;
+
+    /// <summary>
+    /// Fills the frame with the atmosphere, before anything else is drawn.
+    ///
+    /// <para>Skipped in orthographic, where there is no eye to cast rays from and no horizon to
+    /// put a sky above: a flat 2D map has a backdrop, not a sky.</para>
+    /// </summary>
+    private int DrawSky(IGlDevice device)
+    {
+        // The sun is wanted either way: glass reflects the sky whether or not the frame is
+        // tilted far enough to show any of it, and a tower at noon reflects an overhead sun.
+        var (sx, sy, sz) = SunDirectionForSky();
+        _skySunX = sx; _skySunY = sy; _skySunZ = sz;
+        _skyStrength = Sky.Enabled ? (float)Sky.ReflectionStrength : 0f;
+
+        if (!Sky.Enabled || !Camera.HasSize) return 0;
+        if (Camera.Projection == ProjectionMode.Orthographic || Camera.Pitch < 1e-9) return 0;
+
+        return device.DrawSky(SkyUniformsNow(sx, sy, sz));
+    }
+
+    /// <summary>
+    /// The sky's view of the frame: the camera basis scaled so the fragment shader needs one add
+    /// per axis, and the sun. Separate from the pass so a test can read it without a device.
+    /// </summary>
+    public SkyUniforms SkyUniformsNow(float sunX, float sunY, float sunZ)
+    {
+        var (right, up, forward) = Camera.GetBasis();
+        var tanHalf = (float)Math.Tan(MapCamera.DegToRad(Camera.FieldOfView) * 0.5);
+        var scaledRight = right * (tanHalf * (float)Camera.AspectRatio);
+        var scaledUp = up * tanHalf;
+        return new SkyUniforms(
+            forward.X, forward.Y, forward.Z, Daylight,
+            scaledRight.X, scaledRight.Y, scaledRight.Z, (float)Sky.Haze,
+            scaledUp.X, scaledUp.Y, scaledUp.Z, (float)Sky.SunDisc,
+            sunX, sunY, sunZ, 1f);
+    }
+
+    /// <summary>
+    /// Where the sun is for the purpose of drawing the sky, which is not quite where it is for the
+    /// purpose of lighting the ground.
+    ///
+    /// <para>The lighting vector clamps the altitude to stay above the horizon, because a light
+    /// from below would shade every slope backwards. The sky needs the real altitude: a sunset is
+    /// the sun at zero degrees and twilight is the sun below zero, and clamping them away leaves
+    /// a sky that goes from blue to black with no evening in between.</para>
+    /// </summary>
+    public (float X, float Y, float Z) SunDirectionForSky()
+    {
+        if (!Sun.Enabled) return TerrainOptions.LightDirection();
+
+        // Asked for here rather than read back from what the lighting last worked out. The stored
+        // value is a side effect of a pass that only runs once there is a tile source and a
+        // viewport, and a sun that silently falls back to the clamped vector has no sunset in it.
+        var (latitude, longitude) = ViewCentreLatLon;
+        var angle = Sun.AngleAt(latitude, longitude);
+        var az = angle.AzimuthDegrees * Math.PI / 180.0;
+        var alt = angle.AltitudeDegrees * Math.PI / 180.0;
+        var horizontal = Math.Cos(alt);
+        return ((float)(Math.Sin(az) * horizontal), (float)(Math.Cos(az) * horizontal), (float)Math.Sin(alt));
+    }
+
     private int DrawWeather(IGlDevice device, double deltaSeconds)
     {
         if (!Weather.Falling) return 0;
@@ -1856,9 +1948,19 @@ public sealed class TileRidgeEngine : IDisposable
         // vertex shaders work in here rather than in the shaders, which know nothing of Mercator.
         UploadLights(device);
 
+        // Before the frame rather than in the middle of it, because the sky is the first thing
+        // drawn and it needs the daylight level this sun gives. Left where it used to be, the
+        // sky ran a frame behind the ground it sits over, which a fast clock makes visible.
+        ApplySun();
+
         // Render into the framebuffer the host owns, which is not necessarily 0.
         var (r, g, b, a) = BackgroundColor;
         device.BeginFrame(framebuffer, pixelWidth, pixelHeight, r, g, b, a);
+
+        // Before the tiles, not after them: a distant tile fades by going transparent, and what
+        // shows through has to be drawn already. Masking a late sky by depth would leave the
+        // faded band sitting on the clear colour with a step where the two meet.
+        SkyDrawn = DrawSky(device) > 0;
 
         if (_depthBits < 0)
         {
@@ -1918,8 +2020,8 @@ public sealed class TileRidgeEngine : IDisposable
         }
 
         // Settle the reference plane onto the ground before selecting tiles: everything from the
-        // eye position to the visible footprint is measured from it.
-        ApplySun();
+        // eye position to the visible footprint is measured from it. The sun was worked out
+        // further up, before the sky was drawn.
         UpdateGroundHeight(terrainOn);
 
         var phase = System.Diagnostics.Stopwatch.StartNew();
@@ -2329,10 +2431,39 @@ public sealed class TileRidgeEngine : IDisposable
         var a = Camera.TryScreenToPlane(fromScreen.X, fromScreen.Y, hit.Value.HeightUnits);
         var b = Camera.TryScreenToPlane(toScreen.X, toScreen.Y, hit.Value.HeightUnits);
         if (a is null || b is null) return false;
-        Camera.CenterX -= b.X - a.X;
-        Camera.CenterY -= b.Y - a.Y;
+
+        var dx = b.X - a.X;
+        var dy = b.Y - a.Y;
+        if (!WithinDragLeverage(fromScreen, toScreen, Math.Sqrt(dx * dx + dy * dy))) return false;
+
+        Camera.CenterX -= dx;
+        Camera.CenterY -= dy;
         InvalidateRequested?.Invoke();
         return true;
+    }
+
+    /// <summary>
+    /// The most a drag may move the map, as a multiple of what it asked for.
+    ///
+    /// <para>Ground near the horizon is foreshortened, so a pixel there really does cover more
+    /// ground than one near the camera, and a drag that keeps the ground under the finger has to
+    /// move further. That is correct, right up until the ray is nearly parallel to the ground and
+    /// the answer stops meaning anything: measured on a tilted view, the leverage reaches 23 at
+    /// 60 degrees of tilt, 2,000 at 67 and 175,000 at 85, so a ten-pixel drag on the row below
+    /// the horizon can throw the map hundreds of kilometres.</para>
+    ///
+    /// <para>64 leaves every tilt up to 60 degrees exactly as it was, and refuses only the band
+    /// closest to the horizon above it -- where the map not moving at all is both predictable and
+    /// what already happens one row higher, in the sky.</para>
+    /// </summary>
+    public double MaxDragLeverage { get; set; } = 64.0;
+
+    private bool WithinDragLeverage((double X, double Y) from, (double X, double Y) to, double moved)
+    {
+        if (MaxDragLeverage <= 0 || Camera.Resolution <= 0) return true;
+        var pixels = Math.Sqrt((to.X - from.X) * (to.X - from.X) + (to.Y - from.Y) * (to.Y - from.Y));
+        if (pixels < 1e-9) return true;
+        return moved <= pixels * Camera.Resolution * MaxDragLeverage;
     }
 
     /// <summary>Zooms by a factor, keeping the ground point under the cursor fixed.</summary>
@@ -2356,8 +2487,17 @@ public sealed class TileRidgeEngine : IDisposable
             var after = Camera.TryScreenToPlane(screenX, screenY, anchorHeight);
             if (after is not null)
             {
-                Camera.CenterX += anchor.X - after.X;
-                Camera.CenterY += anchor.Y - after.Y;
+                var dx = anchor.X - after.X;
+                var dy = anchor.Y - after.Y;
+                // Bounded as a drag is, and for the same reason: anchored a row below the horizon
+                // the two hits are far away and far apart, and the correction is meaningless. The
+                // zoom itself still happens; only the re-centring is given up.
+                var span = Math.Max(Camera.Width, Camera.Height) * Camera.Resolution;
+                if (dx * dx + dy * dy <= span * span)
+                {
+                    Camera.CenterX += dx;
+                    Camera.CenterY += dy;
+                }
             }
         }
         InvalidateRequested?.Invoke();

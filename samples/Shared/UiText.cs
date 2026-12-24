@@ -76,6 +76,30 @@ public static class UiText
 
     public const string WeatherTitle = "Weather";
 
+    public const string SkyTitle = "Sky";
+
+    public const string SkyTip =
+        "Draws the atmosphere behind the map: Rayleigh scattering off air, which makes the sky "
+        + "blue and a low sun red, and Mie scattering off dust, which makes the glare around the "
+        + "sun. Visible once the view is tilted past about 67 degrees, where the horizon comes "
+        + "into the frame. Glass on buildings reflects the same sky.";
+
+    public const string SkyHazeTip =
+        "How much dust is in the air. Higher pales the horizon and widens the glare around the "
+        + "sun; lower deepens the blue.";
+
+    public const string SkySunDiscTip =
+        "How bright the sun's own disc is. The glare around it comes from the scattering itself "
+        + "and stays either way.";
+
+    public const string SkyReflectionTip =
+        "How far a reflection off glass is the real sky rather than the simpler approximation "
+        + "drawn when there is no sky. At 0 a tower at sunset reflects a blue sky.";
+
+    public const string SkyTiltTip =
+        "Tilt far enough and part of the view is sky. The horizon enters the frame at about 67 "
+        + "degrees and sits a little above the centre at the full 85.";
+
     public const string WeatherTip =
         "Rain or snow around the camera. Drawn as one quad per particle in a box that follows "
       + "the view, so it looks the same at any zoom.";

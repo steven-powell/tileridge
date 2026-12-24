@@ -7,10 +7,11 @@ public sealed unsafe partial class VulkanGlDevice
 {
     private DescriptorSetLayout _tileFrameLayout;    // set 0: the per-frame uniform block
     private DescriptorSetLayout _tileTextureLayout;  // set 1: pushed, two samplers per tile
-    private PipelineLayout _tileLayout, _sceneLayout, _weatherLayout;
+    private PipelineLayout _tileLayout, _sceneLayout, _weatherLayout, _skyLayout;
     private Pipeline _tilePipeline, _tilePipelineRt, _scenePipeline, _scenePipelineRt;
     /// <summary>Rain and snow: no descriptor sets at all, and one shared quad for every drop.</summary>
     private Pipeline _weatherPipeline;
+    private Pipeline _skyPipeline;
     // The same scene, for things you can see through: the depth buffer is read but not written,
     // so a translucent thing never hides what is drawn after it. Back faces are still culled -
     // a draped shape carries every triangle in both windings, and without culling each of its
@@ -161,12 +162,30 @@ public sealed unsafe partial class VulkanGlDevice
             PPushConstantRanges = &weatherPush,
         };
         VulkanContext.Check(_vk.CreatePipelineLayout(_c.Device, &wlci, null, out _weatherLayout), "weather pipeline layout");
+
+        // The same: four vec4 of camera basis and sun, and nothing else. The sky reads no
+        // texture and no shared buffer, so it is given a layout that declares neither.
+        var skyPush = new PushConstantRange
+        {
+            StageFlags = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
+            Offset = 0,
+            Size = SkyPushBytes,
+        };
+        var sklci = new PipelineLayoutCreateInfo
+        {
+            SType = StructureType.PipelineLayoutCreateInfo,
+            SetLayoutCount = 0,
+            PushConstantRangeCount = 1,
+            PPushConstantRanges = &skyPush,
+        };
+        VulkanContext.Check(_vk.CreatePipelineLayout(_c.Device, &sklci, null, out _skyLayout), "sky pipeline layout");
     }
 
     /// <summary>The scene vertex, taken from where it is defined rather than spelled out again.</summary>
     private static readonly uint MeshStrideBytes = (uint)(TileRidge.Scene.MeshBuilder.Stride * sizeof(float));
 
     private const uint WeatherPushBytes = 128; // mat4 then four vec4
+    private const uint SkyPushBytes = 64;      // four vec4: forward, right, up, sun
     private const uint TilePushBytes = 80;     // five vec4
     private const uint ScenePushBytes = 128;   // mat4 plus four vec4 — exactly the guaranteed limit
 
@@ -253,6 +272,19 @@ public sealed unsafe partial class VulkanGlDevice
         // ---- weather pipeline ----
         // One vertex buffer of quad corners, shared by every particle; where each one sits is
         // worked out in the shader from its instance index.
+        // ---- sky pipeline ----
+        // No vertex input at all: the triangle comes from the vertex index. Depth is neither
+        // tested nor written, because this pass stands in for the clear and nothing has been
+        // drawn yet for it to be behind. No culling either: a triangle reaching past two corners
+        // of the frame winds the opposite way from a quad's.
+        var skyVert = Module("sky.vert.spv");
+        var skyFrag = Module("sky.frag.spv");
+        _skyPipeline = BuildPipeline(skyVert, skyFrag, entry, _skyLayout,
+            null, 0, null, 0, samples,
+            CullModeFlags.None, depthWrite: false, blend: false, depthTest: false);
+        _vk.DestroyShaderModule(_c.Device, skyVert, null);
+        _vk.DestroyShaderModule(_c.Device, skyFrag, null);
+
         var weatherVert = Module("weather.vert.spv");
         var weatherFrag = Module("weather.frag.spv");
         var weatherBindings = stackalloc VertexInputBindingDescription[1]
@@ -282,7 +314,7 @@ public sealed unsafe partial class VulkanGlDevice
         ShaderModule vert, ShaderModule frag, byte* entry, PipelineLayout layout,
         VertexInputBindingDescription* bindings, uint bindingCount,
         VertexInputAttributeDescription* attrs, uint attrCount,
-        int samples, CullModeFlags cull, bool depthWrite, bool blend)
+        int samples, CullModeFlags cull, bool depthWrite, bool blend, bool depthTest = true)
     {
         var stages = stackalloc PipelineShaderStageCreateInfo[2]
         {
@@ -326,7 +358,7 @@ public sealed unsafe partial class VulkanGlDevice
         var ds = new PipelineDepthStencilStateCreateInfo
         {
             SType = StructureType.PipelineDepthStencilStateCreateInfo,
-            DepthTestEnable = true,
+            DepthTestEnable = depthTest,
             DepthWriteEnable = depthWrite,
             DepthCompareOp = CompareOp.LessOrEqual,
         };
@@ -387,6 +419,7 @@ public sealed unsafe partial class VulkanGlDevice
     private void DestroyPipelines()
     {
         if (_weatherPipeline.Handle != 0) { _vk.DestroyPipeline(_c.Device, _weatherPipeline, null); _weatherPipeline = default; }
+        if (_skyPipeline.Handle != 0) { _vk.DestroyPipeline(_c.Device, _skyPipeline, null); _skyPipeline = default; }
         if (_tilePipeline.Handle != 0) { _vk.DestroyPipeline(_c.Device, _tilePipeline, null); _tilePipeline = default; }
         if (_tilePipelineRt.Handle != 0) { _vk.DestroyPipeline(_c.Device, _tilePipelineRt, null); _tilePipelineRt = default; }
         if (_scenePipeline.Handle != 0) { _vk.DestroyPipeline(_c.Device, _scenePipeline, null); _scenePipeline = default; }

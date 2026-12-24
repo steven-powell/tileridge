@@ -317,7 +317,7 @@ public sealed class MapSamplePanel
         _map.Camera.CenterY = 5912730;
         _map.Camera.Resolution = 24;
         _map.Camera.Pitch = 55;
-        _map.Camera.MaxPitch = 65;
+        _map.Camera.MaxPitch = MapCamera.PitchCeiling;
         if (start is not null)
         {
             var f = start.Split(',');
@@ -341,7 +341,7 @@ public sealed class MapSamplePanel
         // Elevation from the public AWS Terrain Tiles set; see the README for attribution.
         _map.Engine.SetTerrainSource(Cached(TerrainSource.AwsTerrarium(userAgent)));
 
-        var pitchSlider = new Slider { Minimum = 0, Maximum = 65, Value = 0, Width = 180 };
+        var pitchSlider = new Slider { Minimum = 0, Maximum = MapCamera.PitchCeiling, Value = 0, Width = 180 };
         ToolTip.SetTip(pitchSlider, UiText.PitchTip);
         pitchSlider.PropertyChanged += (_, e) =>
         {
@@ -370,6 +370,7 @@ public sealed class MapSamplePanel
         panel.Group(UiText.GoToTitle, UiText.GoToTip, expanded: true);
         panel.Group(UiText.ViewTitle, UiText.ViewTip, expanded: true);
         panel.Group(UiText.WeatherTitle, UiText.WeatherTip, expanded: false);
+        panel.Group(UiText.SkyTitle, UiText.SkyTip, expanded: false);
         panel.Group(UiText.ReadoutTitle, UiText.ReadoutTip, expanded: false);
 
         panel.Group(UiText.TerrainTitle, UiText.TerrainTip, expanded: true, settings: true);
@@ -1741,6 +1742,59 @@ public sealed class MapSamplePanel
         panel.Add(weatherAmountLabel);
         panel.Add(weatherAmount);
         panel.Add(weatherNote);
+
+        // ---- sky -------------------------------------------------------------------
+        panel.Into(UiText.SkyTitle);
+        var skyBox = new CheckBox { Content = "Atmosphere", IsChecked = false };
+        ToolTip.SetTip(skyBox, UiText.SkyTip);
+        var skyHazeLabel = Note("Haze 1.0");
+        var skyHaze = new Slider { Minimum = 0.2, Maximum = 4, Value = 1, Width = 180 };
+        ToolTip.SetTip(skyHaze, UiText.SkyHazeTip);
+        var skyDiscLabel = Note("Sun disc 1.0");
+        var skyDisc = new Slider { Minimum = 0, Maximum = 3, Value = 1, Width = 180 };
+        ToolTip.SetTip(skyDisc, UiText.SkySunDiscTip);
+        var skyReflectLabel = Note("In reflections 100%");
+        var skyReflect = new Slider { Minimum = 0, Maximum = 1, Value = 1, Width = 180 };
+        ToolTip.SetTip(skyReflect, UiText.SkyReflectionTip);
+        var skyNote = Note(UiText.SkyTiltTip);
+
+        skyBox.IsCheckedChanged += (_, _) =>
+        {
+            _map.Engine.Sky.Enabled = skyBox.IsChecked == true;
+            // Tilt into it, so turning the sky on actually shows one. Below about 67 degrees the
+            // whole frame is ground and a sky would be drawn entirely behind it.
+            if (_map.Engine.Sky.Enabled && _map.Camera.Pitch < 72)
+            {
+                _map.Engine.SetPitch(72);
+                pitchSlider.Value = _map.Camera.Pitch;
+            }
+        };
+        skyHaze.PropertyChanged += (_, ev) =>
+        {
+            if (ev.Property != RangeBase.ValueProperty) return;
+            skyHazeLabel.Text = $"Haze {skyHaze.Value:F1}";
+            _map.Engine.Sky.Haze = skyHaze.Value;
+        };
+        skyDisc.PropertyChanged += (_, ev) =>
+        {
+            if (ev.Property != RangeBase.ValueProperty) return;
+            skyDiscLabel.Text = $"Sun disc {skyDisc.Value:F1}";
+            _map.Engine.Sky.SunDisc = skyDisc.Value;
+        };
+        skyReflect.PropertyChanged += (_, ev) =>
+        {
+            if (ev.Property != RangeBase.ValueProperty) return;
+            skyReflectLabel.Text = $"In reflections {skyReflect.Value:P0}";
+            _map.Engine.Sky.ReflectionStrength = skyReflect.Value;
+        };
+        panel.Add(skyBox);
+        panel.Add(skyHazeLabel);
+        panel.Add(skyHaze);
+        panel.Add(skyDiscLabel);
+        panel.Add(skyDisc);
+        panel.Add(skyReflectLabel);
+        panel.Add(skyReflect);
+        panel.Add(skyNote);
 
         panel.Into(UiText.ReadoutTitle);
         panel.Add(_pointerReadout);

@@ -13,7 +13,7 @@ if not exist "%BIN%\glslc.exe" (
   echo Could not find glslc.exe. Install the Vulkan SDK or pass its Bin directory.
   exit /b 1
 )
-for %%f in (tile.vert tile.frag scene.vert scene.frag weather.vert weather.frag) do (
+for %%f in (tile.vert tile.frag scene.vert scene.frag weather.vert weather.frag sky.vert sky.frag) do (
   echo Compiling %%f
   "%BIN%\glslc.exe" --target-env=vulkan1.3 -O -o "%~dp0%%f.spv" "%~dp0%%f" || exit /b 1
   "%BIN%\spirv-val.exe" "%~dp0%%f.spv" || exit /b 1

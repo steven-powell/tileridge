@@ -121,9 +121,13 @@ tileridge_avalonia.cmd --bounds -79.3832,43.6532,30
 `Tilted45`, `Tilted60`. Transitions are eased by `CameraAnimator`, with zoom interpolated
 geometrically and bearing turning the short way round.
 
-Pitch is continuous — `engine.SetPitch(37.5)` — and clamped to `Camera.MaxPitch`, 60 by default.
-Past roughly 60 degrees the visible ground runs away towards the horizon and the tile count
-diverges with it.
+Pitch is continuous — `engine.SetPitch(37.5)` — and clamped to `Camera.MaxPitch`, 60 by default
+and 85 at the ceiling. The horizon enters the frame at `90 - FieldOfView / 2`, so raising the cap
+means part of the view is sky: see [Sky](#sky).
+
+A drag in the band just below the horizon is refused rather than followed, because the ray there
+is so nearly parallel to the ground that the point it lands on is meaningless;
+`engine.MaxDragLeverage` sets where that band starts.
 
 ## Basemaps and overlays
 
@@ -392,6 +396,24 @@ engine.LightLevel = 0.2f;    // how light the whole map is; null hands it back t
 Reaches the ground, the buildings, the relief shading and the cast shadows together, because they
 are all the same daylight.
 
+## Sky
+
+![Mount Rainier under a scattered sky, the far ground fading into the haze](docs/sky.png)
+
+```csharp
+engine.Camera.MaxPitch = MapCamera.PitchCeiling;   // 85; the default cap of 60 shows no horizon
+engine.Camera.Pitch = 78;
+engine.Sky.Enabled = true;
+engine.Sky.Haze = 1.0;                             // 0.2 clear air to 4 dusty
+```
+
+Rayleigh scattering off air, which makes the sky blue and a low sun red, and Mie scattering off
+dust, which makes the glare around the sun. Glass reflects the same sky through the same
+function, so a tower at sunset reflects a sunset.
+
+Off by default. The horizon enters the frame at `90 - FieldOfView / 2` — 67.5 degrees at the
+default lens — so the tilt cap has to come up with it.
+
 ## Lamps on the map
 
 ```csharp
@@ -478,10 +500,11 @@ mirror. How much it reflects depends on what it is made of — a house window a 
 glass of a curtain wall several times that, an all-glass tower several times again, which is why
 a tower is a mirror from across the street and a window is not.
 
-What it reflects is the colour behind the map lifted towards a daylit sky, by however much
-daylight there is: paler towards the horizon, brighter towards the sun, and at dusk back to the
-backdrop, which it then agrees with. At night it reflects almost nothing and the lit windows
-carry the building instead.
+What it reflects is the sky, when one is drawn: the same scattering function, the same sun and
+the same tonemapping, so a mirrored tower and the sky beside it agree at every hour. Without a
+sky it reflects the colour behind the map lifted towards a daylit one, paler towards the horizon
+and brighter towards the sun. At night it reflects almost nothing and the lit windows carry the
+building instead.
 
 On Vulkan with `VK_KHR_ray_query` the reflected ray is traced against the same structure the
 shadows use, so a pane pointed at the tower opposite reflects the tower rather than the sky.

@@ -33,6 +33,7 @@ public sealed class SilkGlDevice : IGlDevice
     private uint _aPos, _aNormal, _aGround, _aStyle, _aWall, _iPos, _iYaw, _iScale, _iColor;
     private int _uFacadeDetail = -1;
     private int _uEye = -1, _uReflections = -1, _uSky = -1;
+    private int _uSkyStrength = -1, _uSkyHaze = -1, _uSunDir = -1;
     private int _uStylePalette = -1, _uStyleColouring = -1;
     private float[]? _stylePalette;
 
@@ -309,6 +310,16 @@ public sealed class SilkGlDevice : IGlDevice
         _gl.BindTexture(TextureTarget.Texture2D, 0);
         _gl.BindBuffer(BufferTargetARB.ArrayBuffer, 0);
 
+        _skyProgram = new ShaderProgram(_gl, Capabilities, SkyShaders.Vertex, SkyShaders.Fragment);
+        _skyVao = _gl.GenVertexArray();
+        _usForward = _skyProgram.Uniform("uForward");
+        _usRight = _skyProgram.Uniform("uRight");
+        _usUp = _skyProgram.Uniform("uUp");
+        _usSunDir = _skyProgram.Uniform("uSunDir");
+        _usDaylight = _skyProgram.Uniform("uDaylight");
+        _usHaze = _skyProgram.Uniform("uHaze");
+        _usSunDisc = _skyProgram.Uniform("uSunDisc");
+
         _weatherProgram = new ShaderProgram(_gl, Capabilities, WeatherShaders.Vertex, WeatherShaders.Fragment);
         _weatherVao = _gl.GenVertexArray();
         _weatherQuad = CreateVertexBuffer(WeatherShaders.QuadCorners);
@@ -333,6 +344,9 @@ public sealed class SilkGlDevice : IGlDevice
         _uEye = _gl.GetUniformLocation(_sceneProgram.Handle, "uEye");
         _uReflections = _gl.GetUniformLocation(_sceneProgram.Handle, "uReflections");
         _uSky = _gl.GetUniformLocation(_sceneProgram.Handle, "uSky");
+        _uSkyStrength = _gl.GetUniformLocation(_sceneProgram.Handle, "uSkyStrength");
+        _uSkyHaze = _gl.GetUniformLocation(_sceneProgram.Handle, "uSkyHaze");
+        _uSunDir = _gl.GetUniformLocation(_sceneProgram.Handle, "uSunDir");
         _uStylePalette = _gl.GetUniformLocation(_sceneProgram.Handle, "uStylePalette");
         _uStyleColouring = _gl.GetUniformLocation(_sceneProgram.Handle, "uStyleColouring");
         _iPos = (uint)_gl.GetAttribLocation(_sceneProgram.Handle, "iPos");
@@ -747,6 +761,43 @@ public sealed class SilkGlDevice : IGlDevice
 
     public void DeleteInstanceBuffer(uint handle) => _gl.DeleteBuffer(handle);
 
+    private ShaderProgram? _skyProgram;
+    private uint _skyVao;
+    private int _usForward, _usRight, _usUp, _usSunDir, _usDaylight, _usHaze, _usSunDisc;
+
+    /// <inheritdoc/>
+    public int DrawSky(in SkyUniforms sky)
+    {
+        if (sky.Enabled <= 0f || _skyProgram is null) return 0;
+
+        // Neither read nor written: this pass stands in for the clear, so there is nothing yet to
+        // be in front of it and nothing after it should be occluded by a triangle at the far plane.
+        _gl.Disable(EnableCap.DepthTest);
+        _gl.DepthMask(false);
+        _gl.Disable(EnableCap.Blend);
+        // The triangle is built from the vertex index and reaches past two corners of the frame,
+        // so two of its own corners wind the other way round from a quad's.
+        _gl.Disable(EnableCap.CullFace);
+
+        _skyProgram.Use();
+        _gl.BindVertexArray(_skyVao);
+
+        _gl.Uniform3(_usForward, sky.ForwardX, sky.ForwardY, sky.ForwardZ);
+        _gl.Uniform3(_usRight, sky.RightX, sky.RightY, sky.RightZ);
+        _gl.Uniform3(_usUp, sky.UpX, sky.UpY, sky.UpZ);
+        _gl.Uniform3(_usSunDir, sky.SunX, sky.SunY, sky.SunZ);
+        _gl.Uniform1(_usDaylight, sky.Daylight);
+        _gl.Uniform1(_usHaze, sky.Haze);
+        _gl.Uniform1(_usSunDisc, sky.SunDisc);
+
+        _gl.DrawArrays(PrimitiveType.Triangles, 0, 3);
+
+        _gl.BindVertexArray(0);
+        _gl.DepthMask(true);
+        _gl.Enable(EnableCap.DepthTest);
+        return 1;
+    }
+
     private ShaderProgram? _weatherProgram;
     private uint _weatherVao;
     private uint _weatherQuad;
@@ -870,6 +921,9 @@ public sealed class SilkGlDevice : IGlDevice
         if (_uEye >= 0) _gl.Uniform3(_uEye, frame.EyeX, frame.EyeY, frame.EyeZ);
         if (_uReflections >= 0) _gl.Uniform1(_uReflections, frame.Reflections);
         if (_uSky >= 0) _gl.Uniform3(_uSky, frame.SkyR, frame.SkyG, frame.SkyB);
+        if (_uSkyStrength >= 0) _gl.Uniform1(_uSkyStrength, frame.SkyStrength);
+        if (_uSkyHaze >= 0) _gl.Uniform1(_uSkyHaze, frame.SkyHaze);
+        if (_uSunDir >= 0) _gl.Uniform3(_uSunDir, frame.SunX, frame.SunY, frame.SunZ);
 
         uint aPos = _aPos, aNormal = _aNormal, aGround = _aGround, aStyle = _aStyle, aWall = _aWall;
         uint iPos = _iPos, iYaw = _iYaw, iScale = _iScale, iColor = _iColor;

@@ -210,7 +210,7 @@ public class MainWindow : Window
         _map.Camera.CenterY = 5912730;
         _map.Camera.Resolution = 24;
         _map.Camera.Pitch = 55;
-        _map.Camera.MaxPitch = 65;
+        _map.Camera.MaxPitch = MapCamera.PitchCeiling;
         if (at is not null)
         {
             var f = at.Split(',');
@@ -242,7 +242,7 @@ public class MainWindow : Window
                 Console.WriteLine($"[TileRidge] optional features: {caps.FeatureSummary}");
             }));
 
-        var pitchSlider = new Slider { Minimum = 0, Maximum = 65, Value = 0, Width = 180 };
+        var pitchSlider = new Slider { Minimum = 0, Maximum = MapCamera.PitchCeiling, Value = 0, Width = 180 };
         pitchSlider.ToolTip = UiText.PitchTip;
         pitchSlider.ValueChanged += (_, e) => _map.Engine.SetPitch(e.NewValue);
 
@@ -360,6 +360,46 @@ public class MainWindow : Window
             _map.Engine.InvalidateNow();
             _map.Focus();
         };
+
+        // ---- sky ----
+        panel.Group(UiText.SkyTitle, UiText.SkyTip, expanded: false);
+
+        var skyCheck = new CheckBox
+        {
+            Content = "Atmosphere", Foreground = Brushes.White,
+            Margin = new Thickness(0, 2, 0, 2), ToolTip = UiText.SkyTip,
+        };
+        var skyHazeLabel = new TextBlock { Foreground = Brushes.White, FontSize = 11, Text = "Haze 1.0" };
+        var skyHaze = new Slider { Minimum = 0.2, Maximum = 4, Value = 1, Width = 180, ToolTip = UiText.SkyHazeTip };
+        var skyReflectLabel = new TextBlock { Foreground = Brushes.White, FontSize = 11, Text = "In reflections 100%" };
+        var skyReflect = new Slider { Minimum = 0, Maximum = 1, Value = 1, Width = 180, ToolTip = UiText.SkyReflectionTip };
+        var skyNote = new TextBlock
+        {
+            Foreground = Brushes.Gray, FontSize = 11, TextWrapping = TextWrapping.Wrap,
+            Text = UiText.SkyTiltTip,
+        };
+
+        void ApplySky()
+        {
+            _map.Engine.Sky.Enabled = skyCheck.IsChecked == true;
+            // Tilt into it, or turning the sky on shows nothing: below about 67 degrees the whole
+            // frame is ground and the atmosphere is drawn entirely behind it.
+            if (_map.Engine.Sky.Enabled && _map.Camera.Pitch < 72) _map.Engine.SetPitch(72);
+            _map.Engine.Sky.Haze = skyHaze.Value;
+            _map.Engine.Sky.ReflectionStrength = skyReflect.Value;
+            skyHazeLabel.Text = $"Haze {skyHaze.Value:F1}";
+            skyReflectLabel.Text = $"In reflections {skyReflect.Value:P0}";
+        }
+        skyCheck.Checked += (_, _) => ApplySky();
+        skyCheck.Unchecked += (_, _) => ApplySky();
+        skyHaze.ValueChanged += (_, _) => ApplySky();
+        skyReflect.ValueChanged += (_, _) => ApplySky();
+        panel.Add(skyCheck);
+        panel.Add(skyHazeLabel);
+        panel.Add(skyHaze);
+        panel.Add(skyReflectLabel);
+        panel.Add(skyReflect);
+        panel.Add(skyNote);
 
         panel.Group(UiText.GoToTitle, UiText.GoToTip, expanded: false);
         panel.Add(searchBox);

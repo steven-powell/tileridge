@@ -312,6 +312,9 @@ if (options.Trees > 0 && engine.BuildingTiles.HasSource)
 }
 engine.Traffic.Enabled = options.Traffic && engine.BuildingTiles.HasSource;
 
+engine.Sky.Enabled = options.Sky;
+engine.Sky.Haze = options.SkyHaze;
+
 if (options.Weather is { } weatherKind && weatherKind != "none")
 {
     engine.Weather.Kind = weatherKind == "snow" ? WeatherKind.Snow : WeatherKind.Rain;

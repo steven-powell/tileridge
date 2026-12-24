@@ -502,6 +502,54 @@ export function drawWeather(weather, count) {
   return count;
 }
 
+let skyProgram = null, skyVao = null;
+const sku = {};
+
+export function createSkyProgram(vsSrc, fsSrc) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vsSrc));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fsSrc));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    throw new Error('sky program link failed: ' + gl.getProgramInfoLog(p));
+  }
+  skyProgram = p;
+  for (const n of ['uForward', 'uRight', 'uUp', 'uSunDir', 'uDaylight', 'uHaze', 'uSunDisc']) {
+    sku[n] = gl.getUniformLocation(p, n);
+  }
+  // Nothing is bound to it, but WebGL2 still needs a vertex array object bound to draw at all.
+  skyVao = gl.createVertexArray();
+}
+
+export function drawSky(sky) {
+  if (!skyProgram) return 0;
+  const f = new Float32Array(sky.slice().buffer);   // four vec4: forward, right, up, sun
+
+  // Neither tested nor written: this pass stands in for the clear, so nothing is yet in front
+  // of it and nothing after it should be occluded by a triangle at the far plane.
+  gl.disable(gl.DEPTH_TEST);
+  gl.depthMask(false);
+  gl.disable(gl.BLEND);
+  gl.disable(gl.CULL_FACE);
+
+  gl.useProgram(skyProgram);
+  gl.bindVertexArray(skyVao);
+  gl.uniform3f(sku.uForward, f[0], f[1], f[2]);
+  gl.uniform3f(sku.uRight, f[4], f[5], f[6]);
+  gl.uniform3f(sku.uUp, f[8], f[9], f[10]);
+  gl.uniform3f(sku.uSunDir, f[12], f[13], f[14]);
+  gl.uniform1f(sku.uDaylight, f[3]);
+  gl.uniform1f(sku.uHaze, f[7]);
+  gl.uniform1f(sku.uSunDisc, f[11]);
+
+  gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+  gl.bindVertexArray(null);
+  gl.depthMask(true);
+  gl.enable(gl.DEPTH_TEST);
+  return 1;
+}
+
 export function createSceneProgram(vsSrc, fsSrc) {
   const p = gl.createProgram();
   gl.attachShader(p, compile(gl.VERTEX_SHADER, vsSrc));
@@ -516,7 +564,8 @@ export function createSceneProgram(vsSrc, fsSrc) {
                    'uLightDir', 'uFadeStart', 'uFadeEnd', 'uBaseShadeMetres', 'uDaylight',
                    'uLightPos', 'uLightDirCone', 'uLightColour', 'uLightCount', 'uLitByLamps',
                    'uStylePalette', 'uStyleColouring', 'uFacadeDetail',
-                   'uEye', 'uReflections', 'uSky']) {
+                   'uEye', 'uReflections', 'uSky',
+                   'uSkyStrength', 'uSkyHaze', 'uSunDir']) {
     su[n] = gl.getUniformLocation(p, n);
   }
   for (const n of ['aPos', 'aNormal', 'aGround', 'aStyle', 'aWall', 'iPos', 'iYaw', 'iScale', 'iColor']) {
@@ -644,6 +693,9 @@ export function drawScene(frame, draws, count) {
   gl.uniform3f(su.uEye, f[29], f[30], f[31]);
   gl.uniform1f(su.uReflections, f[32]);
   gl.uniform3f(su.uSky, f[33], f[34], f[35]);
+  gl.uniform1f(su.uSkyStrength, f[37]);
+  gl.uniform1f(su.uSkyHaze, f[38]);
+  gl.uniform3f(su.uSunDir, f[39], f[40], f[41]);
   if (stylePalette) gl.uniform3fv(su.uStylePalette, stylePalette);
   gl.uniform1f(su.uFacadeDetail, facadeDetail);
 

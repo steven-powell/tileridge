@@ -71,7 +71,7 @@ public class WebUniformLayoutTests
     /// </summary>
     [Fact]
     public void TheSceneUniformsAreNothingButFloats() =>
-        Assert.Equal(37 * sizeof(float), Unsafe.SizeOf<SceneFrameUniforms>());
+        Assert.Equal(42 * sizeof(float), Unsafe.SizeOf<SceneFrameUniforms>());
 
     /// <summary>
     /// A scene vertex is walked in JavaScript at a stride written out by hand, and every field
@@ -106,7 +106,8 @@ public class WebUniformLayoutTests
     public void TheStructsAreTheSizeTheBrowserExpects()
     {
         Assert.Equal(26 * 4, Unsafe.SizeOf<TileFrameUniforms>());
-        Assert.Equal(37 * 4, Unsafe.SizeOf<SceneFrameUniforms>());
+        Assert.Equal(42 * 4, Unsafe.SizeOf<SceneFrameUniforms>());
+        Assert.Equal(16 * 4, Unsafe.SizeOf<SkyUniforms>());
     }
 
     /// <summary>
@@ -122,5 +123,41 @@ public class WebUniformLayoutTests
     {
         var record = new TileDrawRecord { VectorU0 = Marker };
         Assert.Equal(18, FloatIndexOf(record));
+    }
+
+    /// <summary>
+    /// How far a reflection off glass is the real sky, which the browser reads. Found by its
+    /// value, as above: if this moved and the JavaScript did not, every window in the city would
+    /// reflect whatever the haze slot happened to hold.
+    /// </summary>
+    [Fact]
+    public void TheBrowserReadsTheSkyStrengthFromTheSlotTheStructPutsItIn() =>
+        Assert.Equal(37, FloatIndexOf(new SceneFrameUniforms { SkyStrength = Marker }));
+
+    [Fact]
+    public void TheBrowserReadsTheSkyHazeFromTheSlotTheStructPutsItIn() =>
+        Assert.Equal(38, FloatIndexOf(new SceneFrameUniforms { SkyHaze = Marker }));
+
+    [Fact]
+    public void TheBrowserReadsTheSunFromTheSlotsTheStructPutsItIn()
+    {
+        Assert.Equal(39, FloatIndexOf(new SceneFrameUniforms { SunX = Marker }));
+        Assert.Equal(40, FloatIndexOf(new SceneFrameUniforms { SunY = Marker }));
+        Assert.Equal(41, FloatIndexOf(new SceneFrameUniforms { SunZ = Marker }));
+    }
+
+    /// <summary>
+    /// The sky pass has its own struct, read in the browser by index just as the scene's is.
+    /// </summary>
+    [Fact]
+    public void TheBrowserReadsTheSkyPassFromTheSlotsItsStructPutsThemIn()
+    {
+        Assert.Equal(0, FloatIndexOf(new SkyUniforms { ForwardX = Marker }));
+        Assert.Equal(3, FloatIndexOf(new SkyUniforms { Daylight = Marker }));
+        Assert.Equal(4, FloatIndexOf(new SkyUniforms { RightX = Marker }));
+        Assert.Equal(7, FloatIndexOf(new SkyUniforms { Haze = Marker }));
+        Assert.Equal(8, FloatIndexOf(new SkyUniforms { UpX = Marker }));
+        Assert.Equal(11, FloatIndexOf(new SkyUniforms { SunDisc = Marker }));
+        Assert.Equal(12, FloatIndexOf(new SkyUniforms { SunX = Marker }));
     }
 }
