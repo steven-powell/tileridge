@@ -13,6 +13,7 @@ using TileRidge.Terrain;
 using TileRidge.Gl;
 using TileRidge.Geo;
 using TileRidge.Tiles;
+using TileRidge.ModelFiles;
 
 // Renders the map offscreen and writes PNGs, so rendering changes can be reviewed as images.
 // Amsterdam is flat, so terrain is exercised over Mount Rainier: a flat-ground bug there is
@@ -3415,6 +3416,171 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     engine.TerrainOptions.LightAzimuthDegrees = savedAzimuth;
     engine.TerrainOptions.LightAltitudeDegrees = savedAltitude;
     engine.Sky.Enabled = false;
+}
+
+// --- a placed model's height above the ground ---
+//
+// The height has to be a real number of metres: the same 300 m whether the terrain is switched
+// off, exaggerated once or exaggerated twice. It is not drawn that way by accident. The scene
+// shader multiplies an instance's height by the ground scale, which carries the exaggeration and
+// is zero with the terrain off, so this pass applies the exaggeration to the ground part on the
+// processor and hands the shader the plain scale instead. Get that wrong in either direction and
+// an aeroplane either sits on the runway with the terrain off, or climbs when someone drags the
+// exaggeration up. Both were true before.
+//
+// Measured as the mean row of the model's own red pixels, against a frame with no model in it at
+// all. The control matters: a predicate looking for red finds plenty of it in aerial imagery, and
+// a mean taken over that says nothing. Everything here is also checked for being on screen, since
+// a model lifted clean out of the frame would otherwise read as a model that never moved.
+{
+    var camWas = (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution,
+        engine.Camera.Pitch, engine.Camera.Bearing);
+    var terrainWas = (engine.TerrainOptions.Enabled, engine.TerrainOptions.Exaggeration);
+
+    var calgary = GeoJson.ToMercator(-114.0719, 51.0447);
+    engine.Camera.CenterX = calgary.X;
+    engine.Camera.CenterY = calgary.Y;
+    engine.Camera.Resolution = 4;
+    engine.Camera.Bearing = 0;
+    engine.Camera.Pitch = 55;
+
+    // A car is a fraction of a pixel at this zoom, so stand a deliberately large red block there.
+    var body = Models.Car();
+    var verts = body.Vertices;
+    for (var i = 0; i + 2 < verts.Length; i += MeshBuilder.Stride)
+    { verts[i] *= 60f; verts[i + 1] *= 60f; verts[i + 2] *= 60f; }
+    var block = new ModelMesh
+    {
+        Parts = [new ModelPart
+        {
+            Vertices = verts,
+            Indices = body.Indices,
+            Colour = new ShapeColour(1f, 0f, 0f),
+        }],
+        Min = new System.Numerics.Vector3(-150, -150, 0),
+        Max = new System.Numerics.Vector3(150, 150, 90),
+        Name = "altitude block",
+    };
+
+    // Where the red is, and how much of it there is, so a reading taken off the imagery can be
+    // told apart from a reading taken off the model.
+    (long Count, double MeanRow, int Lo, int Hi) Red(string path)
+    {
+        using var bmp = SKBitmap.Decode(path);
+        double sum = 0; long count = 0; int lo = int.MaxValue, hi = -1;
+        for (var y = 0; y < bmp.Height; y++)
+            for (var x = 0; x < bmp.Width; x++)
+            {
+                var c = bmp.GetPixel(x, y);
+                if (c.Red > 150 && c.Green < 90 && c.Blue < 90)
+                { sum += y; count++; if (y < lo) lo = y; if (y > hi) hi = y; }
+            }
+        return (count, count == 0 ? double.NaN : sum / count, lo, hi);
+    }
+
+    var lifts = new Dictionary<string, (double At100, double At300)>();
+    foreach (var (terrain, exaggeration) in new[] { (false, 1.0), (true, 1.0), (true, 2.0) })
+    {
+        engine.TerrainOptions.Enabled = terrain;
+        engine.TerrainOptions.Exaggeration = exaggeration;
+        var tag = terrain ? $"on-x{exaggeration:F0}" : "off";
+        engine.PlacedModels.Clear();
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+
+        var control = Red(RenderTo($"gl-altitude-{tag}-control"));
+        var rows = new double[3];
+        var ok = true;
+        var at = 0;
+        foreach (var metres in new double[] { 0, 100, 300 })
+        {
+            engine.PlacedModels.Clear();
+            engine.PlacedModels.Upsert("block", calgary.X, calgary.Y, block,
+                tint: new ShapeColour(1f, 0f, 0f), metresAboveGround: metres);
+            for (var f = 0; f < 10; f++)
+            { engine.RenderFrame(0, width, height, 1.0, 1.0 / 60); Thread.Sleep(8); }
+            var red = Red(RenderTo($"gl-altitude-{tag}-plus{metres:F0}"));
+            rows[at++] = red.MeanRow;
+            // The model has to be the thing being measured, and all of it has to be on screen.
+            var itsOwn = red.Count - control.Count;
+            if (itsOwn < 500 || red.Lo <= 1 || red.Hi >= height - 2) ok = false;
+            Console.WriteLine($"   terrain {tag}, +{metres,3:F0} m: {itsOwn} red px of its own,"
+                + $" rows {red.Lo}-{red.Hi}, mean row {red.MeanRow:F1}");
+        }
+        failures += Check($"the model is on screen and measurable, terrain {tag}",
+            ok, $"control {control.Count} red px");
+        // Rows run down the saved image, so going up is a row going down: measure it that way
+        // round, and a positive number means a model that rose.
+        lifts[tag] = (rows[0] - rows[1], rows[0] - rows[2]);
+    }
+
+    var off = lifts["off"]; var one = lifts["on-x1"]; var two = lifts["on-x2"];
+    Console.WriteLine($"   rows risen: terrain off {off.At100:F1}/{off.At300:F1},"
+        + $" x1 {one.At100:F1}/{one.At300:F1}, x2 {two.At100:F1}/{two.At300:F1}  (+100 m/+300 m)");
+
+    // With the terrain off the ground scale is zero, which used to take anything flying with it:
+    // 0 m, 100 m and 300 m all drew at the identical row.
+    failures += Check("a height above the ground lifts a model with the terrain switched off",
+        off.At100 > 10 && off.At300 > off.At100 * 2,
+        $"+100 m moved it {off.At100:F1} rows, +300 m moved it {off.At300:F1}");
+    // And it is the same lift however the ground is stretched. The old channel doubled: 2.06x.
+    failures += Check("and the same lift whatever the terrain exaggeration",
+        Math.Abs(two.At100 - one.At100) < 4 && Math.Abs(two.At300 - one.At300) < 8,
+        $"x1 {one.At100:F1}/{one.At300:F1} against x2 {two.At100:F1}/{two.At300:F1}");
+    // The three configurations have to agree with each other, not merely be self-consistent.
+    failures += Check("and the same lift with the terrain off as with it on",
+        Math.Abs(off.At300 - one.At300) < 8,
+        $"off {off.At300:F1} against on {one.At300:F1}");
+
+    // The symbol floor: a model too small to see is scaled up to a size that can be seen, and
+    // only when asked. Read at a zoom where the real thing is a fraction of a pixel.
+    engine.TerrainOptions.Enabled = false;
+    engine.Camera.Resolution = 60;
+    engine.PlacedModels.Clear();
+    var car = Models.Car();
+    var tiny = new ModelMesh
+    {
+        Parts = [new ModelPart
+        {
+            Vertices = car.Vertices,
+            Indices = car.Indices,
+            Colour = new ShapeColour(1f, 0f, 0f),
+        }],
+        Min = new System.Numerics.Vector3(-0.9f, -2.2f, 0),
+        Max = new System.Numerics.Vector3(0.9f, 2.2f, 1.7f),
+        Name = "car",
+    };
+    engine.PlacedModels.Upsert("car", calgary.X, calgary.Y, tiny, tint: new ShapeColour(1f, 0f, 0f));
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var floorControl = Red(RenderTo("gl-symbol-floor-off"));
+    long RedAtFloor(double pixels, string name)
+    {
+        engine.PlacedModels.MinimumPixels = pixels;
+        for (var f = 0; f < 10; f++)
+        { engine.RenderFrame(0, width, height, 1.0, 1.0 / 60); Thread.Sleep(8); }
+        return Red(RenderTo(name)).Count;
+    }
+    var floorSmall = RedAtFloor(12, "gl-symbol-floor-12px");
+    var floorLarge = RedAtFloor(40, "gl-symbol-floor-40px");
+    engine.PlacedModels.MinimumPixels = 0;
+    Console.WriteLine($"   a 4.4 m car at 60 m/px: {floorControl.Count} red px at its own size,"
+        + $" {floorSmall} at a 12 px floor, {floorLarge} at 40 px");
+    failures += Check("a model smaller than a pixel is invisible without the floor",
+        floorControl.Count < 40, $"{floorControl.Count} red px");
+    failures += Check("and visible with one",
+        floorSmall > floorControl.Count + 10, $"{floorControl.Count} -> {floorSmall} red px");
+    // Not merely visible: the size asked for is the size drawn. A floor that clamped to some
+    // fixed size of its own would pass the check above and fail this one.
+    failures += Check("and the size asked for is the size drawn",
+        floorLarge > floorSmall * 4, $"{floorSmall} px at 12 against {floorLarge} at 40");
+
+    engine.PlacedModels.Clear();
+    (engine.TerrainOptions.Enabled, engine.TerrainOptions.Exaggeration) = terrainWas;
+    (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution,
+        engine.Camera.Pitch, engine.Camera.Bearing) = camWas;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
 }
 
 Console.WriteLine(failures == 0 ? "ALL SHOTS OK" : $"{failures} CHECK(S) FAILED");

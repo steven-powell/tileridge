@@ -694,10 +694,70 @@ model file says how big the thing it depicts is, so `ModelFit` requires one of
 
 ```csharp
 var pyramid = ModelImport.Load("khufu.glb", new ModelFit { HeightMetres = 138.5 });
-engine.PlacedModels.Add(new MapModelPlacement("khufu", x, y, pyramid, YawDegrees: 45));
+engine.PlacedModels.Add(new MapModelPlacement("khufu", x, y, pyramid, yawDegrees: 45));
 ```
 
-Each material becomes one part with one flat colour, lit by the renderer's own lighting.
+Each material becomes one part with one flat colour, lit by the renderer's own lighting. A model
+stands on the highest ground its footprint covers, found from the terrain once elevation for its
+spot arrives.
+
+### Flying, and things that move
+
+`MetresAboveGround` lifts a model off the ground it stands on. It is a real number of metres and
+stays one whatever the terrain exaggeration is set to, and it works with the terrain switched off.
+
+```csharp
+engine.PlacedModels.Add(new MapModelPlacement("heli", x, y, helicopter, metresAboveGround: 450));
+```
+
+Every placement is reachable by its id in constant time, so a live feed moves things rather than
+replacing them. `MoveTo` changes only the parts you pass; `Upsert` adds the ones it has not seen
+before, which is what a sweep wants; `Retain` drops whatever a sweep no longer sees. A
+`BeginUpdate` block raises one redraw for the whole batch instead of one apiece.
+
+```csharp
+using (engine.PlacedModels.BeginUpdate())
+{
+    foreach (var track in radar.Tracks)
+        engine.PlacedModels.Upsert(track.Id, track.X, track.Y, MeshFor(track.Kind),
+            yawDegrees: track.Heading, metresAboveGround: track.MetresAboveGround);
+
+    engine.PlacedModels.Retain(radar.Tracks.Select(t => t.Id).ToHashSet());
+}
+```
+
+Moving something makes the renderer look up the ground under its new spot, which is most of what
+moving it costs: ten thousand tracks moving every tick is about 16 ms with the lookup and 2 ms
+without. Pass `groundMetres` to skip it.
+
+`GroundMetres` is an elevation above sea level, and `MetresAboveGround` is measured up from it, so
+what you pass decides what your altitude means. For an altitude reported above sea level, state
+both:
+
+```csharp
+var ground = engine.GroundMetresAt(track.X, track.Y) ?? 0f;
+engine.PlacedModels.Upsert(track.Id, track.X, track.Y, mesh,
+    metresAboveGround: track.AltitudeMetres - ground, groundMetres: ground);
+```
+
+Passing `groundMetres: 0f` is not a way of saying the thing is flying and the ground does not
+matter. It says sea level is the ground, so a helicopter 450 m up over Calgary, where the ground
+is 1,048 m, is drawn 600 m inside the hillside.
+
+Things in the world are drawn at the size they are, so a car is a fraction of a pixel across a
+city-wide view. `MinimumPixels` puts a floor under that, scaling anything smaller up to the size
+given. It is off by default, because inflating a model is a lie about its size that only a
+tracking display wants.
+
+```csharp
+engine.PlacedModels.MinimumPixels = 8;      // a car stays a car-shaped symbol at any range
+```
+
+**One thread.** The layer takes no locks, and the renderer walks its list while drawing. A feed
+arriving on its own thread must not touch it directly: hand the positions to the thread that
+drives your map - the one you add markers and shapes from, which for the desktop hosts means the
+UI thread - and apply them there inside a `BeginUpdate` block. `Snapshot()` gives a copy that is
+safe to hold while the layer changes underneath it.
 
 ## Searching for a place
 

@@ -74,6 +74,7 @@ public sealed class TileRidgeEngine : IDisposable
     private readonly Dictionary<ModelPart, uint> _modelBuffers = [];
     private readonly Dictionary<ModelPart, List<SceneInstance>> _modelBatches = [];
     private readonly List<SceneDrawRecord> _modelDraws = [];
+    private bool _modelGroundStale;
     private bool _markerGroundStale = true;
     private int _depthBits = -1;
     private float? _appliedSeaLevelClamp;
@@ -570,6 +571,13 @@ public sealed class TileRidgeEngine : IDisposable
             _markerGroundStale = true;
             InvalidateRequested?.Invoke();
         };
+        // A model that is added, removed or moved needs a frame too. Without this a track moved
+        // by a feed sat at its old spot until something else happened to ask for one, and in a
+        // browser, where nothing polls, until the user touched the map.
+        PlacedModels.Changed += () => InvalidateRequested?.Invoke();
+        // New elevation can raise the ground under a model placed over a coarse tile. A flag
+        // rather than the work, so a burst of arriving tiles costs one pass, not one each.
+        _terrainProvider.HeightsChanged += () => _modelGroundStale = true;
         // The same for a drawn shape, and new elevation re-drapes whatever is on the ground.
         Shapes.Changed += () => InvalidateRequested?.Invoke();
         _terrainProvider.HeightsChanged += () => { if (Shapes.Count > 0) Shapes.Invalidate(); };
@@ -1099,6 +1107,13 @@ public sealed class TileRidgeEngine : IDisposable
         var exaggerationNow = TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0;
         var units = MercatorElevation.UnitsPerMetre(Camera.CenterY);
 
+        // For the symbol floor below. Asked of the projection at each model's own spot rather
+        // than taken from the camera's resolution, which is one number for the middle of the
+        // view: in a tilted view the far edge of the frame is several times further away, and a
+        // floor set from the centre would leave anything up there below it.
+        var minPixels = PlacedModels.MinimumPixels;
+        GroundProjector? projector = minPixels > 0 ? new GroundProjector(Camera) : null;
+
         _modelBatches.Clear();
         foreach (var placement in PlacedModels.Placements)
         {
@@ -1106,6 +1121,23 @@ public sealed class TileRidgeEngine : IDisposable
             // under a mountain and corrected a second later is worse than one that waits.
             if (placement.GroundMetres is not { } ground) continue;
             var yaw = (float)(placement.YawDegrees * Math.PI / 180);
+
+            // The exaggeration is applied here rather than in the shader, which is what lets a
+            // height above the ground be a real height. The shader scales this whole term by the
+            // ground scale; this pass hands it the plain one, so the stretch reaches the ground
+            // and stops there. Terrain off means an exaggeration of zero, which flattens the
+            // ground to nothing and would have taken anything flying with it.
+            var lift = (float)(ground * exaggerationNow + placement.MetresAboveGround);
+            var scale = 1f;
+            if (projector is { } p)
+            {
+                // Null past the horizon, where there is no sensible pixel size: left at its own
+                // size rather than dropped, since someone put it there on purpose.
+                var unitsPerPixel = p.UnitsPerHorizontalPixelAt(
+                    placement.X, placement.Y, lift * units);
+                if (unitsPerPixel is { } upp) scale = SymbolScale(placement, minPixels, upp, units);
+            }
+
             foreach (var part in placement.Mesh.Parts)
             {
                 if (part.Indices.Length == 0) continue;
@@ -1116,9 +1148,9 @@ public sealed class TileRidgeEngine : IDisposable
                 {
                     EastMetres = (float)((placement.X - Camera.CenterX) / units),
                     NorthMetres = (float)((placement.Y - Camera.CenterY) / units),
-                    UpMetres = ground,
+                    UpMetres = lift,
                     YawRadians = yaw,
-                    Scale = 1f,                      // the mesh is already the size of the real thing
+                    Scale = scale,
                     Red = colour.R, Green = colour.G, Blue = colour.B,
                 });
             }
@@ -1129,7 +1161,9 @@ public sealed class TileRidgeEngine : IDisposable
             Camera.GetViewProjection((Camera.CenterX, Camera.CenterY)),
             AnchorX: 0f, AnchorY: 0f,
             UnitsPerMetre: (float)units,
-            GroundUnitsPerMetre: (float)(units * exaggerationNow),
+            // Not stretched: the instance's own height already carries the exaggeration, applied
+            // to the ground part of it alone.
+            GroundUnitsPerMetre: (float)units,
             LightX: lx, LightY: ly, LightZ: lz,
             FadeStart: (float)(maxGround * 0.65), FadeEnd: (float)maxGround,
             // No base darkening: that ramp exists to ground an extruded footprint, and a model
@@ -1161,6 +1195,37 @@ public sealed class TileRidgeEngine : IDisposable
     }
 
     /// <summary>
+    /// How much to blow a model up so it stays visible, or 1 to leave it the size it is.
+    ///
+    /// A thing in the world shrinks with distance, and past a point it is smaller than a pixel
+    /// and simply absent. A tracking display cannot have its tracks disappear, so below the
+    /// floor the model stops being a scale model and becomes a symbol of itself. Scaling about
+    /// the origin, which for an imported model is the middle of its base, grows it upwards from
+    /// the ground rather than sinking it.
+    /// </summary>
+    private static float SymbolScale(
+        MapModelPlacement placement, double minPixels, double unitsPerPixel, double unitsPerMetre)
+    {
+        if (unitsPerMetre <= 0) return 1f;
+        var size = placement.Mesh.Size;
+        var across = Math.Max(Math.Abs(size.X), Math.Abs(size.Y));
+        if (across <= 1e-6) return 1f;
+        var wanted = minPixels * unitsPerPixel;          // map units the symbol should cover
+        var actual = across * unitsPerMetre;             // map units the real thing covers
+        return wanted > actual ? (float)(wanted / actual) : 1f;
+    }
+
+    /// <summary>
+    /// A model this size across or less is treated as standing on one spot.
+    ///
+    /// The nine samples below exist for a thing the size of a pyramid. For a car they are nine
+    /// lookups within two metres of each other, which land in the same height texel and cost
+    /// eight times what one would, and a feed of thousands of moving things pays that eight
+    /// times over on every one of them, every tick.
+    /// </summary>
+    private const double SpotFootprintMetres = 20;
+
+    /// <summary>
     /// Puts each model on the ground the tiles drew, once elevation for its spot has arrived.
     ///
     /// On the highest ground it covers, not the ground under its middle. A model is a solid with
@@ -1171,25 +1236,41 @@ public sealed class TileRidgeEngine : IDisposable
     /// </summary>
     private void ResolveModelGround()
     {
+        if (_modelGroundStale)
+        {
+            _modelGroundStale = false;
+            // Only the ones this put on the ground itself. A caller who set the height has said
+            // it knows better than the terrain, and finer elevation does not change that.
+            PlacedModels.InvalidateTerrainGround();
+        }
         if (!PlacedModels.AwaitingGround) return;
         foreach (var placement in PlacedModels.Placements)
         {
-            if (placement.GroundMetres is not null) continue;
-            if (!TerrainOptions.Enabled) { placement.GroundMetres = 0f; continue; }
+            if (!placement.NeedsGround) continue;
+            if (!TerrainOptions.Enabled) { PlacedModels.GroundResolved(placement, 0f); continue; }
 
-            var units = MercatorElevation.UnitsPerMetre(placement.Y);
-            var halfX = Math.Abs(placement.Mesh.Size.X) * 0.5 * units;
-            var halfY = Math.Abs(placement.Mesh.Size.Y) * 0.5 * units;
-            float? highest = null;
-            for (var dx = -1; dx <= 1; dx++)
-                for (var dy = -1; dy <= 1; dy++)
-                {
-                    var sample = _terrainProvider.SampleHeightMetres(
-                        placement.X + dx * halfX, placement.Y + dy * halfY);
-                    if (sample is { } metres && (highest is null || metres > highest))
-                        highest = metres;
-                }
-            if (highest is not null) placement.GroundMetres = highest;
+            var size = placement.Mesh.Size;
+            float? highest;
+            if (Math.Abs(size.X) <= SpotFootprintMetres && Math.Abs(size.Y) <= SpotFootprintMetres)
+            {
+                highest = _terrainProvider.SampleHeightMetres(placement.X, placement.Y);
+            }
+            else
+            {
+                var units = MercatorElevation.UnitsPerMetre(placement.Y);
+                var halfX = Math.Abs(size.X) * 0.5 * units;
+                var halfY = Math.Abs(size.Y) * 0.5 * units;
+                highest = null;
+                for (var dx = -1; dx <= 1; dx++)
+                    for (var dy = -1; dy <= 1; dy++)
+                    {
+                        var sample = _terrainProvider.SampleHeightMetres(
+                            placement.X + dx * halfX, placement.Y + dy * halfY);
+                        if (sample is { } metres && (highest is null || metres > highest))
+                            highest = metres;
+                    }
+            }
+            if (highest is not null) PlacedModels.GroundResolved(placement, highest.Value);
         }
     }
 
