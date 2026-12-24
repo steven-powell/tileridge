@@ -242,13 +242,14 @@ export function wireWeather() {
   if (!b) return;
   const names = ['clear', 'rain', 'snow'];
   let kind = 0;
-  b.addEventListener('click', async () => {
+  b.onclick = () => {
     kind = (kind + 1) % 3;
-    const count = await exports.TileRidge.Sample.Web.Program.SetWeather(kind, 0.7);
+    const count = exports?.Program.SetWeather(kind, 0.7);
+    b.classList.toggle('on', kind !== 0);
     b.textContent = kind === 0
       ? 'Weather: clear'
-      : `Weather: ${names[kind]} (${count.toLocaleString()})`;
-  });
+      : `Weather: ${names[kind]} (${(count ?? 0).toLocaleString()})`;
+  };
 }
 
 export function wireTrees() {

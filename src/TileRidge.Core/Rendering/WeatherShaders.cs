@@ -76,13 +76,23 @@ public static class WeatherShaders
             vec2 dir = runLen > 1e-5 ? run / runLen : vec2(0.0, 1.0);
             vec2 side = vec2(-dir.y, dir.x) * uHalfWidthNdc;
 
+            // At least as long as it is wide. A snowflake is stretched along almost nothing, so
+            // without this the quad has width and no length at all and draws as a sliver one
+            // pixel high — which is what snow looked like until a check counted it.
+            float minLen = uHalfWidthNdc.y * 2.0;
+            float alongNdc = max(runLen, minLen);
+
             // Fat and short drifts; thin and long does not. That is what tells snow from rain
             // here, and it costs no uniform to say so.
-            float fatness = clamp(uHalfWidthNdc.y * 2.0 / max(runLen, 1e-5), 0.0, 1.0);
+            float fatness = clamp(minLen / max(runLen, 1e-5), 0.0, 1.0);
             float sway = sin((cell.z + unitOf(h2)) * 12.56637) * fatness;
 
-            vec4 clip = mix(tail, head, aCorner.y);
-            clip.xy += (side * aCorner.x + dir * sway * uHalfWidthNdc * 1.5) * clip.w;
+            // Built around the head, in its own w, rather than interpolated between two clip
+            // positions: the tail of a long streak can sit at a very different depth.
+            vec4 clip = head;
+            clip.xy += (side * aCorner.x
+                      - dir * alongNdc * (1.0 - aCorner.y)
+                      + dir * sway * uHalfWidthNdc * 1.5) * clip.w;
             gl_Position = clip;
 
             vAlongQuad = aCorner.y;
