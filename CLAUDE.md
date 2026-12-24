@@ -1,0 +1,141 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## What this is
+
+TileRidge is a 3D map renderer: Mapsui's map model and BruTile's tile sources, drawn with
+terrain, buildings, trees and weather through OpenGL, Vulkan or WebGL2, hosted in Avalonia, WPF
+or the browser. MIT, published at https://github.com/steven-powell/tileridge.
+
+**`README.md` is the API documentation** and is kept current — ~1000 lines covering every public
+feature with worked snippets, plus the architecture tree and the requirements. Read the relevant
+section there before adding to a feature; do not restate it here.
+
+This file covers what the README deliberately leaves out: the commands, the invariants that span
+several files, and the traps that have actually cost time.
+
+## Commands
+
+```bash
+dotnet build TileRidge.sln -c Release                         # 0 warnings is the standing bar
+dotnet test TileRidge.sln
+dotnet run --project tools/TileRidge.Shoot -- shots           # offscreen render checks
+dotnet run --project tools/TileRidge.VulkanCheck -c Release -- shots/vk --validate
+dotnet pack TileRidge.sln -c Release -o artifacts/nuget
+```
+
+A single test, verified on both test projects (one is xunit, one xunit.v3; the syntax is the same):
+
+```bash
+dotnet test tests/TileRidge.Core.Tests -c Release --filter "FullyQualifiedName~ThePartOfTheName"
+```
+
+Notes that have each caused a wasted run:
+
+- **`VulkanCheck` takes the output directory as `args[0]`.** Flags first and it treats `--sky` as
+  a path, then crashes at the end reporting phantom leaked objects. Directory first, always.
+- **`VulkanCheck` needs `VK_LAYER_KHRONOS_validation`** from the Vulkan SDK
+  (`C:\VulkanSDK\...\Bin`). Running the Vulkan renderer itself needs only a driver.
+- **The solution build needs the .NET 10 SDK and `wasm-tools`**, because the two web heads target
+  `net10.0-browser`. Without them those projects fail to restore and the whole solution build
+  stops. The libraries and desktop samples build on .NET 9 alone.
+- `dotnet build-server shutdown` before renaming or deleting anything under `bin`/`obj`; the build
+  servers hold locks.
+
+## The one architectural invariant
+
+`Gl/IGlDevice.cs` is the entire GPU surface, and it is **implemented three times**:
+
+| | file | shader language |
+|---|---|---|
+| desktop GL 3.3 | `src/TileRidge.Core/Gl/SilkGlDevice.cs` | GLSL from `Rendering/*Shaders.cs` |
+| Vulkan | `src/TileRidge.Vulkan/VulkanGlDevice.cs` | GLSL files → SPIR-V |
+| WebGL2 | `src/TileRidge.Web/WebGlDevice.cs` | the same GLSL, GLES profile |
+
+**Adding anything that reaches the GPU is six changes, not one**: the interface, three devices,
+and both copies of the shader. `TileRidge.Core` has no UI dependency and the engine never knows
+which device it has — keep it that way.
+
+`tools/TileRidge.VulkanCheck` is the oracle that keeps the backends honest: it renders the same
+frame through Vulkan and OpenGL and diffs the pixels. Run it with the feature flag for whatever
+you changed (`--scene --markers --shapes --sky`), and make sure the flag turns the feature on for
+**both** sides — turning it on in the Vulkan section alone reads as a ~55% pixel difference that
+is nothing but the feature being absent from the control.
+
+## Shaders
+
+- **Shader bodies must not carry `#version`.** `ShaderProgram` prepends `GlCapabilities.ShaderHeader`
+  (`#version 330 core` desktop, `#version 300 es` + precision lines for GLES). A body with its own
+  version line fails to compile at startup.
+- **Vulkan shaders are files and must be recompiled**: `src/TileRidge.Vulkan/Shaders/compile.cmd`,
+  run from PowerShell as `cmd /c ".\compile.cmd"`. The `.spv` output is committed.
+- **`sky.glsl` is generated** from `SkyShaders.Common` by `tools/scripts/sync-sky-glsl.py`. The sky
+  pass and the reflection on glass share that one function and are never on screen together, so a
+  test asserts the two copies are the same text. Edit the C# and regenerate; never the `.glsl`.
+- **The Vulkan push block is exactly 128 bytes**, the guaranteed limit, and full. Frame-wide
+  additions go in the `ScenePalette` UBO (`set 0, binding 2`), shared by the tile and scene
+  pipelines. A shader may declare a *prefix* of that block.
+- Vulkan uses a negative-height viewport, so NDC Y already matches GL — no manual flip.
+
+## Uniform plumbing to the web
+
+`SceneFrameUniforms` crosses to JavaScript as a **flat run of floats indexed by hand** in
+`tileridge-webgl.js`. Nothing ties the indices to the struct, so:
+
+- **Append new fields last.** Inserting one silently shifts every index after it; a field that
+  reads as zero turns the map black with no error anywhere.
+- `WebUniformLayoutTests` pins the indices by *searching for a marker value*, never by counting.
+  Add a case there for any field you add.
+
+## Camera conventions, measured not assumed
+
+- **`Bearing` is not the direction the camera faces — it is the negative of it.** It rotates the
+  *map* clockwise (matching Mapsui's `Viewport.Rotation`), which turns the *view* anticlockwise.
+  Measured: bearing 0 → view faces north, bearing 90 → view faces **west**, bearing 270 → east.
+- **`Pitch` is tilt from straight down**, not from the horizon. 0 is plan view.
+- **`Resolution` is *projected* metres per pixel**, not ground metres. Web Mercator inflates by
+  `MercatorElevation.UnitsPerMetre(y)` = `cosh(y/R)` — at latitude 52 one ground metre is ~1.64 map
+  units. Anything in real-world metres must be divided by that factor.
+- The horizon enters frame at `90 - FieldOfView/2`, so 67.5 degrees at the default 45 degree lens.
+  `MaxPitch` defaults to 60 — below the horizon — and `PitchCeiling` is 85.
+
+## Conventions
+
+- **Every blob is CRLF** (`.gitattributes`). `sed` and Git Bash's `python3` write LF and turn a
+  twenty-line change into a whole-file diff. Edit by reading bytes, `.replace('\r\n','\n')`,
+  editing, then writing back `.replace('\n','\r\n')`. Bash heredocs need the same treatment.
+- **The codebase documents in prose.** Types and interesting members carry XML comments that
+  explain *why*; routine members do not. `CS1591`/`CS1573`/`CS1587` are off for that reason, so a
+  genuinely broken comment still warns. Match the register — the comments explain decisions and
+  record measurements, they do not narrate the code.
+- Version lives once, in the root `Directory.Build.props`. Nothing is packable unless it opts in.
+
+## Working on Windows from the Bash tool
+
+- **A `/tmp/...` or `/c/...` path written *inside* Python or Node source is not translated.** Use
+  `C:/...` or pass the path as an argument. (`/tmp` here is `C:\Users\steve\AppData\Local\Temp`.)
+- **`grep ... && dotnet build ...` short-circuits when the grep legitimately finds nothing**, so
+  the build silently never runs. Use `;` between them.
+
+## Verifying a rendering change
+
+This is the part that matters most in this repository, because it is where the time has gone.
+
+**A passing render check proves nothing until it has been seen to fail.** Break the feature on
+purpose, watch the check go red, then restore. Checks here have passed with the feature deleted
+more than once:
+
+- A sun-direction check measured the whole frame, and the terrain's own hillshading moves with the
+  sun — it reported a confident result about a sky that ignored the sun completely.
+- A roof check measured "the frame changed", and what had changed was the city *disappearing*
+  during a rebuild.
+- A tree check asserted "no trees near Rainier" and read 23,248 — which turned out to be genuine
+  forest on the lower slopes. The check was wrong, not the code.
+
+So: measure the narrowest band that can only change for the reason you claim; assert that the
+thing you are measuring against is actually on screen (a check that passes on a blank frame is
+worthless); and let the view settle, including outstanding fetches, before comparing two frames.
+
+`tools/TileRidge.Shoot` writes its PNGs so a change can be reviewed as images, not just as a
+number. Look at them.
