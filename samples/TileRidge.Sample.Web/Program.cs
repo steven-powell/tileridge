@@ -372,6 +372,24 @@ internal static partial class Program
     /// Plants trees over the woodland and parkland of the same tiles. Needs the buildings to be
     /// on, because that is what points the vector layer at a source.
     /// </summary>
+    /// <summary>
+    /// 0 clear, 1 rain, 2 snow, with an intensity of 0 to 1. Returns how many particles the
+    /// next frame will draw, which is zero while it is clear.
+    /// </summary>
+    [JSExport]
+    internal static int SetWeather(int kind, double intensity)
+    {
+        if (_view is null) return 0;
+        _view.Engine.Weather.Kind = kind switch
+        {
+            1 => TileRidge.Scene.WeatherKind.Rain,
+            2 => TileRidge.Scene.WeatherKind.Snow,
+            _ => TileRidge.Scene.WeatherKind.None,
+        };
+        _view.Engine.Weather.Intensity = intensity;
+        return _view.Engine.Weather.ParticleCount;
+    }
+
     [JSExport]
     internal static bool SetTrees(bool on)
     {

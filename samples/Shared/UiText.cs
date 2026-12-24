@@ -74,6 +74,15 @@ public static class UiText
         + "every 13 metres at 1, every 6 or 7 at 2. More trees cost memory rather than frame "
         + "time, and a tile is capped either way.";
 
+    public const string WeatherTitle = "Weather";
+
+    public const string WeatherTip =
+        "Rain or snow around the camera. Drawn as one quad per particle in a box that follows "
+      + "the view, so it looks the same at any zoom.";
+
+    public const string WeatherIntensityTip =
+        "How hard it comes down. More particles, not bigger ones.";
+
     public const string ReadoutTitle = "Information";
     public const string ReadoutTip =
         "What the renderer did with the last frame, and where the pointer is on the ground.";

@@ -2643,6 +2643,84 @@ engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
     SettleFully();
 }
 
+// --- rain and snow ---
+//
+// A pass of its own, drawn last. What can go wrong is not the look of a drop but the three
+// things around it: that nothing at all is drawn while it is clear, that intensity reaches the
+// screen, and that a falling sky keeps asking for frames instead of stopping in mid-air.
+{
+    var camWas = (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution, engine.Camera.Pitch);
+    var vancouver = GeoJson.ToMercator(-123.1207, 49.2827);
+    engine.Camera.CenterX = vancouver.X;
+    engine.Camera.CenterY = vancouver.Y;
+    engine.Camera.Resolution = 0.8;
+    engine.Camera.Pitch = 60;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+
+    var clear = RenderTo("gl-weather-clear");
+
+    // Clear has to cost nothing: not a faint haze, not one stray quad. Rendered again rather
+    // than reusing the frame above, so this compares two draws and not one file with itself.
+    engine.Weather.Kind = WeatherKind.None;
+    var clearAgain = RenderTo("gl-weather-clear-again");
+    var clearDrift = ChangedFraction(clear, clearAgain);
+    failures += Check("a clear sky draws nothing at all",
+        clearDrift < 0.0005, $"{clearDrift:P3} of the frame moved with no weather set");
+
+    engine.Weather.Kind = WeatherKind.Rain;
+    engine.Weather.Intensity = 0.7;
+    var rain = RenderTo("gl-weather-rain");
+    var rainChange = ChangedFraction(clear, rain);
+
+    engine.Weather.Intensity = 0.15;
+    var drizzle = RenderTo("gl-weather-drizzle");
+    var drizzleChange = ChangedFraction(clear, drizzle);
+
+    engine.Weather.Kind = WeatherKind.Snow;
+    engine.Weather.Intensity = 0.7;
+    var snow = RenderTo("gl-weather-snow");
+    var snowChange = ChangedFraction(clear, snow);
+
+    Console.WriteLine($"   over Vancouver: rain changes {rainChange:P1} of the frame,"
+        + $" drizzle {drizzleChange:P1}, snow {snowChange:P1}"
+        + $" ({engine.Weather.ParticleCount:N0} particles at 0.7)");
+    failures += Check("rain reaches the screen",
+        rainChange > 0.05, $"{rainChange:P1} of the frame");
+    failures += Check("snow reaches the screen",
+        snowChange > 0.02, $"{snowChange:P1} of the frame");
+    // Intensity drives the particle count, so less of it has to cover visibly less. Were the
+    // count ignored, these two would be within noise of each other.
+    failures += Check("turning the intensity down leaves less of it",
+        drizzleChange > 0.005 && drizzleChange < rainChange * 0.65,
+        $"drizzle {drizzleChange:P1} against rain {rainChange:P1}");
+
+    // Falling weather is never a settled view. A frame has to keep being asked for, or the rain
+    // hangs in the air the moment nothing else on the map is moving.
+    engine.Weather.Kind = WeatherKind.None;
+    SettleFully();
+    Volatile.Write(ref dirty, false);
+    engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+    var idleWhenClear = !Volatile.Read(ref dirty);
+
+    engine.Weather.Kind = WeatherKind.Rain;
+    Volatile.Write(ref dirty, false);
+    engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+    var busyWhenFalling = Volatile.Read(ref dirty);
+
+    Console.WriteLine($"   settled view asks for another frame: clear {!idleWhenClear}, raining {busyWhenFalling}");
+    failures += Check("a clear settled view goes quiet",
+        idleWhenClear, "it kept asking for frames with no weather set");
+    failures += Check("a falling sky keeps asking for frames",
+        busyWhenFalling, "the rain would stop in mid-air");
+
+    engine.Weather.Kind = WeatherKind.None;
+    engine.Weather.Intensity = 0.5;
+    (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution, engine.Camera.Pitch) = camWas;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+}
+
 // --- holding the map inside one rectangle ---
 //
 // The camera clamp is covered by unit tests. What they cannot see is the picture: at a tilt the

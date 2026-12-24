@@ -369,6 +369,7 @@ public sealed class MapSamplePanel
         // once and left alone goes in the settings window behind the gear.
         panel.Group(UiText.GoToTitle, UiText.GoToTip, expanded: true);
         panel.Group(UiText.ViewTitle, UiText.ViewTip, expanded: true);
+        panel.Group(UiText.WeatherTitle, UiText.WeatherTip, expanded: false);
         panel.Group(UiText.ReadoutTitle, UiText.ReadoutTip, expanded: false);
 
         panel.Group(UiText.TerrainTitle, UiText.TerrainTip, expanded: true, settings: true);
@@ -1510,6 +1511,41 @@ public sealed class MapSamplePanel
         DrawPalette = palette;
 
         CornerBar.Children.Add(penButton);
+
+        // ---- weather ----------------------------------------------------------------
+        panel.Into(UiText.WeatherTitle);
+        var weatherBox = new ComboBox { Width = 180, SelectedIndex = 0 };
+        ToolTip.SetTip(weatherBox, UiText.WeatherTip);
+        foreach (var name in new[] { "Clear", "Rain", "Snow" }) weatherBox.Items.Add(name);
+        var weatherAmountLabel = Note("Intensity 50%");
+        var weatherAmount = new Slider { Minimum = 0.05, Maximum = 1, Value = 0.5, Width = 180 };
+        ToolTip.SetTip(weatherAmount, UiText.WeatherIntensityTip);
+        var weatherNote = Note("Nothing falling. Costs no draw at all while it is clear.");
+
+        void ApplyWeather()
+        {
+            _map.Engine.Weather.Kind = weatherBox.SelectedIndex switch
+            {
+                1 => WeatherKind.Rain,
+                2 => WeatherKind.Snow,
+                _ => WeatherKind.None,
+            };
+            _map.Engine.Weather.Intensity = weatherAmount.Value;
+            weatherNote.Text = _map.Engine.Weather.Falling
+                ? $"{_map.Engine.Weather.ParticleCount:N0} particles."
+                : "Nothing falling. Costs no draw at all while it is clear.";
+        }
+        weatherBox.SelectionChanged += (_, _) => ApplyWeather();
+        weatherAmount.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != RangeBase.ValueProperty) return;
+            weatherAmountLabel.Text = $"Intensity {weatherAmount.Value:P0}";
+            ApplyWeather();
+        };
+        panel.Add(weatherBox);
+        panel.Add(weatherAmountLabel);
+        panel.Add(weatherAmount);
+        panel.Add(weatherNote);
 
         panel.Into(UiText.ReadoutTitle);
         panel.Add(_pointerReadout);

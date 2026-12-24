@@ -235,6 +235,22 @@ export function wireWorldBuildings() {
 //
 // Planted from the same tiles the footprints come from, so this needs the buildings on.
 
+// Clear, rain, snow and round again. One button rather than a menu, because the page is a
+// strip of buttons and this is the only control the web head has for it.
+export function wireWeather() {
+  const b = document.getElementById('tileridge-weather');
+  if (!b) return;
+  const names = ['clear', 'rain', 'snow'];
+  let kind = 0;
+  b.addEventListener('click', async () => {
+    kind = (kind + 1) % 3;
+    const count = await exports.TileRidge.Sample.Web.Program.SetWeather(kind, 0.7);
+    b.textContent = kind === 0
+      ? 'Weather: clear'
+      : `Weather: ${names[kind]} (${count.toLocaleString()})`;
+  });
+}
+
 export function wireTrees() {
   const b = document.getElementById('tileridge-trees');
   if (!b) return;
