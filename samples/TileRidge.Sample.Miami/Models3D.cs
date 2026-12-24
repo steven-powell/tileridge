@@ -17,7 +17,11 @@ internal sealed class Models3D
     public required ModelMesh SportsCarA { get; init; }
     public required ModelMesh SportsCarB { get; init; }
     public required ModelMesh PoliceCar { get; init; }
-    public required ModelMesh Person { get; init; }
+    /// <summary>
+    /// The figures the crowd is made of. More than one because a street of seven hundred
+    /// identical men in the same suit reads as a mistake rather than as a crowd.
+    /// </summary>
+    public required IReadOnlyList<ModelMesh> People { get; init; }
 
     /// <summary>What was used, for the line of credit the sample writes on screen.</summary>
     public required string Source { get; init; }
@@ -62,18 +66,27 @@ internal sealed class Models3D
         var red = Read("red-sports-car.glb", 1.3);
         var blue = Read("blue-sports-car.glb", 1.3);
         var police = Read("black-and-white-police-car.glb", 1.45);
-        var person = Read("man-in-business-suit.glb", 1.8);
-        var found = new[] { red, blue, police, person }.Count(m => m is not null);
+        // Heights are each person's own: a figure scaled to a fixed height makes a crowd of
+        // people all exactly as tall as one another, which is its own kind of wrong.
+        var people = new[]
+        {
+            Read("man-in-business-suit.glb", 1.79),
+            Read("realistic-man.glb", 1.83),
+            Read("police-officer-character.glb", 1.86),
+        }.Where(m => m is not null).Select(m => m!).ToList();
+
+        var found = new[] { red, blue, police }.Count(m => m is not null) + people.Count;
+        const int wanted = 6;
 
         return new Models3D
         {
             SportsCarA = red ?? built.SportsCarA,
             SportsCarB = blue ?? built.SportsCarB,
             PoliceCar = police ?? built.PoliceCar,
-            Person = person ?? built.Person,
-            Source = found == 4 ? $"models from {folder}"
+            People = people.Count > 0 ? people : built.People,
+            Source = found == wanted ? $"models from {folder}"
                    : found == 0 ? "built-in shapes (no models found)"
-                   : $"{found} of 4 models from {folder}, the rest built in",
+                   : $"{found} of {wanted} models from {folder}, the rest built in",
         };
     }
 
@@ -83,7 +96,9 @@ internal sealed class Models3D
         SportsCarA = Car(new ShapeColour(0.70f, 0.09f, 0.12f)),
         SportsCarB = Car(new ShapeColour(0.11f, 0.22f, 0.62f)),
         PoliceCar = Car(new ShapeColour(0.92f, 0.92f, 0.94f)),
-        Person = Figure(),
+        People = [Figure(new ShapeColour(0.25f, 0.27f, 0.34f)),
+                  Figure(new ShapeColour(0.42f, 0.33f, 0.30f)),
+                  Figure(new ShapeColour(0.20f, 0.33f, 0.40f))],
         Source = source,
     };
 
@@ -99,7 +114,7 @@ internal sealed class Models3D
         };
     }
 
-    private static ModelMesh Figure()
+    private static ModelMesh Figure(ShapeColour colour)
     {
         var b = Models.Person();
         return new ModelMesh
@@ -108,7 +123,7 @@ internal sealed class Models3D
             {
                 Vertices = b.Vertices,
                 Indices = b.Indices,
-                Colour = new ShapeColour(0.25f, 0.27f, 0.34f),
+                Colour = colour,
             }],
             Min = new Vector3(-0.3f, -0.2f, 0),
             Max = new Vector3(0.3f, 0.2f, 1.75f),

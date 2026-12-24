@@ -23,27 +23,28 @@ internal static class Places
         (-80.230, 25.715, -80.095, 25.860);
 
     /// <summary>
-    /// Ocean Drive and the streets around it, hand-authored from the imagery.
+    /// A loop of real South Beach streets.
     ///
-    /// The chase runs north along Ocean Drive, turns west across the island and comes back down
-    /// Washington Avenue, which keeps it among the buildings rather than out over the water.
+    /// Up Ocean Drive with the park and the beach on one side, west across 15th Street, back
+    /// down Collins Avenue between the hotels, and east again along 10th.
     /// </summary>
     public static readonly (double Lon, double Lat)[] ChaseRoute =
     [
-        (-80.13005, 25.77270),
-        (-80.13010, 25.77600),
-        (-80.13015, 25.77950),
-        (-80.13020, 25.78300),
-        (-80.13025, 25.78650),
-        (-80.13030, 25.78980),
-        (-80.13240, 25.79020),
-        (-80.13420, 25.79010),
-        (-80.13430, 25.78700),
-        (-80.13425, 25.78330),
-        (-80.13420, 25.77960),
-        (-80.13415, 25.77600),
-        (-80.13405, 25.77300),
-        (-80.13200, 25.77255),
+        // North up Ocean Drive, west along 15th Street, south down Collins Avenue, and back
+        // along 10th. Taken from the road centrelines in the vector tiles the map already
+        // streams, rather than read off the imagery by eye: the first route was authored that
+        // way and drove through a block of hotels and out onto the sand.
+        (-80.13064, 25.78040),
+        (-80.13014, 25.78268),
+        (-80.12954, 25.78657),
+        (-80.12957, 25.78760),
+        (-80.13047, 25.78760),
+        (-80.13052, 25.78728),
+        (-80.13108, 25.78363),
+        (-80.13115, 25.78322),
+        (-80.13121, 25.78284),
+        (-80.13143, 25.78178),
+        (-80.13174, 25.78040),
     ];
 }
 
@@ -84,8 +85,12 @@ internal sealed class Chase
 
     private readonly ModelLayer _models;
     private readonly InstanceLayer _instances;
-    private InstanceSet? _crowd;
-    private MapInstance[] _crowdCopies = [];
+    // One set per figure, because a set is one mesh drawn many times. Three sets of two hundred
+    // is three uploads a tick rather than one, and is the difference between a crowd and a
+    // regiment.
+    private readonly List<InstanceSet> _crowdSets = [];
+    private readonly List<MapInstance[]> _crowdCopies = [];
+    private readonly int[] _crowdOf = [];
     private readonly double[] _crowdPhase;
     private readonly double[] _crowdAlong;
     private readonly double[] _crowdSide;
@@ -130,13 +135,19 @@ internal sealed class Chase
         for (var i = 0; i < crowd; i++)
         {
             _crowdAlong[i] = rng.NextDouble() * _routeLength;
-            _crowdSide[i] = (rng.Next(2) == 0 ? -1 : 1) * (7 + rng.NextDouble() * 5);
+            _crowdSide[i] = (rng.Next(2) == 0 ? -1 : 1) * (11 + rng.NextDouble() * 6);
             _crowdPhase[i] = rng.NextDouble() * Math.Tau;
         }
         if (crowd > 0)
         {
-            _crowd = _instances.Add("crowd", meshes.Person);
-            _crowdCopies = new MapInstance[crowd];
+            var people = meshes.People;
+            _crowdOf = new int[crowd];
+            for (var i = 0; i < crowd; i++) _crowdOf[i] = i % people.Count;
+            for (var k = 0; k < people.Count; k++)
+            {
+                _crowdSets.Add(_instances.Add($"crowd-{k}", people[k]));
+                _crowdCopies.Add(new MapInstance[_crowdOf.Count(v => v == k)]);
+            }
         }
     }
 
@@ -161,20 +172,23 @@ internal sealed class Chase
                 _models.MoveTo(v.Id, v.X, v.Y, v.Heading, groundMetres: _ground);
             }
 
-        if (_crowd is null) return;
-        for (var i = 0; i < _crowdCopies.Length; i++)
+        if (_crowdSets.Count == 0) return;
+        Span<int> filled = stackalloc int[_crowdSets.Count];
+        for (var i = 0; i < _crowdOf.Length; i++)
         {
             _crowdPhase[i] += seconds * 0.6;
             var along = (_crowdAlong[i] + Math.Sin(_crowdPhase[i]) * 9 + _routeLength) % _routeLength;
             var (x, y, heading) = Follow(along, _crowdSide[i]);
-            _crowdCopies[i] = new MapInstance
+            var which = _crowdOf[i];
+            _crowdCopies[which][filled[which]++] = new MapInstance
             {
                 X = x, Y = y,
                 GroundMetres = _ground,
+                // Facing the way they are walking, and about-face when they turn back.
                 YawDegrees = (float)(heading + (Math.Cos(_crowdPhase[i]) >= 0 ? 0 : 180)),
             };
         }
-        _crowd.Set(_crowdCopies);
+        for (var k = 0; k < _crowdSets.Count; k++) _crowdSets[k].Set(_crowdCopies[k]);
     }
 
     private void Place(Vehicle v)

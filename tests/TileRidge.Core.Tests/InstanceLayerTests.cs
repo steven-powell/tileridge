@@ -195,6 +195,30 @@ public class InstanceLayerTests
         Assert.Equal(1, layer.Count);
     }
 
+    /// <summary>
+    /// A copy starts white because white is the colour that leaves a mesh looking like itself:
+    /// the renderer multiplies each part's own material into it, so a model of twelve coloured
+    /// parts arrives in its twelve colours rather than in one.
+    ///
+    /// Checked here as the contract the engine relies on. The first version of the bulk pass
+    /// took the copy's colour outright, and seven hundred figures in navy suits with skin-toned
+    /// faces all came out plain white.
+    /// </summary>
+    [Fact]
+    public void WhiteIsTheColourThatChangesNothing()
+    {
+        var copy = new MapInstance();
+        Assert.Equal(1f, copy.Colour.R);
+        Assert.Equal(1f, copy.Colour.G);
+        Assert.Equal(1f, copy.Colour.B);
+
+        // And a part's material multiplied by it is the material unchanged.
+        var material = new ShapeColour(0.18f, 0.21f, 0.35f);
+        Assert.Equal(material.R, material.R * copy.Colour.R);
+        Assert.Equal(material.G, material.G * copy.Colour.G);
+        Assert.Equal(material.B, material.B * copy.Colour.B);
+    }
+
     [Fact]
     public void TheSymbolFloorIsOffByDefault()
     {

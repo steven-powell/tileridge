@@ -49,7 +49,14 @@ class App : Application
     {
         // Ask the card what it can do and turn that on, rather than naming settings here that
         // would be wrong on a different machine.
-        AutoConfigureGpu = GpuPreset.Quality,
+        //
+        // Balanced rather than Quality, which is the same list plus ray-traced shadows. Over a
+        // city those currently draw hard-edged dark patches across the streets rather than the
+        // shadows of the buildings: measured down this block, they darken another 4.5% of the
+        // frame and change 4.3% of its pixels, and what they change is rectangles. The same
+        // thing turned up over the Rockies. Until that is fixed, a sample meant to show the
+        // renderer at its best is better off without them.
+        AutoConfigureGpu = GpuPreset.Balanced,
         MapBounds = new MapBounds(
             Places.MiamiDegrees.West, Places.MiamiDegrees.South,
             Places.MiamiDegrees.East, Places.MiamiDegrees.North),
@@ -69,6 +76,19 @@ class App : Application
     private DateTime _lastTick = DateTime.UtcNow;
     private double _cameraBearing = double.NaN;
     private string _models = "";
+
+    /// <summary>
+    /// What the chase last wrote into the camera, so a hand on the mouse can be told from the
+    /// chase's own movement.
+    ///
+    /// There is no one event for "the user moved the map" covering dragging, the wheel and the
+    /// keys alike, and comparing against what was written needs none: if the camera is not where
+    /// it was left, something else moved it.
+    /// </summary>
+    private (double X, double Y, double Bearing, double Resolution)? _cameraWeSet;
+
+    private bool _following = true;
+    private int _ticks;
 
     public override void Initialize() => Styles.Add(new global::Avalonia.Themes.Fluent.FluentTheme());
 
@@ -137,11 +157,16 @@ class App : Application
         engine.Sun.TimeScale = 0;
         engine.Sun.SetTime(new DateTimeOffset(2026, 6, 21, 21, 10, 0, TimeSpan.Zero));   // ~5pm local
 
-        engine.Camera.CenterX = Places.At(Longitude, Latitude).X;
-        engine.Camera.CenterY = Places.At(Longitude, Latitude).Y;
-        engine.Camera.Resolution = 0.35;
-        engine.Camera.MaxPitch = 76;
-        engine.Camera.Pitch = 68;
+        var start = Places.At(Places.ChaseRoute[0].Lon, Places.ChaseRoute[0].Lat);
+        engine.Camera.CenterX = start.X;
+        engine.Camera.CenterY = start.Y;
+        // Resolution is the scale at the point the camera looks at, and the eye sits behind that
+        // point by (half the frame in pixels x resolution) / tan(half the lens). At 0.08 and 70
+        // degrees that put the eye 111 m back and 38 m up - a helicopter, not a chase. At 0.032
+        // and 72 it is 44 m back and 14 m up, which is over the car and below the rooftops.
+        engine.Camera.Resolution = 0.032;
+        engine.Camera.MaxPitch = 78;
+        engine.Camera.Pitch = 72;
 
         var folder = args.Count > 0 ? args[0]
                    : Environment.GetEnvironmentVariable("TILERIDGE_MODELS");
@@ -149,6 +174,8 @@ class App : Application
         _models = meshes.Source;
 
         // Sized symbols are off: this opens in the street, where a car is a car-sized thing.
+        // South Beach is a sandbar a metre or two above the sea, and the whole chase runs on it,
+        // so one height for the lot is both right and free.
         var ground = engine.GroundMetresAt(engine.Camera.CenterX, engine.Camera.CenterY) ?? 2f;
         _chase = new Chase(engine.PlacedModels, engine.Instances, meshes, ground, crowd: 700);
 
@@ -198,6 +225,17 @@ class App : Application
         var lead = _chase.Lead;
         var metresPerUnit = Places.MetresPerUnit(Latitude);
 
+        // Let go the moment the map is touched. Following and being dragged at once is a camera
+        // that fights the hand on it.
+        if (_following && _cameraWeSet is { } last
+            && (Math.Abs(_map.Camera.CenterX - last.X) > 1e-6
+             || Math.Abs(_map.Camera.CenterY - last.Y) > 1e-6
+             || Math.Abs(_map.Camera.Bearing - last.Bearing) > 1e-9
+             || Math.Abs(_map.Camera.Resolution - last.Resolution) > 1e-12))
+        {
+            _following = false;
+        }
+
         // Behind and above it, looking the way it is going. The bearing is eased rather than
         // taken outright, or every corner snaps the whole view round in one frame.
         var heading = lead.Heading;
@@ -206,18 +244,41 @@ class App : Application
         _cameraBearing += turn * Math.Min(1, delta * 2.2);
 
         var radians = _cameraBearing * Math.PI / 180;
-        const double behind = 26;
-        _map.Camera.CenterX = lead.X - Math.Sin(radians) * behind / metresPerUnit;
-        _map.Camera.CenterY = lead.Y - Math.Cos(radians) * behind / metresPerUnit;
-        // Bearing turns the map clockwise, which is the negative of where the camera looks.
-        _map.Camera.Bearing = -_cameraBearing;
+        // Ahead of the car, not behind it. The eye is 42 m back from whatever the camera looks
+        // at, so looking at a point 20 m up the road puts the eye about 22 m behind the car:
+        // close enough to chase it, far enough to see it.
+        const double lookAhead = 20;
+        if (_following)
+        {
+            _map.Camera.CenterX = lead.X + Math.Sin(radians) * lookAhead / metresPerUnit;
+            _map.Camera.CenterY = lead.Y + Math.Cos(radians) * lookAhead / metresPerUnit;
+            // Bearing turns the map clockwise, which is the negative of where the camera looks.
+            _map.Camera.Bearing = -_cameraBearing;
+            // Read back rather than stored as written: the camera clamps itself to the map's
+            // bounds, so what it holds is not always what it was handed, and that difference is
+            // not a hand on the mouse.
+            _cameraWeSet = (_map.Camera.CenterX, _map.Camera.CenterY,
+                            _map.Camera.Bearing, _map.Camera.Resolution);
+        }
 
         var engine = _map.Engine;
+        if (Environment.GetEnvironmentVariable("TILERIDGE_MIAMI_DIAG") == "1" && ++_ticks % 120 == 0)
+        {
+            var dx = (lead.X - _map.Camera.CenterX) * metresPerUnit;
+            var dy = (lead.Y - _map.Camera.CenterY) * metresPerUnit;
+            Console.Error.WriteLine(
+                $"[diag] res {_map.Camera.Resolution:F3} pitch {_map.Camera.Pitch:F0} "
+              + $"bearing {_map.Camera.Bearing:F0} | lead at {lead.X:F0},{lead.Y:F0} "
+              + $"({Math.Sqrt(dx * dx + dy * dy):F0} m from the camera) along {lead.Along:F0} m "
+              + $"heading {lead.Heading:F0} | ground {engine.GroundMetresAt(lead.X, lead.Y)?.ToString("F1") ?? "null"} "
+              + $"| models {engine.PlacedModels.Count} waiting {engine.PlacedModels.AwaitingGround}");
+        }
         _status.Text =
             $"Miami Beach  \u2014  {_chase.Vehicles.Count} vehicles chased by name, "
-          + $"{engine.Instances.Find("crowd")?.Count ?? 0} people in one block  \u2014  {_models}\n"
+          + $"{engine.Instances.Sets.Sum(set => set.Count)} people in {engine.Instances.Count} blocks  \u2014  {_models}\n"
           + $"msaa {engine.Gpu.Multisampling}x  anisotropy {engine.Gpu.Anisotropy:F0}x  "
           + $"facades {engine.Gpu.BuildingFacades:F1}  glass {engine.Gpu.Reflections:F1}  "
-          + $"ray shadows {engine.Gpu.RayTracedShadows:F1}  —  {engine.TreeCount} trees";
+          + $"ray shadows {engine.Gpu.RayTracedShadows:F1}  —  {engine.TreeCount} trees"
+          + (_following ? "" : "   —  chase camera released; drag to look around");
     }
 }

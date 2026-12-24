@@ -1031,6 +1031,28 @@ dotnet run --project samples/TileRidge.Sample.Avalonia.Vulkan
 Each opens on an aerial basemap with terrain on. The control panel groups the settings, every
 control has a tooltip, and the whole panel hides.
 
+### Miami
+
+```bash
+dotnet run --project samples/TileRidge.Sample.Miami -- path/to/models
+```
+
+![A chase along Collins Avenue, with the crowd on the pavements](docs/miami.jpg)
+
+South Beach on Vulkan, with no controls at all: the card is asked what it can manage and that is
+what runs, and the map goes no further than Miami. Police cars chase sports cars round a loop of
+Ocean Drive and Collins Avenue, and several hundred people stand along the pavements.
+
+It is there to show the two ways of putting your own things on the map side by side. The four cars
+are named and are moved where they stand, one `MoveTo` each; the crowd has no names and goes over
+as blocks of copies, one `InstanceSet` per figure.
+
+The models are not included. Point it at a folder holding `red-sports-car.glb`,
+`blue-sports-car.glb`, `black-and-white-police-car.glb`, `man-in-business-suit.glb`,
+`realistic-man.glb` and `police-officer-character.glb` and it reads those, splitting each one's
+texture into twelve colours; with no folder, or for any file it cannot find, it builds its own
+shapes instead.
+
 ## Building and checking
 
 ```bash

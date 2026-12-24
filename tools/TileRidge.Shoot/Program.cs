@@ -3727,16 +3727,38 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     failures += Check("and showing it again brings it back unchanged",
         Math.Abs(backRed - bulkRed) < 50, $"{bulkRed} -> {backRed} red px");
 
-    // A height above the ground works the same here as for a placement.
-    for (var i = 0; i < copies.Length; i++) copies[i].MetresAboveGround = 220;
+    // A height above the ground works the same here as for a placement. Measured as the mean
+    // row the cars occupy rather than as "the frame changed", which a set flying clean out of
+    // the top of the frame also does: at 220 m and this zoom that is exactly what happened, and
+    // the check read a convincing 0.21% while there was nothing left on screen to measure.
+    double MeanRedRow(string path)
+    {
+        using var bmp = SKBitmap.Decode(path);
+        double sum = 0; long count = 0;
+        for (var y = 0; y < bmp.Height; y++)
+            for (var x = 0; x < bmp.Width; x++)
+            {
+                var c = bmp.GetPixel(x, y);
+                if (c.Red > 150 && c.Green < 90 && c.Blue < 90) { sum += y; count++; }
+            }
+        return count == 0 ? double.NaN : sum / count;
+    }
+
+    var groundRow = MeanRedRow(bulkPath);
+    for (var i = 0; i < copies.Length; i++) copies[i].MetresAboveGround = 25;
     set.Set(copies);
     for (var f = 0; f < 8; f++) engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
     var liftedPath = RenderTo("gl-bulk-lifted");
-    var liftedChange = ChangedFraction(bulkPath, liftedPath);
-    Console.WriteLine($"   lifting every copy 220 m changes {liftedChange:P2} of the frame");
+    var liftedRed = RedOf(liftedPath);
+    var liftedRow = MeanRedRow(liftedPath);
+    // Rows run down the saved image, so rising is the row falling.
+    var risen = groundRow - liftedRow;
+    Console.WriteLine($"   lifting every copy 25 m: mean row {groundRow:F0} -> {liftedRow:F0}"
+        + $" ({risen:F0} rows up), {liftedRed} red px still on screen");
     failures += Check("a height above the ground lifts a bulk copy too",
-        liftedChange > 0.003 && RedOf(liftedPath) > emptyRed + 400,
-        $"{liftedChange:P2} of the frame, {RedOf(liftedPath)} red px");
+        risen > 15, $"{risen:F0} rows up");
+    failures += Check("and leaves it on screen rather than lifting it out of the frame",
+        liftedRed > emptyRed + 400, $"{liftedRed} red px against {emptyRed} with no set");
 
     engine.Instances.Clear();
     engine.PlacedModels.Clear();

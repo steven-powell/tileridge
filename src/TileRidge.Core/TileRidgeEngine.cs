@@ -1271,6 +1271,8 @@ public sealed class TileRidgeEngine : IDisposable
                         UpMetres = (float)(copy.GroundMetres * exaggerationNow + copy.MetresAboveGround),
                         YawRadians = (float)(copy.YawDegrees * Math.PI / 180),
                         Scale = scale,
+                        // The copy's own colour. Each part multiplies its material into this
+                        // below, so white here leaves the mesh looking like itself.
                         Red = copy.Colour.R, Green = copy.Colour.G, Blue = copy.Colour.B,
                         Alpha = copy.Colour.A,
                     });
@@ -1307,19 +1309,46 @@ public sealed class TileRidgeEngine : IDisposable
                 if (!state.Meshes.TryGetValue(part, out var mesh))
                     state.Meshes[part] = mesh = device.CreateMesh(part.Vertices, part.Indices);
 
-                // One instance buffer per part, holding the same copies. The colour differs per
-                // part and lives in the vertices' own material, so the buffers really are alike;
-                // sharing one between parts would be a saving of memory for a tangle of
-                // ownership, since a part may come and go with its mesh.
+                // A buffer per part, carrying that part's own material multiplied into each
+                // copy's colour. The parts are what give a model more than one colour - a car is
+                // red bodywork, black tyres and grey glass - and a shader that reads its colour
+                // from the instance has nowhere else to get them from. White on the copy
+                // therefore means the part as its material paints it, and a colour on the copy
+                // tints the whole model.
+                //
+                // It is the one place a set pays for its mesh having many parts: twelve parts of
+                // a thousand copies is twelve thousand instances built rather than a thousand.
+                // A tree or a car shape, which is what most sets hold, is one part and one copy.
+                var tinted = built;
+                var material = part.Colour;
+                if (material.R < 0.999f || material.G < 0.999f || material.B < 0.999f)
+                {
+                    if (!state.PartInstances.TryGetValue(part, out var forPart))
+                        state.PartInstances[part] = forPart = [];
+                    if (!state.Uploaded || forPart.Count != built.Length)
+                    {
+                        forPart.Clear();
+                        for (var i = 0; i < built.Length; i++)
+                        {
+                            var one = built[i];
+                            one.Red *= material.R;
+                            one.Green *= material.G;
+                            one.Blue *= material.B;
+                            forPart.Add(one);
+                        }
+                    }
+                    tinted = System.Runtime.InteropServices.CollectionsMarshal.AsSpan(forPart);
+                }
+
                 if (!state.Buffers.TryGetValue(part, out var buffer))
                 {
-                    state.Buffers[part] = device.CreateInstanceBuffer(built);
+                    state.Buffers[part] = device.CreateInstanceBuffer(tinted);
                 }
                 else if (!state.Uploaded)
                 {
-                    device.UpdateInstanceBuffer(buffer, built);
+                    device.UpdateInstanceBuffer(buffer, tinted);
                 }
-                _instanceDraws.Add(new SceneDrawRecord(mesh, state.Buffers[part], built.Length));
+                _instanceDraws.Add(new SceneDrawRecord(mesh, state.Buffers[part], tinted.Length));
             }
             state.Uploaded = true;
             if (_instanceDraws.Count == 0) continue;
@@ -1346,6 +1375,7 @@ public sealed class TileRidgeEngine : IDisposable
         public readonly List<SceneInstance> Built = [];
         public readonly Dictionary<ModelPart, uint> Meshes = [];
         public readonly Dictionary<ModelPart, uint> Buffers = [];
+        public readonly Dictionary<ModelPart, List<SceneInstance>> PartInstances = [];
     }
 
     private readonly Dictionary<InstanceSet, InstanceSetState> _instanceState = [];
