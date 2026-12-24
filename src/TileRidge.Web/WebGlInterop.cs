@@ -64,6 +64,15 @@ internal static partial class WebGlInterop
     internal static partial void UpdateInstances(int handle, [JSMarshalAs<JSType.MemoryView>] Span<byte> data);
     [JSImport("deleteInstances", Module)] internal static partial void DeleteInstances(int handle);
 
+    [JSImport("createWeatherProgram", Module)]
+    internal static partial void CreateWeatherProgram(
+        string vertexSource, string fragmentSource,
+        [JSMarshalAs<JSType.MemoryView>] Span<byte> quad);
+
+    [JSImport("drawWeather", Module)]
+    internal static partial int DrawWeather(
+        [JSMarshalAs<JSType.MemoryView>] Span<byte> weather, int count);
+
     [JSImport("drawScene", Module)]
     internal static partial int DrawScene(
         [JSMarshalAs<JSType.MemoryView>] Span<byte> frame,

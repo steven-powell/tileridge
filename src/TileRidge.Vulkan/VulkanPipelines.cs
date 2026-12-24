@@ -7,8 +7,10 @@ public sealed unsafe partial class VulkanGlDevice
 {
     private DescriptorSetLayout _tileFrameLayout;    // set 0: the per-frame uniform block
     private DescriptorSetLayout _tileTextureLayout;  // set 1: pushed, two samplers per tile
-    private PipelineLayout _tileLayout, _sceneLayout;
+    private PipelineLayout _tileLayout, _sceneLayout, _weatherLayout;
     private Pipeline _tilePipeline, _tilePipelineRt, _scenePipeline, _scenePipelineRt;
+    /// <summary>Rain and snow: no descriptor sets at all, and one shared quad for every drop.</summary>
+    private Pipeline _weatherPipeline;
     // The same scene, for things you can see through: the depth buffer is read but not written,
     // so a translucent thing never hides what is drawn after it. Back faces are still culled -
     // a draped shape carries every triangle in both windings, and without culling each of its
@@ -142,11 +144,29 @@ public sealed unsafe partial class VulkanGlDevice
             PPushConstantRanges = &scenePush,
         };
         VulkanContext.Check(_vk.CreatePipelineLayout(_c.Device, &slci, null, out _sceneLayout), "scene pipeline layout");
+
+        // Push constants and nothing else: the weather pass reads no texture, no palette and no
+        // per-frame block, so it is given a layout that says so rather than the scene's.
+        var weatherPush = new PushConstantRange
+        {
+            StageFlags = ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit,
+            Offset = 0,
+            Size = WeatherPushBytes,
+        };
+        var wlci = new PipelineLayoutCreateInfo
+        {
+            SType = StructureType.PipelineLayoutCreateInfo,
+            SetLayoutCount = 0,
+            PushConstantRangeCount = 1,
+            PPushConstantRanges = &weatherPush,
+        };
+        VulkanContext.Check(_vk.CreatePipelineLayout(_c.Device, &wlci, null, out _weatherLayout), "weather pipeline layout");
     }
 
     /// <summary>The scene vertex, taken from where it is defined rather than spelled out again.</summary>
     private static readonly uint MeshStrideBytes = (uint)(TileRidge.Scene.MeshBuilder.Stride * sizeof(float));
 
+    private const uint WeatherPushBytes = 128; // mat4 then four vec4
     private const uint TilePushBytes = 80;     // five vec4
     private const uint ScenePushBytes = 128;   // mat4 plus four vec4 — exactly the guaranteed limit
 
@@ -229,6 +249,27 @@ public sealed unsafe partial class VulkanGlDevice
                 cull: CullModeFlags.BackBit, depthWrite: false, blend: true);
             _vk.DestroyShaderModule(_c.Device, sceneFragRt, null);
         }
+
+        // ---- weather pipeline ----
+        // One vertex buffer of quad corners, shared by every particle; where each one sits is
+        // worked out in the shader from its instance index.
+        var weatherVert = Module("weather.vert.spv");
+        var weatherFrag = Module("weather.frag.spv");
+        var weatherBindings = stackalloc VertexInputBindingDescription[1]
+        {
+            new() { Binding = 0, Stride = 2 * sizeof(float), InputRate = VertexInputRate.Vertex },
+        };
+        var weatherAttrs = stackalloc VertexInputAttributeDescription[1]
+        {
+            new() { Location = 0, Binding = 0, Format = Format.R32G32Sfloat, Offset = 0 },   // aCorner
+        };
+        _weatherPipeline = BuildPipeline(weatherVert, weatherFrag, entry, _weatherLayout,
+            weatherBindings, 1, weatherAttrs, 1, samples,
+            // A quad turned edge-on by the wind would be culled away half the time, and one
+            // drop must never mask the one behind it.
+            cull: CullModeFlags.None, depthWrite: false, blend: true);
+        _vk.DestroyShaderModule(_c.Device, weatherVert, null);
+        _vk.DestroyShaderModule(_c.Device, weatherFrag, null);
 
         _vk.DestroyShaderModule(_c.Device, tileVert, null);
         _vk.DestroyShaderModule(_c.Device, tileFrag, null);
@@ -345,6 +386,7 @@ public sealed unsafe partial class VulkanGlDevice
 
     private void DestroyPipelines()
     {
+        if (_weatherPipeline.Handle != 0) { _vk.DestroyPipeline(_c.Device, _weatherPipeline, null); _weatherPipeline = default; }
         if (_tilePipeline.Handle != 0) { _vk.DestroyPipeline(_c.Device, _tilePipeline, null); _tilePipeline = default; }
         if (_tilePipelineRt.Handle != 0) { _vk.DestroyPipeline(_c.Device, _tilePipelineRt, null); _tilePipelineRt = default; }
         if (_scenePipeline.Handle != 0) { _vk.DestroyPipeline(_c.Device, _scenePipeline, null); _scenePipeline = default; }

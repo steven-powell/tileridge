@@ -77,6 +77,12 @@ public sealed class RenderOptions
 
     /// <summary>A folder of tree models to draw the wood from, or null for the built-in shapes.</summary>
     public string? TreeModels { get; private set; }
+
+    /// <summary>What is falling: none, rain or snow.</summary>
+    public string? Weather { get; private set; }
+
+    /// <summary>How hard, 0 to 1.</summary>
+    public double WeatherIntensity { get; private set; } = 0.5;
     public bool Traffic { get; private set; }
     public bool Shapes { get; private set; } = true;
 
@@ -300,6 +306,8 @@ public sealed class RenderOptions
                     break;
                 }
                 case "--tree-models": o.TreeModels = Next("--tree-models"); break;
+                case "--weather": o.Weather = Next("--weather").ToLowerInvariant(); break;
+                case "--weather-intensity": o.WeatherIntensity = Number("--weather-intensity"); break;
                 case "--city": o.City = Next("--city"); break;
                 case "--markers": o.Markers = true; break;
                 case "--overlay": o.Overlay = true; break;
@@ -357,6 +365,10 @@ public sealed class RenderOptions
         if (o.Trees is < 0 or > 4) throw new ArgumentException("--trees wants 0 to 4");
         if (o.TreeModels is { } treeModels && !Directory.Exists(treeModels))
             throw new ArgumentException($"--tree-models: no folder at '{treeModels}'");
+        if (o.Weather is { } weather && weather is not ("none" or "rain" or "snow"))
+            throw new ArgumentException("--weather wants none, rain or snow");
+        if (o.WeatherIntensity is < 0 or > 1)
+            throw new ArgumentException("--weather-intensity wants 0 to 1");
         if (o.Reflections is < 0 or > 1) throw new ArgumentException("--reflections wants 0 to 1");
         if (o.Shadows is < 0 or > 1) throw new ArgumentException("--shadows wants 0 to 1");
         if (o.Hillshade is < 0 or > 1) throw new ArgumentException("--hillshade wants 0 to 1");
@@ -474,6 +486,9 @@ public sealed class RenderOptions
                                built-in shapes. Any folder whose file names say what each
                                model is; nothing is bundled, and a pack's own licence and
                                credit are yours to honour
+          --weather KIND       none (default), rain or snow, falling around the camera
+          --weather-intensity N  how hard, 0 to 1; default 0.5. Drives how many
+                               particles there are, not how big they are
           --facades N          windows and floor bands on the buildings, 0 to 1
           --reflections N      how strongly glass reflects, 0 to 1; follows --facades
           --shadows N          ray-traced cast shadows, 0 to 1 (Vulkan with ray query)

@@ -262,6 +262,25 @@ public sealed class WebGlDevice : IGlDevice
 
     public void DeleteInstanceBuffer(uint handle) => WebGlInterop.DeleteInstances((int)handle);
 
+    private bool _weatherReady;
+
+    public int DrawWeather(in WeatherUniforms weather)
+    {
+        var count = (int)weather.Count;
+        if (count <= 0) return 0;
+        if (!_weatherReady)
+        {
+            _weatherReady = true;
+            var header = Capabilities.ShaderHeader;
+            WebGlInterop.CreateWeatherProgram(
+                header + WeatherShaders.Vertex, header + WeatherShaders.Fragment,
+                AsWritable(MemoryMarshal.AsBytes<float>(WeatherShaders.QuadCorners)));
+        }
+        var w = weather;
+        var bytes = MemoryMarshal.AsBytes(new Span<WeatherUniforms>(ref w));
+        return WebGlInterop.DrawWeather(bytes, count);
+    }
+
     public int DrawScene(in SceneFrameUniforms frame, ReadOnlySpan<SceneDrawRecord> draws)
     {
         if (draws.Length == 0) return 0;

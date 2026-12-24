@@ -309,6 +309,18 @@ public sealed class SilkGlDevice : IGlDevice
         _gl.BindTexture(TextureTarget.Texture2D, 0);
         _gl.BindBuffer(BufferTargetARB.ArrayBuffer, 0);
 
+        _weatherProgram = new ShaderProgram(_gl, Capabilities, WeatherShaders.Vertex, WeatherShaders.Fragment);
+        _weatherVao = _gl.GenVertexArray();
+        _weatherQuad = CreateVertexBuffer(WeatherShaders.QuadCorners);
+        _aWeatherCorner = (uint)_gl.GetAttribLocation(_weatherProgram.Handle, "aCorner");
+        _uwViewProj = _weatherProgram.Uniform("uViewProj");
+        _uwBoxOrigin = _weatherProgram.Uniform("uBoxOrigin");
+        _uwBoxSize = _weatherProgram.Uniform("uBoxSize");
+        _uwPhase = _weatherProgram.Uniform("uPhase");
+        _uwAlong = _weatherProgram.Uniform("uAlong");
+        _uwHalfWidth = _weatherProgram.Uniform("uHalfWidthNdc");
+        _uwBrightness = _weatherProgram.Uniform("uBrightness");
+
         _sceneProgram = new ShaderProgram(_gl, Capabilities, SceneShaders.Vertex, SceneShaders.Fragment);
         _sceneVao = _gl.GenVertexArray();
 
@@ -734,6 +746,53 @@ public sealed class SilkGlDevice : IGlDevice
 
     public void DeleteInstanceBuffer(uint handle) => _gl.DeleteBuffer(handle);
 
+    private ShaderProgram? _weatherProgram;
+    private uint _weatherVao;
+    private uint _weatherQuad;
+    private uint _aWeatherCorner;
+    private int _uwViewProj, _uwBoxOrigin, _uwBoxSize, _uwPhase, _uwAlong, _uwHalfWidth, _uwBrightness;
+
+    public unsafe int DrawWeather(in WeatherUniforms w)
+    {
+        var count = (int)w.Count;
+        if (count <= 0 || _weatherProgram is null) return 0;
+
+        // Read the depth buffer so a drop behind a tower is hidden by it, but do not write it:
+        // one drop must not mask the next, and nothing is drawn after this anyway.
+        _gl.Enable(EnableCap.DepthTest);
+        _gl.DepthFunc(DepthFunction.Lequal);
+        _gl.DepthMask(false);
+        _gl.Enable(EnableCap.Blend);
+        _gl.BlendFuncSeparate(BlendingFactor.SrcAlpha, BlendingFactor.OneMinusSrcAlpha,
+                              BlendingFactor.One, BlendingFactor.OneMinusSrcAlpha);
+        // A quad turned edge-on by the wind would be culled away half the time.
+        _gl.Disable(EnableCap.CullFace);
+
+        _weatherProgram.Use();
+        _gl.BindVertexArray(_weatherVao);
+
+        var m = w.ViewProjection;
+        _gl.UniformMatrix4(_uwViewProj, 1, false, (float*)&m);
+        _gl.Uniform3(_uwBoxOrigin, w.BoxOriginX, w.BoxOriginY, w.BoxOriginZ);
+        _gl.Uniform3(_uwBoxSize, w.BoxSizeX, w.BoxSizeY, w.BoxSizeZ);
+        _gl.Uniform3(_uwPhase, w.PhaseX, w.PhaseY, w.PhaseZ);
+        _gl.Uniform3(_uwAlong, w.AlongX, w.AlongY, w.AlongZ);
+        _gl.Uniform2(_uwHalfWidth, w.HalfWidthNdcX, w.HalfWidthNdcY);
+        _gl.Uniform1(_uwBrightness, w.Brightness);
+
+        _gl.BindBuffer(BufferTargetARB.ArrayBuffer, _weatherQuad);
+        _gl.EnableVertexAttribArray(_aWeatherCorner);
+        _gl.VertexAttribPointer(_aWeatherCorner, 2, VertexAttribPointerType.Float, false, 2 * sizeof(float), (void*)0);
+        _gl.VertexAttribDivisor(_aWeatherCorner, 0);
+
+        _gl.DrawArraysInstanced(PrimitiveType.Triangles, 0, 6, (uint)count);
+
+        _gl.DisableVertexAttribArray(_aWeatherCorner);
+        _gl.BindVertexArray(0);
+        _gl.DepthMask(true);
+        return count;
+    }
+
     public unsafe int DrawScene(in SceneFrameUniforms frame, ReadOnlySpan<SceneDrawRecord> draws)
     {
         if (_sceneProgram is null || draws.Length == 0) return 0;
@@ -846,8 +905,10 @@ public sealed class SilkGlDevice : IGlDevice
     {
         _program = null;
         _sceneProgram = null;
+        _weatherProgram = null;
         _meshes.Clear();
         _sceneVao = 0;
+        _weatherVao = _weatherQuad = 0;
         _vao = _gridVbo = _ebo = _flatHeights = _blankOverlay = 0;
 
         // The context has gone, so these handles must be dropped rather than deleted. Clearing
@@ -877,6 +938,10 @@ public sealed class SilkGlDevice : IGlDevice
         foreach (var m in _meshes.Values) { _gl.DeleteBuffer(m.Vbo); _gl.DeleteBuffer(m.Ebo); }
         if (_sceneVao != 0) _gl.DeleteVertexArray(_sceneVao);
         _sceneProgram?.Dispose();
+        if (_weatherVao != 0) _gl.DeleteVertexArray(_weatherVao);
+        if (_weatherQuad != 0) _gl.DeleteBuffer(_weatherQuad);
+        _weatherProgram?.Dispose();
+        _weatherVao = _weatherQuad = 0;
         _program?.Dispose();
         Forget();
     }

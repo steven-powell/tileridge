@@ -24,6 +24,19 @@ public sealed unsafe partial class VulkanGlDevice
     }
 
     [StructLayout(LayoutKind.Sequential)]
+    /// <summary>
+    /// The weather pass's whole input, 128 bytes: a matrix and four vec4. Laid out to match
+    /// <see cref="WeatherUniforms"/> field for field and the WeatherPush block in weather.vert.
+    /// </summary>
+    private struct WeatherPushBlock
+    {
+        public Matrix4x4 ViewProj;
+        public Vector4 Box0;     // xyz low corner, w half width in NDC x
+        public Vector4 BoxSize;  // xyz span, w half width in NDC y
+        public Vector4 Phase;    // xyz drift through the box, w brightness
+        public Vector4 Along;    // xyz what a particle stretches along, w particle count
+    }
+
     private struct ScenePushBlock
     {
         public Matrix4x4 ViewProj;
@@ -373,6 +386,39 @@ public sealed unsafe partial class VulkanGlDevice
             drawn++;
         }
         return drawn;
+    }
+
+    /// <summary>The quad every particle is drawn from: four corners, made once.</summary>
+    private uint _weatherQuad;
+
+    public int DrawWeather(in WeatherUniforms weather)
+    {
+        var count = (int)weather.Count;
+        if (count <= 0 || !_renderingOpen || _weatherPipeline.Handle == 0) return 0;
+
+        if (_weatherQuad == 0)
+            _weatherQuad = CreateVertexBuffer(TileRidge.Rendering.WeatherShaders.QuadCorners);
+        if (!_buffers.TryGetValue(_weatherQuad, out var quad)) return 0;
+
+        var push = new WeatherPushBlock
+        {
+            ViewProj = weather.ViewProjection,
+            Box0 = new Vector4(weather.BoxOriginX, weather.BoxOriginY, weather.BoxOriginZ, weather.HalfWidthNdcX),
+            BoxSize = new Vector4(weather.BoxSizeX, weather.BoxSizeY, weather.BoxSizeZ, weather.HalfWidthNdcY),
+            Phase = new Vector4(weather.PhaseX, weather.PhaseY, weather.PhaseZ, weather.Brightness),
+            Along = new Vector4(weather.AlongX, weather.AlongY, weather.AlongZ, weather.Count),
+        };
+
+        _vk.CmdBindPipeline(_drawCmd, PipelineBindPoint.Graphics, _weatherPipeline);
+        // No descriptor sets at all: this layout declares none, so there is nothing to bind.
+        _vk.CmdPushConstants(_drawCmd, _weatherLayout,
+            ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, WeatherPushBytes, &push);
+
+        var buffers = stackalloc Silk.NET.Vulkan.Buffer[1] { quad.Handle };
+        var offsets = stackalloc ulong[1] { 0 };
+        _vk.CmdBindVertexBuffers(_drawCmd, 0, 1, buffers, offsets);
+        _vk.CmdDraw(_drawCmd, 6, (uint)count, 0, 0);
+        return count;
     }
 
     public int DrawScene(in SceneFrameUniforms frame, ReadOnlySpan<SceneDrawRecord> draws)

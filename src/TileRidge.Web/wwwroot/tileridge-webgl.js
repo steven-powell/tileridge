@@ -438,6 +438,68 @@ const su = {};          // scene uniform locations by name
 const sa = {};          // scene attribute locations by name
 const meshes = [null];  // { vbo, ebo, count }
 
+// ---- weather -----------------------------------------------------------------------------
+// One instanced quad a particle, every position worked out in the shader from the instance
+// index. The only buffer is the four corners, so turning the intensity up costs an instance
+// count and nothing else: no allocation, and no interop crossing a frame.
+let weatherProgram = null, weatherVao = null, weatherQuad = null;
+const wu = {};
+
+export function createWeatherProgram(vsSrc, fsSrc, quad) {
+  const p = gl.createProgram();
+  gl.attachShader(p, compile(gl.VERTEX_SHADER, vsSrc));
+  gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fsSrc));
+  gl.linkProgram(p);
+  if (!gl.getProgramParameter(p, gl.LINK_STATUS)) {
+    throw new Error('weather program link failed: ' + gl.getProgramInfoLog(p));
+  }
+  weatherProgram = p;
+  for (const n of ['uViewProj', 'uBoxOrigin', 'uBoxSize', 'uPhase', 'uAlong',
+                   'uHalfWidthNdc', 'uBrightness']) {
+    wu[n] = gl.getUniformLocation(p, n);
+  }
+  weatherVao = gl.createVertexArray();
+  gl.bindVertexArray(weatherVao);
+  weatherQuad = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, weatherQuad);
+  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(quad.slice().buffer), gl.STATIC_DRAW);
+  const aCorner = gl.getAttribLocation(p, 'aCorner');
+  gl.enableVertexAttribArray(aCorner);
+  gl.vertexAttribPointer(aCorner, 2, gl.FLOAT, false, 8, 0);
+  gl.vertexAttribDivisor(aCorner, 0);
+  gl.bindVertexArray(null);
+}
+
+export function drawWeather(weather, count) {
+  if (!weatherProgram || count === 0) return 0;
+  const f = new Float32Array(weather.slice().buffer);   // 16 matrix floats then four vec4s
+
+  gl.enable(gl.DEPTH_TEST);
+  gl.depthFunc(gl.LEQUAL);
+  // Read the depth buffer so a drop behind a tower is hidden, but do not write it: one drop
+  // must not mask the next.
+  gl.depthMask(false);
+  gl.enable(gl.BLEND);
+  gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+  gl.disable(gl.CULL_FACE);
+
+  gl.useProgram(weatherProgram);
+  gl.bindVertexArray(weatherVao);
+  gl.uniformMatrix4fv(wu.uViewProj, false, f.subarray(0, 16));
+  gl.uniform3f(wu.uBoxOrigin, f[16], f[17], f[18]);
+  gl.uniform3f(wu.uBoxSize, f[20], f[21], f[22]);
+  gl.uniform3f(wu.uPhase, f[24], f[25], f[26]);
+  gl.uniform3f(wu.uAlong, f[28], f[29], f[30]);
+  gl.uniform2f(wu.uHalfWidthNdc, f[19], f[23]);
+  gl.uniform1f(wu.uBrightness, f[27]);
+
+  gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, count);
+
+  gl.bindVertexArray(null);
+  gl.depthMask(true);
+  return count;
+}
+
 export function createSceneProgram(vsSrc, fsSrc) {
   const p = gl.createProgram();
   gl.attachShader(p, compile(gl.VERTEX_SHADER, vsSrc));

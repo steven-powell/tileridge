@@ -507,6 +507,7 @@ public sealed class TileRidgeEngine : IDisposable
         // A new set is different meshes, and there may be a different number of them. Density
         // and bushes are not: they change what is planted, not what it is drawn from.
         BuildingTiles.Trees.ModelsReplaced = () => Volatile.Write(ref _treeMeshesStale, true);
+        Weather.Changed = () => InvalidateRequested?.Invoke();
         // After BuildingTiles, because the handler below reaches into it. Written the other way
         // round the compiler says so, and a colour set during construction would have thrown.
         // Built, then given its handler, rather than both at once: the handler reads the
@@ -1505,6 +1506,89 @@ public sealed class TileRidgeEngine : IDisposable
     /// </summary>
     public SunClock Sun { get; } = new();
 
+    /// <summary>Rain or snow around the camera. Off by default; see <see cref="WeatherOptions"/>.</summary>
+    public WeatherOptions Weather { get; } = new();
+
+    // How far everything has drifted through the box, kept in doubles and reduced to its
+    // fractional part only when it is handed to the card. Carried across frames rather than
+    // worked out from a clock, so a frame rendered with no time elapsed — which is every frame
+    // the console renderer draws while it waits for tiles — moves nothing.
+    private double _weatherPhaseX, _weatherPhaseY, _weatherPhaseZ;
+
+    /// <summary>
+    /// Draws the weather, last in the frame and over everything else.
+    ///
+    /// <para>The box of particles is sized from the view rather than in fixed metres. A
+    /// kilometre of rain is invisible from orbit and a hundred metres of it is a white wall at
+    /// street level, so the box grows with the ground a pixel covers and a drop keeps the same
+    /// few pixels on screen at any zoom.</para>
+    ///
+    /// <para>It is axis-aligned and centred on what the camera is looking at, not on the eye.
+    /// Axis-aligned so that down is down and turning the view does not drag the rain around
+    /// with it; on the look-at point because a box centred on the eye is half behind the near
+    /// plane, and in the flat orthographic view there is no eye to centre on.</para>
+    /// </summary>
+    private int DrawWeather(IGlDevice device, double deltaSeconds)
+    {
+        if (!Weather.Falling) return 0;
+        var count = Weather.ParticleCount;
+        if (count <= 0) return 0;
+
+        var snow = Weather.Kind == WeatherKind.Snow;
+
+        // The box, in map units: the same space the scene pass draws in, with the camera's
+        // centre at the origin.
+        var span = Math.Max(Camera.Width, Camera.Height) * Camera.Resolution;
+        if (!double.IsFinite(span) || span <= 0) return 0;
+        var half = span * 0.65;
+        var eye = EyeInSceneSpace();
+        var floor = Camera.GroundHeight - half * 0.15;
+        var ceiling = Math.Max(eye.Z, Camera.GroundHeight) + half * 0.35;
+        var tall = Math.Max(ceiling - floor, half * 0.4);
+
+        // How far it falls in a second, as a fraction of the box. Snow drifts down; rain is
+        // gone before you see it move.
+        var fallPerSecond = snow ? 0.08 : 0.55;
+        var bearing = Weather.WindBearingDegrees * Math.PI / 180.0;
+        var windPerSecond = Weather.Wind * fallPerSecond * (snow ? 2.5 : 1.0);
+
+        _weatherPhaseZ -= fallPerSecond * deltaSeconds;
+        _weatherPhaseX += Math.Sin(bearing) * windPerSecond * deltaSeconds;
+        _weatherPhaseY += Math.Cos(bearing) * windPerSecond * deltaSeconds;
+        // Kept small, or the double loses its low bits after a long flight and the rain snaps.
+        _weatherPhaseX -= Math.Floor(_weatherPhaseX);
+        _weatherPhaseY -= Math.Floor(_weatherPhaseY);
+        _weatherPhaseZ -= Math.Floor(_weatherPhaseZ);
+
+        // How far a particle is stretched, in map units. Rain draws as a streak, snow as very
+        // nearly a dot, and the shader tells them apart by that alone.
+        var alongDrop = tall * (snow ? 0.0012 : 0.055);
+        var alongX = -Math.Sin(bearing) * alongDrop * Weather.Wind * 2.0;
+        var alongY = -Math.Cos(bearing) * alongDrop * Weather.Wind * 2.0;
+
+        // Width in pixels, turned into normalised device coordinates here so the shader needs
+        // no viewport and no aspect ratio of its own.
+        var widthPx = snow ? 4.0 : 1.6;
+        var halfNdcX = (float)(widthPx / Math.Max(Camera.Width, 1));
+        var halfNdcY = (float)(widthPx / Math.Max(Camera.Height, 1));
+
+        // Scaled by daylight, or it glows in the dark.
+        var brightness = (float)((snow ? 0.80 : 0.62) * (0.25 + 0.75 * Daylight));
+
+        var uniforms = new WeatherUniforms(
+            Camera.GetViewProjection((Camera.CenterX, Camera.CenterY)),
+            BoxOriginX: (float)-half, BoxOriginY: (float)-half, BoxOriginZ: (float)floor,
+            HalfWidthNdcX: halfNdcX,
+            BoxSizeX: (float)(half * 2), BoxSizeY: (float)(half * 2), BoxSizeZ: (float)tall,
+            HalfWidthNdcY: halfNdcY,
+            PhaseX: (float)_weatherPhaseX, PhaseY: (float)_weatherPhaseY, PhaseZ: (float)_weatherPhaseZ,
+            Brightness: brightness,
+            AlongX: (float)alongX, AlongY: (float)alongY, AlongZ: (float)alongDrop,
+            Count: count);
+
+        return device.DrawWeather(uniforms);
+    }
+
     /// <summary>
     /// How much daylight the last frame was drawn with, 1 by day and 0 at night.
     ///
@@ -1921,9 +2005,13 @@ public sealed class TileRidgeEngine : IDisposable
         sceneInstances += DrawShapes(device, lx, ly, lz, maxGround);
         sceneInstances += DrawPlacedModels(device, lx, ly, lz, maxGround);
         var markersDrawn = DrawMarkers(device, lx, ly, lz, maxGround);
+        // Last, over everything: a drop in front of a tower has to be drawn after it.
+        sceneInstances += DrawWeather(device, deltaSeconds);
         var sceneMs = phase.Elapsed.TotalMilliseconds;
 
-        if (terrainWorkRemaining) InvalidateRequested?.Invoke();
+        // Falling weather is never a settled view: it has to keep asking for frames or it
+        // stops in mid-air the moment nothing else is moving.
+        if (terrainWorkRemaining || Weather.Falling) InvalidateRequested?.Invoke();
         _base.Trim();
         _overlay.Trim();
         _vector.Trim();

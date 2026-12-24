@@ -171,6 +171,19 @@ public interface IGlDevice : IDisposable
     /// <summary>Draws every mesh in the list. Returns the number of instances drawn.</summary>
     int DrawScene(in SceneFrameUniforms frame, ReadOnlySpan<SceneDrawRecord> draws);
 
+    /// <summary>
+    /// Draws rain or snow: one instanced quad per particle, positions worked out in the shader
+    /// from each particle's own index.
+    ///
+    /// <para>Last in the frame, over everything else. The depth buffer is read so a drop behind
+    /// a building is hidden by it, but not written, so one drop never masks the one behind it.
+    /// Blended, and with no culling: a quad turned edge-on by the wind still has to draw.</para>
+    ///
+    /// <para>Returns how many particles were drawn, which is zero when
+    /// <see cref="WeatherUniforms.Count"/> is.</para>
+    /// </summary>
+    int DrawWeather(in WeatherUniforms weather);
+
     /// <summary>Drops every handle without deleting, for when the context has already gone.</summary>
     void Forget();
 }

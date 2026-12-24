@@ -311,6 +311,13 @@ if (options.Trees > 0 && engine.BuildingTiles.HasSource)
 }
 engine.Traffic.Enabled = options.Traffic && engine.BuildingTiles.HasSource;
 
+if (options.Weather is { } weatherKind && weatherKind != "none")
+{
+    engine.Weather.Kind = weatherKind == "snow" ? WeatherKind.Snow : WeatherKind.Rain;
+    engine.Weather.Intensity = options.WeatherIntensity;
+    Log($"weather: {engine.Weather}");
+}
+
 // ---- models the file asks to be stood on the map -------------------------------------------
 if (shapes.Count > 0 && options.Models && options.PathFile is not null)
 {
