@@ -114,14 +114,41 @@ public sealed class TreeOptions
     public int MaxInstances { get; set; } = 60_000;
 
     /// <summary>
+    /// The most triangles the trees may take in one frame, which is the ceiling that matters
+    /// once models are in use: the built-in shapes are around a hundred triangles a tree, where
+    /// an imported oak is seven hundred, so the same number of trees can be seven times the
+    /// work. Held alongside <see cref="MaxInstances"/>, and whichever bites first wins.
+    /// </summary>
+    public int MaxTriangles { get; set; } = 9_000_000;
+
+    /// <summary>
+    /// The meshes trees are drawn from. <see cref="TreeModelSet.BuiltIn"/> unless something
+    /// else is put here; setting it replants every tile, because a tree carries its model's
+    /// parts in the instances the tile was packed into.
+    /// </summary>
+    public TreeModelSet Models
+    {
+        get => _models;
+        set
+        {
+            if (ReferenceEquals(_models, value)) return;
+            _models = value ?? throw new ArgumentNullException(nameof(value));
+            Replant?.Invoke();
+        }
+    }
+
+    /// <summary>
     /// The coarsest view trees are drawn at, in ground metres to the pixel. Above it a tree is
     /// smaller than a pixel and all it adds is noise and a few milliseconds.
     /// </summary>
     public double MaxMetresPerPixel { get; set; } = 6.0;
 
+    private TreeModelSet _models = TreeModelSet.BuiltIn;
+
     /// <summary>Trees cast no ray-traced shadow; see the remarks in the README.</summary>
     public override string ToString() =>
-        $"trees {(Enabled ? "on" : "off")} density {Density:F2}";
+        $"trees {(Enabled ? "on" : "off")} density {Density:F2}"
+      + (ReferenceEquals(_models, TreeModelSet.BuiltIn) ? "" : $" from {_models.Variants.Count} model(s)");
 }
 
 /// <summary>

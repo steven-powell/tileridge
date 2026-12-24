@@ -299,6 +299,12 @@ if (options.Buildings)
 }
 if (options.Trees > 0 && engine.BuildingTiles.HasSource)
 {
+    if (options.TreeModels is { } treeModelFolder)
+    {
+        var set = TileRidge.Scene.TreeModelSet.FromFiles(treeModelFolder, log: m => Log("  " + m));
+        engine.Trees.Models = set;
+        Log($"tree models: {set.Variants.Count} from {treeModelFolder}, {set.Slots} parts");
+    }
     engine.Trees.Density = options.Trees;
     engine.Trees.Enabled = true;
     Log($"trees on at density {options.Trees:F2}");

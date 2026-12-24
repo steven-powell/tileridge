@@ -240,11 +240,25 @@ public static class GltfReader
         {
             var values = factor.EnumerateArray().Select(v => (float)v.GetDouble()).ToArray();
             if (values.Length >= 3)
-                return (new ShapeColour(values[0], values[1], values[2],
+                return (new ShapeColour(ToDisplay(values[0]), ToDisplay(values[1]), ToDisplay(values[2]),
                                         values.Length > 3 ? values[3] : 1f), name);
         }
         return (Default, name);
     }
+
+    /// <summary>
+    /// Turns one of glTF's linear colour components into the sRGB-ish value this renderer draws.
+    ///
+    /// glTF states that <c>baseColorFactor</c> is linear, while nothing in this engine's
+    /// pipeline applies a transfer function: a colour handed to the scene shader is used as it
+    /// is, and the framebuffer is not sRGB. Passing the linear number straight through therefore
+    /// draws every imported model far too dark — a mid green of 0.162 arrives as 0.162 rather
+    /// than the 0.44 it stands for, which is why untouched foliage reads as almost black.
+    /// </summary>
+    public static float ToDisplay(float linear) =>
+        linear <= 0.0031308f
+            ? 12.92f * linear
+            : 1.055f * MathF.Pow(linear, 1f / 2.4f) - 0.055f;
 
     /// <summary>glTF's own default when a primitive names no material: white.</summary>
     private static ShapeColour Default => new(1f, 1f, 1f);

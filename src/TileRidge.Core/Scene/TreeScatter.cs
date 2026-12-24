@@ -47,12 +47,9 @@ public readonly record struct TreePlant(
 /// </summary>
 public static class TreeScatter
 {
-    /// <summary>
-    /// How many meshes a tree is drawn from: one canopy per species, and two trunks. A plant
-    /// contributes one canopy instance and at most one trunk instance, in separate buffers,
-    /// because an instance carries exactly one colour and a green trunk is worse than no trunk.
-    /// </summary>
-    public const int Slots = 7;
+    // How many meshes a tree is drawn from is no longer fixed: it is whatever the
+    // TreeModelSet in use has parts, because an imported model of five materials needs five of
+    // them. TreeModelSet.BuiltIn still has the seven this started with.
 
     /// <summary>
     /// How many thinning levels a tile is packed with. Drawing level <c>k</c> of a slot draws
@@ -61,16 +58,40 @@ public static class TreeScatter
     /// </summary>
     public const int Levels = 4;
 
-    /// <summary>The slot a species' canopy is drawn from.</summary>
+    /// <summary>
+    /// The slot a species' canopy is drawn from in <see cref="TreeModelSet.BuiltIn"/>. Says
+    /// nothing about any other set, whose parts are its own.
+    /// </summary>
     public static int CanopySlot(TreeSpecies species) => (int)species;
 
-    /// <summary>The slot a trunk is drawn from, or -1 for a species that has none.</summary>
+    /// <summary>
+    /// The slot a trunk is drawn from in <see cref="TreeModelSet.BuiltIn"/>, or -1 for a
+    /// species that has none.
+    /// </summary>
     public static int TrunkSlot(TreeSpecies species) => species switch
     {
         TreeSpecies.Bush => -1,
         TreeSpecies.Palm => 6,
         _ => 5,
     };
+
+    /// <summary>
+    /// Which of a species' whole trees a plant is drawn as, from its hashed order.
+    ///
+    /// Rehashed rather than taken from the order directly, because the order is also what the
+    /// thinning levels threshold on: left correlated, dropping to a quarter detail would drop a
+    /// quarter of the variants with it rather than a quarter of every variant.
+    /// </summary>
+    public static int VariantIndex(uint order, int count) =>
+        count <= 1 ? 0 : (int)(Mix(order ^ 0x9E3779B9u) % (uint)count);
+
+    /// <summary>
+    /// A per-tree multiplier on its model's colours, so a wood of one model is not one colour.
+    /// Exactly one when the set asks for no jitter, which is what keeps the built-in shapes
+    /// drawing precisely as they did before the models arrived.
+    /// </summary>
+    public static float Shade(float jitter, uint order) =>
+        jitter <= 0f ? 1f : 1f + (Unit(Mix(order ^ 0x5F356495u)) - 0.5f) * 2f * jitter;
 
     /// <summary>The highest hashed order a thinning level draws.</summary>
     public static uint OrderThreshold(int level) =>
@@ -395,29 +416,42 @@ public static class TreeScatter
     /// <param name="scaleY">Map units to one tile unit, north-south.</param>
     /// <param name="unitsPerMetre">Map units to one metre at this tile's latitude.</param>
     /// <param name="sampleGround">Elevation in metres, or null where it has not arrived.</param>
+    /// <param name="models">
+    /// The meshes to draw them from, which decides how many slots there are and what colour
+    /// each part takes. <see cref="TreeModelSet.BuiltIn"/> when nothing is given.
+    /// </param>
     public static TreePacking Pack(
         IReadOnlyList<TreePlant> plants,
         double originX, double originY, double northEdgeY,
         double scaleX, double scaleY, double unitsPerMetre,
-        Func<double, double, float?>? sampleGround)
+        Func<double, double, float?>? sampleGround,
+        TreeModelSet? models = null)
     {
-        var slots = new SceneInstance[Slots][];
-        var prefix = new int[Slots * Levels];
+        models ??= TreeModelSet.BuiltIn;
+        var slotCount = models.Slots;
+        var slots = new SceneInstance[slotCount][];
+        var prefix = new int[slotCount * Levels];
+        var triangles = new int[Levels];
         var groundMissing = false;
 
-        var used = new int[Slots];
-        foreach (var plant in plants)
+        // Which whole tree each plant is drawn as, worked out once: the count, the fill and the
+        // prefix all have to agree about it, and a hash recomputed three times is three chances
+        // for them to drift apart.
+        var chosen = new TreeModelVariant[plants.Count];
+        var used = new int[slotCount];
+        for (var i = 0; i < plants.Count; i++)
         {
-            used[CanopySlot(plant.Species)]++;
-            var trunk = TrunkSlot(plant.Species);
-            if (trunk >= 0) used[trunk]++;
+            var variant = models.Variant(plants[i].Species, plants[i].Order);
+            chosen[i] = variant;
+            foreach (var slot in variant.PartSlots) used[slot]++;
         }
-        for (var slot = 0; slot < Slots; slot++)
+        for (var slot = 0; slot < slotCount; slot++)
             slots[slot] = used[slot] > 0 ? new SceneInstance[used[slot]] : [];
 
-        var filled = new int[Slots];
-        foreach (var plant in plants)
+        var filled = new int[slotCount];
+        for (var i = 0; i < plants.Count; i++)
         {
+            var plant = plants[i];
             // Tile rows run north to south, so y is flipped — the same flip the footprints get,
             // and the one thing here that silently puts a wood in the wrong place if forgotten.
             var wx = originX + plant.X * scaleX;
@@ -428,46 +462,47 @@ public static class TreeScatter
             var east = (float)(wx - originX);
             var north = (float)(wy - originY);
             var scale = (float)(plant.HeightMetres * unitsPerMetre);
+            var shade = Shade(models.ShadeJitter, plant.Order);
 
-            var canopy = CanopySlot(plant.Species);
-            slots[canopy][filled[canopy]++] = new SceneInstance
+            foreach (var slot in chosen[i].PartSlots)
             {
-                EastMetres = east, NorthMetres = north, UpMetres = ground ?? 0f,
-                YawRadians = plant.Yaw, Scale = scale,
-                Red = plant.R, Green = plant.G, Blue = plant.B,
-            };
-
-            var trunkSlot = TrunkSlot(plant.Species);
-            if (trunkSlot < 0) continue;
-            slots[trunkSlot][filled[trunkSlot]++] = new SceneInstance
-            {
-                EastMetres = east, NorthMetres = north, UpMetres = ground ?? 0f,
-                YawRadians = plant.Yaw, Scale = scale,
-                Red = Models.BarkColour.R, Green = Models.BarkColour.G, Blue = Models.BarkColour.B,
-            };
+                var part = models.Parts[slot];
+                var colour = part.TakesPlantColour
+                    ? new ShapeColour(plant.R, plant.G, plant.B)
+                    : part.Colour;
+                slots[slot][filled[slot]++] = new SceneInstance
+                {
+                    EastMetres = east, NorthMetres = north, UpMetres = ground ?? 0f,
+                    YawRadians = plant.Yaw, Scale = scale,
+                    Red = Math.Clamp(colour.R * shade, 0f, 1f),
+                    Green = Math.Clamp(colour.G * shade, 0f, 1f),
+                    Blue = Math.Clamp(colour.B * shade, 0f, 1f),
+                };
+            }
         }
 
         // How far into each slot a level reaches. The plants arrived sorted by their hashed
         // order, so a level is a threshold on that order and the prefix it selects is the same
         // set of trees in every slot — which is what keeps a trunk from being drawn on its own.
-        var at = new int[Slots];
+        var at = new int[slotCount];
         for (var level = 0; level < Levels; level++)
         {
             var threshold = OrderThreshold(level);
-            foreach (var plant in plants)
+            var tris = 0;
+            for (var i = 0; i < plants.Count; i++)
             {
-                if (plant.Order > threshold) continue;
-                at[CanopySlot(plant.Species)]++;
-                var trunk = TrunkSlot(plant.Species);
-                if (trunk >= 0) at[trunk]++;
+                if (plants[i].Order > threshold) continue;
+                foreach (var slot in chosen[i].PartSlots) at[slot]++;
+                tris += chosen[i].TriangleCount;
             }
-            for (var slot = 0; slot < Slots; slot++)
+            triangles[level] = tris;
+            for (var slot = 0; slot < slotCount; slot++)
             {
                 prefix[slot * Levels + level] = at[slot];
                 at[slot] = 0;
             }
         }
-        return new TreePacking(slots, prefix, groundMissing);
+        return new TreePacking(slots, prefix, triangles, groundMissing);
     }
 }
 
@@ -483,5 +518,10 @@ public static class TreeScatter
 /// Whether any tree stood where the elevation had not arrived yet, so the tile has to be packed
 /// again once it has.
 /// </param>
+/// <param name="TrianglesAtLevel">
+/// What drawing this tile at each thinning level costs. Counted here rather than guessed from
+/// the number of trees, because one model may be ten times another: a pine is 80 triangles and
+/// an oak nearly 700, so a count of trees says very little about the work.
+/// </param>
 public readonly record struct TreePacking(
-    SceneInstance[][] Slots, int[] Prefix, bool GroundMissing);
+    SceneInstance[][] Slots, int[] Prefix, int[] TrianglesAtLevel, bool GroundMissing);

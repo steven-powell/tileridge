@@ -81,6 +81,9 @@ public sealed class BuildingTileLayer : IDisposable
         /// <summary>Prefix lengths per slot and thinning level, flattened slot-major.</summary>
         public int[]? TreePrefix { get; init; }
 
+        /// <summary>What drawing this tile's trees costs at each thinning level.</summary>
+        public int[]? TreeTriangles { get; init; }
+
         /// <summary>How many trees stand on this tile, counting each one once.</summary>
         public int TreeCount { get; init; }
 
@@ -137,6 +140,7 @@ public sealed class BuildingTileLayer : IDisposable
         public List<Mapsui.MPoint[]>? Streets;
         public uint[]? TreeBuffers;
         public int[]? TreePrefix;
+        public int[]? TreeTriangles;
         public int TreeCount;
         public List<TreePlant>? Plants;
     }
@@ -514,14 +518,17 @@ public sealed class BuildingTileLayer : IDisposable
         // That also means the terrain exaggeration moves them without anything being rebuilt.
         SceneInstance[][]? treeSlots = null;
         int[]? treePrefix = null;
+        int[]? treeTriangles = null;
         var treeCount = 0;
         var treeGroundMissing = false;
         if (plants is { Count: > 0 })
         {
             var packed = TreeScatter.Pack(plants, extent.MinX, extent.MinY, extent.MaxY,
-                extent.Width / tileExtent, extent.Height / tileExtent, unitsPerMetre, sample);
+                extent.Width / tileExtent, extent.Height / tileExtent, unitsPerMetre, sample,
+                Trees.Models);
             treeSlots = packed.Slots;
             treePrefix = packed.Prefix;
+            treeTriangles = packed.TrianglesAtLevel;
             treeGroundMissing = packed.GroundMissing;
             treeCount = plants.Count;
         }
@@ -549,6 +556,7 @@ public sealed class BuildingTileLayer : IDisposable
             Plants = needsGround ? plants : null,
             TreeSlotInstances = treeSlots,
             TreePrefix = treePrefix,
+            TreeTriangles = treeTriangles,
             TreeCount = treeCount,
             TileExtent = tileExtent,
             Streets = streets,
@@ -826,8 +834,8 @@ public sealed class BuildingTileLayer : IDisposable
         uint[]? treeBuffers = null;
         if (decoded.TreeSlotInstances is { } slots)
         {
-            treeBuffers = new uint[TreeScatter.Slots];
-            for (var slot = 0; slot < TreeScatter.Slots; slot++)
+            treeBuffers = new uint[slots.Length];
+            for (var slot = 0; slot < slots.Length; slot++)
                 if (slots[slot].Length > 0)
                     treeBuffers[slot] = device.CreateInstanceBuffer(slots[slot]);
         }
@@ -852,6 +860,7 @@ public sealed class BuildingTileLayer : IDisposable
             GroundResolved = groundResolved,
             TreeBuffers = treeBuffers,
             TreePrefix = decoded.TreePrefix,
+            TreeTriangles = decoded.TreeTriangles,
             TreeCount = decoded.TreeCount,
             Plants = decoded.Plants,
         };
@@ -886,9 +895,10 @@ public sealed class BuildingTileLayer : IDisposable
     /// <param name="Buffers">One instance buffer per slot; zero where nothing grows.</param>
     /// <param name="Prefix">Prefix lengths per slot and thinning level, slot-major.</param>
     /// <param name="Count">How many trees stand on the tile, counting each one once.</param>
+    /// <param name="Triangles">What this tile costs to draw at each thinning level.</param>
     public readonly record struct TreeTile(
         double AnchorX, double AnchorY, double CentreX, double CentreY,
-        uint[] Buffers, int[] Prefix, int Count);
+        uint[] Buffers, int[] Prefix, int[] Triangles, int Count);
 
     /// <summary>
     /// Every resident tile that has trees on it.
@@ -904,7 +914,8 @@ public sealed class BuildingTileLayer : IDisposable
             yield return new TreeTile(
                 res.Extent.MinX, res.Extent.MinY,
                 res.Extent.CenterX, res.Extent.CenterY,
-                res.TreeBuffers, res.TreePrefix, res.TreeCount);
+                res.TreeBuffers, res.TreePrefix,
+                res.TreeTriangles ?? [], res.TreeCount);
         }
     }
 

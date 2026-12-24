@@ -65,8 +65,9 @@ public sealed class TileRidgeEngine : IDisposable
     private readonly List<SceneInstance> _markerInstances = new();
     private readonly List<SceneDrawRecord> _markerDraws = new();
     private uint _pinMesh, _pinBuffer;
-    /// <summary>One canopy mesh per species and two trunks; see <see cref="TreeScatter.Slots"/>.</summary>
+    /// <summary>One mesh per part of the set in use; see <see cref="TreeModelSet.Parts"/>.</summary>
     private uint[]? _treeMeshes;
+    private bool _treeMeshesStale;
     private readonly List<SceneDrawRecord> _treeDraws = [];
     private readonly List<BuildingTileLayer.TreeTile> _treeTiles = [];
     private readonly Dictionary<ModelPart, uint> _modelMeshes = [];
@@ -501,6 +502,9 @@ public sealed class TileRidgeEngine : IDisposable
         BuildingTiles.Trees.Replant = () =>
         {
             if (BuildingTiles.Trees.Enabled) BuildingTiles.Clear();
+            // Density and bushes leave the meshes alone, but a new model set does not: its
+            // parts are different meshes and there may be a different number of them.
+            _treeMeshesStale = true;
             InvalidateRequested?.Invoke();
         };
         // After BuildingTiles, because the handler below reaches into it. Written the other way
@@ -875,19 +879,21 @@ public sealed class TileRidgeEngine : IDisposable
         foreach (var tile in BuildingTiles.TreeTiles()) _treeTiles.Add(tile);
         if (_treeTiles.Count == 0) return 0;
 
+        // The set may have been swapped from another thread; its meshes are this thread's to
+        // delete, so the old ones go here, where the context is current, rather than there.
+        if (_treeMeshesStale)
+        {
+            if (_treeMeshes is { } old)
+                foreach (var mesh in old) if (mesh != 0) device.DeleteMesh(mesh);
+            _treeMeshes = null;
+            _treeMeshesStale = false;
+        }
         if (_treeMeshes is null)
         {
-            var builders = new MeshBuilder[TreeScatter.Slots];
-            builders[(int)TreeSpecies.Conifer] = Models.ConiferCanopy();
-            builders[(int)TreeSpecies.Broadleaf] = Models.BroadleafCanopy();
-            builders[(int)TreeSpecies.Columnar] = Models.ColumnarCanopy();
-            builders[(int)TreeSpecies.Palm] = Models.PalmCanopy();
-            builders[(int)TreeSpecies.Bush] = Models.BushCanopy();
-            builders[5] = Models.TreeTrunk();
-            builders[6] = Models.PalmTrunk();
-            var meshes = new uint[TreeScatter.Slots];
+            var parts = Trees.Models.Parts;
+            var meshes = new uint[parts.Count];
             for (var slot = 0; slot < meshes.Length; slot++)
-                meshes[slot] = device.CreateMesh(builders[slot].Vertices, builders[slot].Indices);
+                meshes[slot] = device.CreateMesh(parts[slot].Vertices, parts[slot].Indices);
             _treeMeshes = meshes;
         }
 
@@ -902,11 +908,25 @@ public sealed class TileRidgeEngine : IDisposable
         // If even the thinnest level is over budget the thinnest level is what is drawn. Going a
         // little over is better than a frame with a hard edge across it, and the per-tile cap
         // already bounds how far over it can go.
+        //
+        // Counted two ways, because neither alone is the cost. A number of trees says nothing
+        // about the work when one model is eighty triangles and another seven hundred, and a
+        // number of triangles says nothing about the instance buffers and draws. Whichever
+        // ceiling bites first decides the level.
         var totalTrees = 0;
         foreach (var tile in _treeTiles) totalTrees += tile.Count;
-        var budget = Math.Max(Trees.MaxInstances, 0);
+        var treeBudget = Math.Max(Trees.MaxInstances, 0);
+        var triangleBudget = Math.Max(Trees.MaxTriangles, 0);
         var level = TreeScatter.Levels - 1;
-        while (level > 0 && totalTrees * (level + 1) / TreeScatter.Levels > budget) level--;
+        while (level > 0)
+        {
+            if (totalTrees * (level + 1) / TreeScatter.Levels > treeBudget) { level--; continue; }
+            var tris = 0;
+            foreach (var tile in _treeTiles)
+                if (level < tile.Triangles.Length) tris += tile.Triangles[level];
+            if (tris > triangleBudget) { level--; continue; }
+            break;
+        }
 
         var exaggerationNow = TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0;
         var groundUnits = MercatorElevation.UnitsPerMetre(Camera.CenterY) * exaggerationNow;
@@ -916,7 +936,8 @@ public sealed class TileRidgeEngine : IDisposable
         foreach (var tile in _treeTiles)
         {
             _treeDraws.Clear();
-            for (var slot = 0; slot < TreeScatter.Slots; slot++)
+            var slotCount = Math.Min(tile.Buffers.Length, _treeMeshes.Length);
+            for (var slot = 0; slot < slotCount; slot++)
             {
                 if (tile.Buffers[slot] == 0) continue;
                 var count = tile.Prefix[slot * TreeScatter.Levels + level];

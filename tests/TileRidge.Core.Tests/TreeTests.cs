@@ -416,7 +416,7 @@ public class TreeTests
         // The coarsest level is everything, and each level is a superset of the one below it.
         Assert.Equal(plants.Count(p => p.Species != TreeSpecies.Bush),
             packed.Prefix[5 * TreeScatter.Levels + TreeScatter.Levels - 1]);
-        for (var slot = 0; slot < TreeScatter.Slots; slot++)
+        for (var slot = 0; slot < TreeModelSet.BuiltIn.Slots; slot++)
             for (var level = 1; level < TreeScatter.Levels; level++)
                 Assert.True(
                     packed.Prefix[slot * TreeScatter.Levels + level]

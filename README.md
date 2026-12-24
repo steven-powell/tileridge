@@ -254,8 +254,9 @@ engine.Trees.Density = 1.5;        // 0.25 to 4; 1 is the spacing the land impli
 ```
 
 Planted over the woodland, parks, gardens and scrub of the same vector tiles the buildings come
-from, so this needs a building source and no second fetch. Five models, built in code like the
-cars and people: conifer, broadleaf, columnar, palm and bush. Which one grows where comes from
+from, so this needs a building source and no second fetch. Five shapes, built in code like the
+cars and people: conifer, broadleaf, columnar, palm and bush — or a folder of model files
+instead, which is below. Which one grows where comes from
 the latitude — conifers take over going north, palms stop at about 31 degrees — and from what the
 land is: woodland every 13 metres, a park or garden every 24, bushes on scrub every 7.
 
@@ -268,10 +269,45 @@ for frame.
 Reading the areas, planting them and packing the instances costs 2 to 5 ms a tile on top of the
 decode, all of it off the thread that draws, and about 280 KB of instances for a tile at the cap.
 
-`Trees.MaxPerTile` and `Trees.MaxInstances` cap it; over the cap a tile is thinned evenly rather
-than cropped. Nothing is drawn above `Trees.MaxMetresPerPixel`, six by default, where a tree is
-smaller than a pixel. Turning trees on after a city has loaded rebuilds its tiles, as the roofs
-and the colouring do.
+`Trees.MaxPerTile`, `Trees.MaxInstances` and `Trees.MaxTriangles` cap it; over a cap a tile is
+thinned evenly rather than cropped. Nothing is drawn above `Trees.MaxMetresPerPixel`, six by
+default, where a tree is smaller than a pixel. Turning trees on after a city has loaded rebuilds
+its tiles, as the roofs and the colouring do.
+
+### Drawing them from model files instead
+
+```csharp
+engine.Trees.Models = TreeModelSet.FromFiles(@"C:\models\low-poly-nature");
+```
+
+Any folder of `.glb`, `.gltf` or `.obj` files whose names say what each model is: a name with
+`pine` or `spruce` in it is a conifer, `birch` or `poplar` a columnar tree, `palm` a palm, `bush`
+or `grass` a bush, `oak` or `tree` a broadleaf. Several files of one kind become variants, and
+which one a tree gets is a hash of its order, so a wood is a mixture. Anything the convention
+does not recognise is passed over, so a folder of mixed scenery can be handed over whole — and a
+stump, a fallen log and a dead tree are turned away by name even though all three read as trees.
+
+A model's materials become its parts, each drawn as its own instance in its own colour, so what
+the author drew is what appears; a per-tree shade keeps a wood of one model from being one
+colour. Each model is scaled to one unit tall, because how tall a tree really is comes from the
+species and the land, not from the file. The origin is left where its author put it.
+
+**No models ship with this library.** The packs worth using are other people's and most want a
+credit, which is not an obligation to put on everybody who takes a dependency on TileRidge. So
+point at a folder, and honour whatever licence it came under; `TreeModelSet.Attribution` is
+where a credit line that must be shown belongs. The samples and `TileRidge.Render` take
+`--tree-models <dir>`, and the samples also read `TILERIDGE_TREE_MODELS`.
+
+Models cost more than the built-in shapes, and the spread between them is wide — a low-poly pine
+can be 80 triangles where an oak of the same pack is 700. That is why `MaxTriangles` exists
+alongside `MaxInstances`: a count of trees says very little about the work. Measured on one card
+over Stanley Park at 1920x1080, a wood of the shapes generated in code against the same wood from
+a pack of seven models:
+
+| | built in | from models |
+|---|---|---|
+| density 1 | 1.8 ms | 2.9 ms |
+| density 4 | 2.8 ms | 4.6 ms |
 
 Trees do not cast ray-traced shadows. Only one-instance meshes go into the acceleration
 structure, which is what a building tile is and what a wood of eight thousand instances is not.

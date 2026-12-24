@@ -98,16 +98,32 @@ public class ModelImportTests
     }
 
     [Fact]
-    public void A_material_keeps_its_colour_and_its_name()
+    public void A_material_keeps_its_name_and_is_brought_out_of_linear()
     {
+        // glTF says baseColorFactor is linear and this renderer applies no transfer function of
+        // its own, so the reader has to do it. Taken raw a mid green reads as almost black.
         var glb = Glb(PyramidYUp, PyramidFaces, [0.80f, 0.72f, 0.55f, 1f], "sandstone");
         var model = ModelImport.Load(new MemoryStream(glb), "glb", new ModelFit { Scale = 1 });
 
         var part = Assert.Single(model.Parts);
         Assert.Equal("sandstone", part.MaterialName);
-        Assert.Equal(0.80f, part.Colour.R, 3);
-        Assert.Equal(0.72f, part.Colour.G, 3);
-        Assert.Equal(0.55f, part.Colour.B, 3);
+        Assert.Equal(0.9063f, part.Colour.R, 3);
+        Assert.Equal(0.8650f, part.Colour.G, 3);
+        Assert.Equal(0.7674f, part.Colour.B, 3);
+        Assert.Equal(1f, part.Colour.A, 3);
+    }
+
+    [Theory]
+    // The two ends and the join between the linear toe and the curve, which is the one place an
+    // off-by-one in the branch would hide.
+    [InlineData(0f, 0f)]
+    [InlineData(1f, 1f)]
+    [InlineData(0.0031308f, 0.040450f)]
+    [InlineData(0.002f, 0.025840f)]
+    [InlineData(0.162029f, 0.439215f)]
+    public void Linear_colour_becomes_the_value_the_renderer_draws(float linear, float display)
+    {
+        Assert.Equal(display, GltfReader.ToDisplay(linear), 4);
     }
 
     [Fact]

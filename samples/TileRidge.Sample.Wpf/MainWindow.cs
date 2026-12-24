@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -618,6 +619,13 @@ public class MainWindow : Window
         plantTrees.ToolTip = UiText.TreesTip;
         plantTrees.Checked += (_, _) => _map.Engine.Trees.Enabled = true;
         plantTrees.Unchecked += (_, _) => _map.Engine.Trees.Enabled = false;
+
+        // Built-in shapes unless --tree-models or TILERIDGE_TREE_MODELS names a folder.
+        if (TreeModelFolder.Load(Environment.GetCommandLineArgs(), m => Debug.WriteLine(m)) is { } treeModels)
+        {
+            _map.Engine.Trees.Models = treeModels;
+            plantTrees.Content = $"Plant trees ({treeModels.Variants.Count} models)";
+        }
 
         panel.Group("Buildings", "What the buildings are for, and what shape their tops are.", expanded: false);
         panel.Add(colourByUse);

@@ -1004,6 +1004,17 @@ public sealed class MapSamplePanel
                               + "conifers going north, palms in the tropics, bushes on scrub."));
         var trees = new CheckBox { Content = "Plant trees", Foreground = Brushes.White };
         ToolTip.SetTip(trees, UiText.TreesTip);
+
+        // Nothing is bundled, so the shapes generated in code are what is drawn unless a folder
+        // of models was pointed at. Read from the process's own command line rather than
+        // threaded through every head's constructor, which is a liberty a sample may take.
+        var modelNote = Note("Built-in shapes. Point --tree-models at a folder of models to use those.");
+        if (TreeModelFolder.Load(Environment.GetCommandLineArgs(), m => Console.WriteLine(m)) is { } treeModels)
+        {
+            _map.Engine.Trees.Models = treeModels;
+            modelNote.Text = $"{treeModels.Variants.Count} models, {treeModels.Slots} parts."
+                           + (treeModels.Attribution is { } credit ? $" {credit}" : "");
+        }
         var treeDensityLabel = Note("Spacing as the land says");
         var treeDensity = new Slider { Minimum = 0.25, Maximum = 4, Value = 1, Width = 180 };
         ToolTip.SetTip(treeDensity, UiText.TreeDensityTip);
@@ -1025,6 +1036,7 @@ public sealed class MapSamplePanel
             treeDensity.Value = _map.Engine.Trees.Density;
         });
         panel.Add(trees);
+        panel.Add(modelNote);
         panel.Add(treeDensityLabel);
         panel.Add(treeDensity);
 

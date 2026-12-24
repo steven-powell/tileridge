@@ -2509,6 +2509,68 @@ engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
         thinnedGreen > bareGreen + 5_000 && thinnedGreen < woodedGreen,
         $"{bareGreen} bare, {thinnedGreen} thinned, {woodedGreen} full");
 
+    // --- a wood drawn from a model set rather than the built-in shapes ---
+    //
+    // Nothing is bundled with this repository: the packs worth using are other people's and
+    // carry a credit requirement, so there is no file here to point at. What can break is the
+    // machinery, not anyone's geometry — several parts a tree, each with a colour of its own,
+    // filled together and thinned together — and a set built here exercises all of it. The
+    // parts are red, which nothing in a forest is, so they can be counted.
+    {
+        var setWas = engine.Trees.Models;
+        var trianglesWas = engine.Trees.MaxTriangles;
+
+        var crown = Models.BroadleafCanopy();
+        var skirt = Models.ConiferCanopy();
+        var stem = Models.TreeTrunk();
+        TreeModelPart Part(MeshBuilder mesh, float r, float g, float bl) => new()
+        {
+            Vertices = mesh.Vertices, Indices = mesh.Indices, Colour = new ShapeColour(r, g, bl),
+        };
+        var parts = new[]
+        {
+            Part(crown, 0.86f, 0.12f, 0.10f),
+            Part(skirt, 0.70f, 0.18f, 0.14f),
+            Part(stem, 0.30f, 0.20f, 0.16f),
+        };
+        var variants = Enum.GetValues<TreeSpecies>().Select(sp => new TreeModelVariant
+        {
+            Species = sp,
+            PartSlots = [0, 1, 2],
+            TriangleCount = parts.Sum(x => x.TriangleCount),
+            Name = sp.ToString(),
+        }).ToArray();
+        var redSet = new TreeModelSet(parts, variants, shadeJitter: 0.15f, attribution: "harness");
+
+        var redBefore = RedPixels(wooded);
+        engine.Trees.Models = redSet;
+        var replanted = SettledTrees();
+        var fromModels = RenderTo("gl-trees-from-models");
+        var redAfter = RedPixels(fromModels);
+        Console.WriteLine($"   from a model set: {replanted} trees of {redSet.Slots} parts each,"
+            + $" red pixels {redBefore} -> {redAfter}");
+        // Every part has to reach the screen in its own colour. Were the parts beyond the first
+        // dropped, or were they all drawn in the plant's green the way a built-in canopy is,
+        // this reads near zero.
+        failures += Check("a wood drawn from a model set uses the models' own colours",
+            redAfter > redBefore + 20_000, $"{redBefore} -> {redAfter} red pixels");
+
+        // The triangle ceiling, which is the one that matters once a model is seven hundred
+        // triangles rather than a hundred. Squeezed to a fraction of what is planted, the wood
+        // has to thin rather than vanish or stay as it was.
+        engine.Trees.MaxTriangles = Math.Max(replanted * parts.Sum(x => x.TriangleCount) / 4, 5_000);
+        var squeezed = RenderTo("gl-trees-triangle-budget");
+        var redSqueezed = RedPixels(squeezed);
+        engine.Trees.MaxTriangles = trianglesWas;
+        Console.WriteLine($"   squeezed to a quarter of the triangles: red pixels {redSqueezed}");
+        failures += Check("the triangle ceiling thins a wood of heavy models",
+            redSqueezed > redBefore + 2_000 && redSqueezed < redAfter,
+            $"{redAfter} full, {redSqueezed} squeezed, {redBefore} with the built-in shapes");
+
+        engine.Trees.Models = setWas;
+        SettledTrees();
+    }
+
     // And above the gate nothing is drawn at all, because a tree below a pixel is noise. The
     // same view with trees off has to come out identical, or the gate is not a gate.
     engine.Camera.Resolution = 24;
@@ -3072,6 +3134,24 @@ static long GreenPixels(string path)
             if (p.Green > p.Red + 18 && p.Green > p.Blue + 18) green++;
         }
     return green;
+}
+
+/// <summary>
+/// Pixels whose red beats both their green and their blue by a clear margin. Nothing in a
+/// forest is red, which is what makes it a usable marker for geometry put there on purpose.
+/// </summary>
+static long RedPixels(string path)
+{
+    using var b = SKBitmap.Decode(path);
+    if (b is null) return 0;
+    long red = 0;
+    for (int y = 0; y < b.Height; y++)
+        for (int x = 0; x < b.Width; x++)
+        {
+            var p = b.GetPixel(x, y);
+            if (p.Red > p.Green + 40 && p.Red > p.Blue + 40) red++;
+        }
+    return red;
 }
 
 /// <summary>
