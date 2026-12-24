@@ -33,6 +33,9 @@ internal sealed class App : Application
     private readonly TileRidgeControl _plan = new();
     private readonly TileRidgeControl _camera = new();
     private MapCameraPose _pose;
+
+    /// <summary>How bright the camera's own light is. Zero leaves the lights switched off.</summary>
+    private double _lampIntensity;
     private TextBlock? _readout;
 
     public override void OnFrameworkInitializationCompleted()
@@ -134,6 +137,17 @@ internal sealed class App : Application
         Dial("Lens", 20, 100, _pose.FieldOfViewDegrees, v => _pose = _pose with { FieldOfViewDegrees = v });
         Dial("Range m", 20, 400, _pose.RangeMetres, v => _pose = _pose with { RangeMetres = v });
 
+        // How light the whole map is. A floodlight at noon is invisible, so the thing that makes
+        // the camera's own light worth looking at is being able to turn the day down.
+        Dial("Daylight", 0, 1, 1, v =>
+        {
+            _plan.Engine.LightLevel = (float)v;
+            _camera.Engine.LightLevel = (float)v;
+        });
+        // Capped at 2: past about that the camera's own view clips to white, which is a worse
+        // picture rather than a brighter one.
+        Dial("Lamp", 0, 2, 0, v => _lampIntensity = v);
+
         _readout = new TextBlock
         {
             Foreground = Brushes.Gray, FontSize = 11,
@@ -152,6 +166,19 @@ internal sealed class App : Application
         var ground = _plan.Engine.GroundMetresAt(_pose.X, _pose.Y) ?? 0f;
 
         CameraSimulation.Apply(_camera.Engine.Camera, _pose, ground);
+
+        // The camera as a light, so the plan view shows what it can actually see rather than
+        // only the outline of where it is pointed. On both engines, because the two views share
+        // no state at all: each has its own device and its own uniforms.
+        foreach (var engine in new[] { _plan.Engine, _camera.Engine })
+        {
+            engine.Lights.Enabled = _lampIntensity > 0;
+            // The same aspect the wedge is drawn with, so the beam and the outline agree.
+            var lamp = MapLight.ForCamera(_pose, ground, _camera.Engine.Camera.AspectRatio)
+                       with { Intensity = _lampIntensity };
+            if (engine.Lights.Count == 0) engine.Lights.Add(lamp);
+            else engine.Lights.Set(0, lamp);
+        }
 
         _plan.Engine.Shapes.Clear();
         foreach (var piece in CameraSimulation.ViewCone(_pose, _camera.Engine.Camera.AspectRatio))

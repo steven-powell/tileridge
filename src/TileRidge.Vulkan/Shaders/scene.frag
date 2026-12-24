@@ -25,7 +25,8 @@ layout(push_constant) uniform ScenePush {
     vec4 anchor;
     vec4 light;       // xyz = direction, w = base shade metres
     vec4 fade;        // x = start, y = end, z = daylight, w = facade detail
-    vec4 shadow;      // x = strength, y = normal offset in world units, z = ray length
+    vec4 shadow;      // x = strength, y = normal offset in world units, z = ray length,
+                      // w = whether the lamps on the map may brighten this pass
 } pc;
 
 // Declared here as well as in the vertex stage, which reads the palette: this stage needs the
@@ -35,7 +36,41 @@ layout(set = 0, binding = 2) uniform ScenePalette {
     vec4 colours[8];
     vec4 eye;             // xyz where the eye is in world space, w the reflection strength
     vec4 sky;             // rgb behind the map, which a reflection off glass must agree with
+    vec4 lightCount;      // x = how many map lights are set
+    vec4 lights[12];      // three a light: xyz+range, dir+cosOuter, rgb+cosInner
 } palette;
+
+// The lamps standing on the map. Same arithmetic as LightShaders.Common, which the GL and WebGL
+// backends compile; this is the Vulkan spelling of it, reading one buffer rather than three
+// uniform arrays. The two have to agree, so a render check compares the backends with lights on.
+vec3 mapLights(vec3 world, vec3 n)
+{
+    int count = int(palette.lightCount.x);
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 4; i++)
+    {
+        if (i >= count) break;
+        vec4 lpos = palette.lights[i * 3 + 0];
+        vec4 ldir = palette.lights[i * 3 + 1];
+        vec4 lcol = palette.lights[i * 3 + 2];
+
+        vec3 toFrag = world - lpos.xyz;
+        float range = lpos.w;
+        float dist = length(toFrag);
+        if (dist > range || dist < 1e-5) continue;
+
+        vec3 L = toFrag / dist;
+        float cone = smoothstep(ldir.w, lcol.w, dot(L, ldir.xyz));
+        if (cone <= 0.0) continue;
+
+        // Eased, not squared. See LightShaders.Common, which this is the Vulkan spelling of.
+        float t = 1.0 - dist / range;
+        float fall = t * t * (3.0 - 2.0 * t);
+        float lambert = max(dot(n, -L), 0.0);
+        sum += lcol.rgb * cone * fall * (0.35 + 0.65 * lambert);
+    }
+    return sum;
+}
 
 #ifdef RAY_QUERY
 // The same structure the terrain pass traces against: every building and every terrain tile the
@@ -391,5 +426,8 @@ void main()
     vec3 night = vColor * 0.42 * vec3(0.10, 0.12, 0.18) * cityFloor;
     // Lit windows are added after the night mix, because they are light coming out of the
     // building rather than sunlight falling on it: the darker it gets, the more they matter.
-    fragColor = vec4(mix(night, surface, pc.fade.z) + glow, vFade * vAlpha);
+    // Lamps go on after the night mix, like the lit windows, and tint by the surface's own
+    // colour so a floodlit red wall stays red.
+    vec3 lamps = vColor * mapLights(vWorld, normalize(vNormal)) * pc.shadow.w;
+    fragColor = vec4(mix(night, surface, pc.fade.z) + glow + lamps, vFade * vAlpha);
 }

@@ -5,4 +5,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
+
+  <ItemGroup>
+    <!-- The query and the conversion live in OverpassCity, so this tool and the samples' own
+         "fetch this view" button cannot drift apart. -->
+    <ProjectReference Include="..\..\src\TileRidge.Core\TileRidge.Core.csproj" />
+  </ItemGroup>
 </Project>

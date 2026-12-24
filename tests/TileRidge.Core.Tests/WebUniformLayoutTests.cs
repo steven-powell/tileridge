@@ -50,6 +50,18 @@ public class WebUniformLayoutTests
         Assert.Equal(28, FloatIndexOf(new SceneFrameUniforms { StyleColouring = Marker }));
 
     /// <summary>
+    /// Whether the lamps on the map may brighten a pass, which the browser does read.
+    ///
+    /// Found by searching the bytes for a value nothing else holds, not by counting the fields
+    /// above: counting is how the index in the JavaScript and the index in the struct come to
+    /// disagree, and a wrong one here would read the sky's blue as a flag and switch the lamps
+    /// off on half the passes.
+    /// </summary>
+    [Fact]
+    public void TheBrowserReadsTheLampFlagFromTheSlotTheStructPutsItIn() =>
+        Assert.Equal(36, FloatIndexOf(new SceneFrameUniforms { LitByLamps = Marker }));
+
+    /// <summary>
     /// Nothing in this struct may be a reference.
     ///
     /// It goes to the card as raw bytes and is walked by index in JavaScript. The first attempt
@@ -59,7 +71,7 @@ public class WebUniformLayoutTests
     /// </summary>
     [Fact]
     public void TheSceneUniformsAreNothingButFloats() =>
-        Assert.Equal(36 * sizeof(float), Unsafe.SizeOf<SceneFrameUniforms>());
+        Assert.Equal(37 * sizeof(float), Unsafe.SizeOf<SceneFrameUniforms>());
 
     /// <summary>
     /// A scene vertex is walked in JavaScript at a stride written out by hand, and every field
@@ -94,7 +106,7 @@ public class WebUniformLayoutTests
     public void TheStructsAreTheSizeTheBrowserExpects()
     {
         Assert.Equal(26 * 4, Unsafe.SizeOf<TileFrameUniforms>());
-        Assert.Equal(36 * 4, Unsafe.SizeOf<SceneFrameUniforms>());
+        Assert.Equal(37 * 4, Unsafe.SizeOf<SceneFrameUniforms>());
     }
 
     /// <summary>

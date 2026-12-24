@@ -105,6 +105,34 @@ public static class UiText
     public const string OverlayTip = "Roads, boundaries and place names drawn over the basemap.";
     public const string BasemapListTip = "Each one names its source and its licence.";
     public const string CityBakedTip = "A district of Amsterdam baked into a file that ships with the sample.";
+    /// <summary>The button that asks OpenStreetMap for the district on screen.</summary>
+    /// <summary>The slider that sets how light the whole map is.</summary>
+    public const string LightLevelTip =
+        "How light the whole map is, from night at the left to full day at the right.\n\n"
+        + "Reaches the ground, the buildings, the relief shading and the cast shadows together, "
+        + "because they are all the same daylight. At the top the sun is back in charge.";
+
+    /// <summary>The floodlight on the view centre.</summary>
+    public const string FloodlightTip =
+        "A lamp standing on the view centre, shining in one direction -- a floodlight, a street "
+        + "light, or the cone a camera can see.\n\n"
+        + "Over and above the sun, which is one direction for the whole world. Turn the light "
+        + "level down first: a floodlight at noon is invisible.";
+
+    /// <summary>Which way the floodlight faces.</summary>
+    public const string FloodlightAimTip =
+        "Which way the floodlight faces, as a compass bearing: 0 north, 90 east.";
+
+    public const string FetchCityTip =
+        "Asks OpenStreetMap, through Overpass, for the buildings and streets in this view, and "
+        + "replaces the baked district with them.\n\n"
+        + "Worth the wait because of what the tags carry: the streamed world buildings have a "
+        + "height and a colour and no building type at all, so what a building is for has to be "
+        + "guessed there from whatever polygon lies over it. OpenStreetMap says outright, and "
+        + "gives the roof shape with it.\n\n"
+        + "Overpass is a free shared service and takes about a minute. The box is clamped to "
+        + "about 2 km around the view centre, because a tilted view reaches the horizon.";
+
     public const string WorldBuildingsTip = "Footprints streamed as vector tiles, so a city exists wherever the source has data.";
     public const string TrafficTip = "Cars and people on the roads that arrive with those same tiles. Needs the streamed buildings.";
     public const string MarkersTip = "Pins that stand on the ground and can be clicked.";

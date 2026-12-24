@@ -74,6 +74,10 @@ var shapes = args.Contains("--shapes");
 var movers = args.Contains("--movers");
 // Mapsui's own vector layers, which arrive through a third sampler the other modes never bind.
 var vectors = args.Contains("--vectors");
+// Lamps standing on the map. The one thing both passes read out of the same place -- the tile
+// pass gets them from three uniform arrays on OpenGL and from set 0 binding 2 on Vulkan -- so
+// the two spellings of the same arithmetic are only held together by comparing them here.
+var lights = args.Contains("--lights");
 // How many textures a frame may upload. The default of eight is there so an arrival burst
 // cannot stall a frame; raising it says how much of a travelling frame that cap is costing,
 // which is the question a dedicated transfer queue would be answering.
@@ -207,6 +211,24 @@ void Configure(TileRidgeEngine engine)
         for (var i = -1; i <= 1; i++)
             engine.Markers.Add(new MapMarker(engine.Camera.CenterX + i * step,
                                              engine.Camera.CenterY + i * step));
+    }
+    if (lights)
+    {
+        // Dusk, or the lamps would be lost in daylight -- and so would a difference between
+        // them. Two, aimed opposite ways and different colours, so a backend that lit only the
+        // first or got the array stride wrong cannot match.
+        engine.SetDaylightForTest(0.15f);
+        engine.Lights.Clear();
+        engine.Lights.Add(new MapLight(
+            engine.Camera.CenterX, engine.Camera.CenterY,
+            HeightMetres: 14, BearingDegrees: 90, TiltDegrees: 25,
+            ConeDegrees: 60, RangeMetres: 500, Intensity: 1.6));
+        engine.Lights.Add(new MapLight(
+            engine.Camera.CenterX, engine.Camera.CenterY,
+            HeightMetres: 14, BearingDegrees: 250, TiltDegrees: 40,
+            ConeDegrees: 100, RangeMetres: 350,
+            Colour: new ShapeColour(0.4f, 0.7f, 1f), Intensity: 1.2));
+        engine.Lights.Enabled = true;
     }
     if (shapes)
     {

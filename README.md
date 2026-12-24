@@ -77,6 +77,16 @@ It takes a slot of its own, so a map can show the road overlay and these at once
 cached, evicted and draped on the terrain exactly as the basemap's are, which also means they are
 flat: a label leans towards the horizon rather than facing the camera.
 
+### A compass rose
+
+```csharp
+var compass = new CompassRoseLayer(engine);                 // keeps itself over the view
+engine.SetVectorSource(new MapsuiVectorSource(compass.Map));
+```
+
+Painted on the ground, so it turns with the bearing and leans with the pitch and its north arrow
+keeps pointing north. `CompassRose.For(camera)` gives the bare features for a layer of your own.
+
 `existingMapsuiMap.UnsupportedLayers()` lists the layers this draws — the ones that would
 otherwise be lost. A tile the source finds nothing in is remembered as empty and never rendered
 again, which is what makes a mostly empty layer cheap and why a change needs
@@ -185,6 +195,23 @@ follow the road centrelines and the terrain under them:
 engine.Scene = CityScene.TryLoad("cities/amsterdam.json");  // null if the file is not there
 engine.ShowMovers = false;                                  // buildings only
 ```
+
+### Fetching a district from OpenStreetMap
+
+```csharp
+var box = OverpassCity.Clamp(south, west, north, east);     // about 2 km, whatever you pass
+var result = await OverpassCity.FetchAsync(http, "Here", box.South, box.West, box.North, box.East);
+if (result.Json.Length > 0)
+{
+    using var stream = OverpassCity.ToStream(result.Json);
+    engine.Scene = CityScene.Load(stream);
+}
+```
+
+Overpass takes about a minute, and what it brings that the streamed tiles cannot is the tags:
+OpenStreetMap's own `building` tag says what each building is for, and `roof:shape` says whether
+its roof is pitched. `result.Classified` counts how many said. The same code bakes the files the
+samples ship (`tools/TileRidge.BakeCity`).
 
 Bake another district with `tools/TileRidge.BakeCity`, which fetches one bounding box from
 Overpass.
@@ -320,6 +347,8 @@ They are shaded by what does cast, though: a tower or a ridge throws its shadow 
 
 ## A camera on the map, and what it sees
 
+![A camera on Robson Square at dusk: the plan view with its coverage wedge lit by the camera's own lamp, and what the camera sees](docs/camera-light.png)
+
 ```csharp
 var pose = new MapCameraPose(x, y, HeightMetres: 8, BearingDegrees: 135,
                              TiltDegrees: 18, FieldOfViewDegrees: 55, RangeMetres: 160);
@@ -355,6 +384,34 @@ engine.Sun.SetTime(DateTimeOffset.UtcNow);
 A real solar position for the date, time and place the camera is over, advancing from the frame
 delta so the rate is the same whatever the frame rate. It drives the light direction, the daylight
 level and, after dark, the lit windows on the facades.
+
+```csharp
+engine.LightLevel = 0.2f;    // how light the whole map is; null hands it back to the sun
+```
+
+Reaches the ground, the buildings, the relief shading and the cast shadows together, because they
+are all the same daylight.
+
+## Lamps on the map
+
+```csharp
+engine.Lights.Add(new MapLight(
+    worldX, worldY, HeightMetres: 6,
+    BearingDegrees: 90,          // compass: 0 north, 90 east
+    TiltDegrees: 25,
+    ConeDegrees: 60, RangeMetres: 80));
+engine.Lights.Enabled = true;
+
+engine.Lights.Add(MapLight.ForCamera(pose, groundMetres));   // the cone a camera can see
+```
+
+Spot lights standing somewhere on the map and shining in one direction: street lights,
+floodlights, or what a camera covers. Placed and aimed the way a real fitting is, so the same
+numbers that describe a camera to `CameraSimulation` describe its light.
+
+They light the ground and the buildings, and only ever add light — so turn `LightLevel` down
+first, or a lamp is lost in daylight. Markers and drawn shapes keep their own colour. Up to four,
+and they do not cast shadows.
 
 ## Facades
 

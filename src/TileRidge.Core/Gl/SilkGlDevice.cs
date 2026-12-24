@@ -647,6 +647,7 @@ public sealed class SilkGlDevice : IGlDevice
         _gl.Uniform1(_program.Uniform("uTexture"), 0);
         _gl.Uniform1(_program.Uniform("uOverlay"), 1);
         _gl.Uniform1(_program.Uniform("uVector"), 2);
+        UploadLights(_program);
         _gl.Uniform1(_program.Uniform("uOpacity"), frame.Opacity);
         _gl.Uniform1(_program.Uniform("uOverlayOpacity"), frame.OverlayOpacity);
         _gl.Uniform1(_program.Uniform("uVectorOpacity"), frame.VectorOpacity);
@@ -793,6 +794,42 @@ public sealed class SilkGlDevice : IGlDevice
         return count;
     }
 
+    // Three vec4 a light, flat, so the whole array goes up in three calls rather than twelve.
+    private readonly float[] _lightPos = new float[LightShaders.Capacity * 4];
+    private readonly float[] _lightDir = new float[LightShaders.Capacity * 4];
+    private readonly float[] _lightCol = new float[LightShaders.Capacity * 4];
+    private int _lightCount;
+
+    /// <inheritdoc/>
+    public void SetLights(ReadOnlySpan<GpuLight> lights)
+    {
+        _lightCount = Math.Min(lights.Length, LightShaders.Capacity);
+        for (var i = 0; i < _lightCount; i++)
+        {
+            var l = lights[i];
+            _lightPos[i * 4 + 0] = l.X; _lightPos[i * 4 + 1] = l.Y;
+            _lightPos[i * 4 + 2] = l.Z; _lightPos[i * 4 + 3] = l.RangeUnits;
+            _lightDir[i * 4 + 0] = l.DirX; _lightDir[i * 4 + 1] = l.DirY;
+            _lightDir[i * 4 + 2] = l.DirZ; _lightDir[i * 4 + 3] = l.CosOuter;
+            _lightCol[i * 4 + 0] = l.R; _lightCol[i * 4 + 1] = l.G;
+            _lightCol[i * 4 + 2] = l.B; _lightCol[i * 4 + 3] = l.CosInner;
+        }
+    }
+
+    private unsafe void UploadLights(ShaderProgram? program)
+    {
+        if (program is null) return;
+        var count = program.Uniform("uLightCount");
+        // A program built before this existed, or one the optimiser stripped them out of
+        // because the count is a compile-time nothing, reports -1 and wants nothing uploaded.
+        if (count < 0) return;
+        _gl.Uniform1(count, _lightCount);
+        if (_lightCount == 0) return;
+        fixed (float* p = _lightPos) _gl.Uniform4(program.Uniform("uLightPos"), (uint)_lightCount, p);
+        fixed (float* p = _lightDir) _gl.Uniform4(program.Uniform("uLightDirCone"), (uint)_lightCount, p);
+        fixed (float* p = _lightCol) _gl.Uniform4(program.Uniform("uLightColour"), (uint)_lightCount, p);
+    }
+
     public unsafe int DrawScene(in SceneFrameUniforms frame, ReadOnlySpan<SceneDrawRecord> draws)
     {
         if (_sceneProgram is null || draws.Length == 0) return 0;
@@ -817,10 +854,12 @@ public sealed class SilkGlDevice : IGlDevice
         _gl.Uniform1(_uUnitsPerMetre, frame.UnitsPerMetre);
         _gl.Uniform1(_uGroundUnits, frame.GroundUnitsPerMetre);
         _gl.Uniform3(_uLightDir, frame.LightX, frame.LightY, frame.LightZ);
+        UploadLights(_sceneProgram);
         _gl.Uniform1(_uFadeStart, frame.FadeStart);
         _gl.Uniform1(_uFadeEnd, frame.FadeEnd);
         _gl.Uniform1(_uBaseShade, frame.BaseShadeMetres);
         _gl.Uniform1(_uSceneDaylight, frame.Daylight);
+        _gl.Uniform1(_sceneProgram.Uniform("uLitByLamps"), frame.LitByLamps);
 
         if (_uStylePalette >= 0 && _stylePalette is not null)
         {

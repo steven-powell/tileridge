@@ -52,13 +52,39 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
     private GpuBuffer _stylePaletteUbo;
 
     /// <summary>
-    /// Eight vec4 of palette, which is what std140 makes of eight rgb entries, and two more:
-    /// where the eye is with the reflection strength, and the colour behind the map.
+    /// Eight vec4 of palette, which is what std140 makes of eight rgb entries, then two more --
+    /// where the eye is with the reflection strength, and the colour behind the map -- then the
+    /// map lights: one vec4 holding how many there are, and three vec4 for each of four.
     ///
-    /// Those three live here rather than in the push block because that block is already at
-    /// 128 bytes, the limit every Vulkan implementation guarantees.
+    /// All of it lives here rather than in the push block because that block is already at
+    /// 128 bytes, the limit every Vulkan implementation guarantees. The tile pipeline shares
+    /// this layout, which is what lets the ground read the same lights the buildings do.
     /// </summary>
-    private const int SceneExtraVec4s = 10;
+    /// <inheritdoc/>
+    public unsafe void SetLights(ReadOnlySpan<GpuLight> lights)
+    {
+        if (_stylePaletteUbo.Mapped == 0) return;
+        var dst = (float*)_stylePaletteUbo.Mapped;
+        var count = Math.Min(lights.Length, TileRidge.Rendering.LightShaders.Capacity);
+        // Written even when it is zero: this is how the lights are switched off again.
+        dst[LightCountFloat] = count;
+        for (var i = 0; i < count; i++)
+        {
+            var l = lights[i];
+            var at = LightsFloat + i * 12;
+            dst[at + 0] = l.X;    dst[at + 1] = l.Y;    dst[at + 2] = l.Z;    dst[at + 3] = l.RangeUnits;
+            dst[at + 4] = l.DirX; dst[at + 5] = l.DirY; dst[at + 6] = l.DirZ; dst[at + 7] = l.CosOuter;
+            dst[at + 8] = l.R;    dst[at + 9] = l.G;    dst[at + 10] = l.B;   dst[at + 11] = l.CosInner;
+        }
+    }
+
+    private const int SceneExtraVec4s = 23;
+
+    /// <summary>Float index of the light count in that buffer: eight palette, eye, sky.</summary>
+    private const int LightCountFloat = (8 + 1 + 1) * 4;
+
+    /// <summary>Float index of the first light's first vec4.</summary>
+    private const int LightsFloat = LightCountFloat + 4;
     private const ulong StylePaletteBytes = SceneExtraVec4s * 4 * sizeof(float);
 
     /// <summary>
@@ -175,6 +201,15 @@ public sealed unsafe partial class VulkanGlDevice : IGlDevice
         // bytes anyway, and a packed vec3 array would read every colour but the first wrong.
         _stylePaletteUbo = _alloc.CreateBuffer(StylePaletteBytes, BufferUsageFlags.UniformBufferBit,
             MemoryPropertyFlags.HostVisibleBit | MemoryPropertyFlags.HostCoherentBit);
+
+        // Zeroed, or the tile pass reads whatever the allocation held and lights the ground from
+        // nowhere. SetLights only writes the count when there are lights to write, by design:
+        // a map with none should cost nothing a frame.
+        unsafe
+        {
+            if (_stylePaletteUbo.Mapped != 0)
+                new Span<float>((void*)_stylePaletteUbo.Mapped, (int)(StylePaletteBytes / sizeof(float))).Clear();
+        }
 
         var poolSizes = stackalloc DescriptorPoolSize[2]
         {

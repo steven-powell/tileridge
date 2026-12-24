@@ -303,17 +303,20 @@ internal static partial class Program
         if (!on)
         {
             _view.Engine.ClearVectorSource();
+            _compass?.Dispose();
+            _compass = null;
             return 0;
         }
 
-        var map = new Mapsui.Map();
-        map.Layers.Add(new Mapsui.Layers.MemoryLayer("demo")
-        {
-            Features = TileRidge.Samples.DemoVectorFeatures.For(_view.Engine.Camera),
-        });
-        _view.Engine.SetVectorSource(new MapsuiVectorSource(map));
-        return map.UnsupportedLayers().Count;
+        // The layer rather than the bare features: Mapsui walks a Features sequence once, when
+        // it is set, so a rose handed over directly would stay where the camera was.
+        _compass?.Dispose();
+        _compass = new TileRidge.Overlays.CompassRoseLayer(_view.Engine);
+        _view.Engine.SetVectorSource(new MapsuiVectorSource(_compass.Map));
+        return _compass.Map.UnsupportedLayers().Count;
     }
+
+    private static TileRidge.Overlays.CompassRoseLayer? _compass;
 
     /// <summary>Drops the sample's own demonstration pins and reports how many. Driven by the page.</summary>
     [JSExport]
@@ -388,6 +391,42 @@ internal static partial class Program
         };
         _view.Engine.Weather.Intensity = intensity;
         return _view.Engine.Weather.ParticleCount;
+    }
+
+    /// <summary>
+    /// Dusk with a floodlight on the view centre, or back to daylight with none.
+    ///
+    /// Both together, because either alone shows nothing: a lamp at noon is invisible, and dusk
+    /// on its own is only a dark map. Returns how many lamps the next frame will read.
+    /// </summary>
+    [JSExport]
+    internal static int SetFloodlight(bool on)
+    {
+        if (_view is null) return 0;
+        var engine = _view.Engine;
+        engine.Lights.Clear();
+        if (!on)
+        {
+            engine.Lights.Enabled = false;
+            engine.LightLevel = null;
+            engine.InvalidateNow();
+            return 0;
+        }
+
+        engine.LightLevel = 0.15f;
+        var metres = TileRidge.Terrain.MercatorElevation.UnitsPerMetre(engine.Camera.CenterY);
+        var range = engine.Camera.Resolution
+                  * Math.Min(engine.Camera.Width, engine.Camera.Height) * 0.45 / Math.Max(metres, 1e-9);
+        engine.Lights.Add(new TileRidge.Scene.MapLight(
+            engine.Camera.CenterX, engine.Camera.CenterY,
+            HeightMetres: Math.Max(range * 0.08, 8),
+            BearingDegrees: 90, TiltDegrees: 30,
+            ConeDegrees: 70, RangeMetres: Math.Max(range, 40),
+            Intensity: 1.8,
+            GroundMetres: engine.GroundMetresAt(engine.Camera.CenterX, engine.Camera.CenterY) ?? 0));
+        engine.Lights.Enabled = true;
+        engine.InvalidateNow();
+        return engine.Lights.Count;
     }
 
     [JSExport]

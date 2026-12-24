@@ -252,6 +252,19 @@ export function wireWeather() {
   };
 }
 
+// Dusk and a floodlight together, because neither alone shows anything.
+export function wireFloodlight() {
+  const b = document.getElementById('tileridge-floodlight');
+  if (!b) return;
+  let on = false;
+  b.onclick = () => {
+    on = !on;
+    const count = exports?.Program.SetFloodlight(on);
+    b.classList.toggle('on', on);
+    b.textContent = on ? `Floodlight: dusk (${count ?? 0})` : 'Floodlight: off';
+  };
+}
+
 export function wireTrees() {
   const b = document.getElementById('tileridge-trees');
   if (!b) return;

@@ -60,6 +60,18 @@ public interface IGlDevice : IDisposable
     int QueryDepthBits(int framebuffer);
 
     /// <summary>
+    /// The lamps standing on the map for this frame, read by both the tile pass and the scene
+    /// pass so the ground and the buildings agree about where the light falls.
+    ///
+    /// Set once a frame rather than carried in either pass's uniforms: both need the same
+    /// values, and both of those structs are read as a flat run of floats by at least one
+    /// backend, where twelve more floats a light is exactly the kind of thing that drifts.
+    ///
+    /// An empty span means none, and then every pass draws what it always drew.
+    /// </summary>
+    void SetLights(ReadOnlySpan<GpuLight> lights);
+
+    /// <summary>
     /// Takes the optional graphics-card features for this frame, on the thread owning the context.
     ///
     /// Called before <see cref="BeginFrame"/> every frame rather than on change, because the

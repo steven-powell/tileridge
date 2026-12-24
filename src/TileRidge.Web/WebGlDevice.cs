@@ -297,6 +297,26 @@ public sealed class WebGlDevice : IGlDevice
 
     private float _facadeSent = -1;
 
+    /// <inheritdoc/>
+    public void SetLights(ReadOnlySpan<GpuLight> lights)
+    {
+        // Twelve floats a light, flat, in the order the three vec4 are declared in. Packed here
+        // rather than marshalled as a struct array: the interop takes a byte view and nothing
+        // else, and a run of floats is the one shape both sides can agree on without a layout
+        // attribute on one side and an offset table on the other.
+        var count = Math.Min(lights.Length, Rendering.LightShaders.Capacity);
+        var flat = new float[count * GpuLight.Floats];
+        for (var i = 0; i < count; i++)
+        {
+            var l = lights[i];
+            var at = i * GpuLight.Floats;
+            flat[at + 0] = l.X;    flat[at + 1] = l.Y;    flat[at + 2] = l.Z;    flat[at + 3] = l.RangeUnits;
+            flat[at + 4] = l.DirX; flat[at + 5] = l.DirY; flat[at + 6] = l.DirZ; flat[at + 7] = l.CosOuter;
+            flat[at + 8] = l.R;    flat[at + 9] = l.G;    flat[at + 10] = l.B;   flat[at + 11] = l.CosInner;
+        }
+        WebGlInterop.SetLights(MemoryMarshal.AsBytes(flat.AsSpan()), count);
+    }
+
     public void SetStylePalette(ReadOnlySpan<float> rgb)
     {
         _stylePalette = rgb.ToArray();

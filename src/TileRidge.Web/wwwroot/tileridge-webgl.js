@@ -237,6 +237,7 @@ export function createResources(vsSrc, fsSrc, gridData, indexData, stride) {
   for (const name of ['uTileRect','uColorUv','uOverlayUv','uViewProj','uUnitsPerMetre','uSkirtDepth',
                       'uBaseHeight','uFadeStart','uFadeEnd','uTexture','uOverlay','uOpacity',
                       'uOverlayOpacity','uLightDir','uHillshade','uDaylight',
+                      'uLightPos','uLightDirCone','uLightColour','uLightCount',
                       'uVector','uVectorUv','uVectorOpacity'])
     u[name] = gl.getUniformLocation(program, name);
   return 1;
@@ -381,6 +382,7 @@ export function drawTiles(frame, tiles, count) {
   gl.uniformMatrix4fv(u.uViewProj, false, f.subarray(0, 16));
   gl.uniform1f(u.uOpacity, f[16]);
   gl.uniform1f(u.uOverlayOpacity, f[17]);
+  uploadLights(u);
   gl.uniform1f(u.uHillshade, f[18]);
   gl.uniform3f(u.uLightDir, f[19], f[20], f[21]);
   gl.uniform1f(u.uFadeStart, f[22]);
@@ -512,6 +514,7 @@ export function createSceneProgram(vsSrc, fsSrc) {
   sceneVao = gl.createVertexArray();
   for (const n of ['uViewProj', 'uAnchor', 'uUnitsPerMetre', 'uGroundUnitsPerMetre',
                    'uLightDir', 'uFadeStart', 'uFadeEnd', 'uBaseShadeMetres', 'uDaylight',
+                   'uLightPos', 'uLightDirCone', 'uLightColour', 'uLightCount', 'uLitByLamps',
                    'uStylePalette', 'uStyleColouring', 'uFacadeDetail',
                    'uEye', 'uReflections', 'uSky']) {
     su[n] = gl.getUniformLocation(p, n);
@@ -524,6 +527,39 @@ export function createSceneProgram(vsSrc, fsSrc) {
 
 export function setFacadeDetail(strength) {
   facadeDetail = strength;
+}
+
+let mapLights = new Float32Array(0);
+let mapLightCount = 0;
+
+export function setLights(lights, count) {
+  // Bytes on the wire, floats here, same as the palette.
+  mapLights = new Float32Array(lights.slice().buffer);
+  mapLightCount = count;
+}
+
+// Three vec4 a light, uploaded into whichever program is current. A program built before the
+// lights existed reports null for every one of these and is left alone.
+function uploadLights(u) {
+  if (!u || u.uLightCount === null || u.uLightCount === undefined) return;
+  gl.uniform1i(u.uLightCount, mapLightCount);
+  if (mapLightCount === 0) return;
+  const n = mapLightCount;
+  const pos = new Float32Array(n * 4);
+  const dir = new Float32Array(n * 4);
+  const col = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) {
+    const at = i * 12;
+    pos[i * 4] = mapLights[at]; pos[i * 4 + 1] = mapLights[at + 1];
+    pos[i * 4 + 2] = mapLights[at + 2]; pos[i * 4 + 3] = mapLights[at + 3];
+    dir[i * 4] = mapLights[at + 4]; dir[i * 4 + 1] = mapLights[at + 5];
+    dir[i * 4 + 2] = mapLights[at + 6]; dir[i * 4 + 3] = mapLights[at + 7];
+    col[i * 4] = mapLights[at + 8]; col[i * 4 + 1] = mapLights[at + 9];
+    col[i * 4 + 2] = mapLights[at + 10]; col[i * 4 + 3] = mapLights[at + 11];
+  }
+  gl.uniform4fv(u.uLightPos, pos);
+  gl.uniform4fv(u.uLightDirCone, dir);
+  gl.uniform4fv(u.uLightColour, col);
 }
 
 export function setStylePalette(rgb) {
@@ -595,6 +631,9 @@ export function drawScene(frame, draws, count) {
   gl.uniform2f(su.uAnchor, f[16], f[17]);
   gl.uniform1f(su.uUnitsPerMetre, f[18]);
   gl.uniform1f(su.uGroundUnitsPerMetre, f[19]);
+  uploadLights(su);
+  // Appended last in SceneFrameUniforms; WebUniformLayoutTests pins the index.
+  gl.uniform1f(su.uLitByLamps, f[36]);
   gl.uniform3f(su.uLightDir, f[20], f[21], f[22]);
   gl.uniform1f(su.uFadeStart, f[23]);
   gl.uniform1f(su.uFadeEnd, f[24]);

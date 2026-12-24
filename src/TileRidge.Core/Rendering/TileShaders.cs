@@ -27,6 +27,7 @@ public static class TileShaders
         out vec2 vVectorUv;
         out vec3 vNormal;
         out float vFade;
+        out vec3 vWorld;          // map units from the view centre, z up: what a map light is in
         void main()
         {
             vec2 world = uTileRect.xy + aGrid.xy * uTileRect.zw;
@@ -47,6 +48,7 @@ public static class TileShaders
             vNormal = vec3(-slope, 1.0);
             float d = length(world);
             vFade = 1.0 - clamp((d - uFadeStart) / max(uFadeEnd - uFadeStart, 1.0), 0.0, 1.0);
+            vWorld = vec3(world, h);
             gl_Position = uViewProj * vec4(world, h, 1.0);
         }
         """;
@@ -57,6 +59,7 @@ public static class TileShaders
         in vec2 vVectorUv;
         in vec3 vNormal;
         in float vFade;
+        in vec3 vWorld;
         uniform sampler2D uTexture;
         uniform sampler2D uOverlay;
         uniform sampler2D uVector;    // Mapsui's own vector layers, drawn by Mapsui into tiles
@@ -66,6 +69,7 @@ public static class TileShaders
         uniform vec3 uLightDir;       // world space, unit length, surface towards the light
         uniform float uHillshade;     // 0 = off, 1 = full
         uniform float uDaylight;      // 1 by day, 0 at night
+        """ + "\n" + TileRidge.Rendering.LightShaders.Common + "\n" + """
         out vec4 fragColor;
         void main()
         {
@@ -109,6 +113,11 @@ public static class TileShaders
         // reads 0.20 by day, 0.34 at mid-twilight and 0.13 at night. Mixing between full-strength
         // day and flat night cannot leave that range.
             rgb = mix(c.rgb * vec3(0.10, 0.12, 0.18), rgb, uDaylight);
+
+            // Lamps standing on the map, after the night tint because that is what they are for:
+            // a floodlight is worth having at dusk and pointless at noon. Before the overlays,
+            // because a road label is a drawing on the map rather than ground to be lit.
+            rgb += c.rgb * mapLights(vWorld, normalize(vNormal));
 
             vec4 o = texture(uOverlay, vOverlayUv) * uOverlayOpacity;
             rgb = rgb * (1.0 - o.a) + o.rgb;

@@ -879,6 +879,8 @@ public class MainWindow : Window
             // Required whenever the streamed buildings are on screen: the footprints are
             // OpenStreetMap's, under ODbL, served by OpenFreeMap.
             if (_map.Engine.BuildingTiles.HasSource) parts.Add(BuildingSources.OpenFreeMapAttribution);
+            // A baked or fetched district is OpenStreetMap's too, under the same licence.
+            else if (_map.Engine.Scene is not null) parts.Add(TileRidge.Scene.OverpassCity.Attribution);
             _attribution.Text = string.Join("  |  ", parts);
         }
         UpdateAttribution();

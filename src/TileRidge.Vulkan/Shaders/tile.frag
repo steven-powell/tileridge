@@ -36,6 +36,49 @@ layout(push_constant) uniform TilePush {
 } tile;
 #endif
 
+// The layout has always carried this binding -- the tile and scene pipelines share one -- and
+// until the map lights there was nothing in it the ground needed. Declared now because a
+// floodlight shines on the ground before it shines on anything else.
+layout(set = 0, binding = 2) uniform ScenePalette {
+    vec4 colours[8];
+    vec4 eye;             // xyz where the eye is in world space, w the reflection strength
+    vec4 sky;             // rgb behind the map, which a reflection off glass must agree with
+    vec4 lightCount;      // x = how many map lights are set
+    vec4 lights[12];      // three a light: xyz+range, dir+cosOuter, rgb+cosInner
+} palette;
+
+// The lamps standing on the map. Same arithmetic as LightShaders.Common, which the GL and WebGL
+// backends compile; this is the Vulkan spelling of it, reading one buffer rather than three
+// uniform arrays. The two have to agree, so a render check compares the backends with lights on.
+vec3 mapLights(vec3 world, vec3 n)
+{
+    int count = int(palette.lightCount.x);
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 4; i++)
+    {
+        if (i >= count) break;
+        vec4 lpos = palette.lights[i * 3 + 0];
+        vec4 ldir = palette.lights[i * 3 + 1];
+        vec4 lcol = palette.lights[i * 3 + 2];
+
+        vec3 toFrag = world - lpos.xyz;
+        float range = lpos.w;
+        float dist = length(toFrag);
+        if (dist > range || dist < 1e-5) continue;
+
+        vec3 L = toFrag / dist;
+        float cone = smoothstep(ldir.w, lcol.w, dot(L, ldir.xyz));
+        if (cone <= 0.0) continue;
+
+        // Eased, not squared. See LightShaders.Common, which this is the Vulkan spelling of.
+        float t = 1.0 - dist / range;
+        float fall = t * t * (3.0 - 2.0 * t);
+        float lambert = max(dot(n, -L), 0.0);
+        sum += lcol.rgb * cone * fall * (0.35 + 0.65 * lambert);
+    }
+    return sum;
+}
+
 layout(set = 1, binding = 0) uniform sampler2D uTexture;
 layout(set = 1, binding = 1) uniform sampler2D uOverlay;
 layout(set = 1, binding = 2) uniform sampler2D uVector;
@@ -121,6 +164,10 @@ void main()
     // reads 0.20 by day, 0.34 at mid-twilight and 0.13 at night. Mixing between full-strength
     // day and flat night cannot leave that range.
     rgb = mix(c.rgb * vec3(0.10, 0.12, 0.18), rgb, frame.shadow.w);
+
+    // Lamps standing on the map, after the night tint because that is what they are for, and
+    // before the overlays because a road label is a drawing on the map rather than ground.
+    rgb += c.rgb * mapLights(vWorld, normalize(vNormal));
 
     // Shade the basemap before the roads go on, so labels stay legible on dark slopes. The
     // overlay is premultiplied, so fading it scales colour and coverage together.

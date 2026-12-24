@@ -108,6 +108,11 @@ public static class SceneShaders
         /// 1 by day, 0 at night. Markers pass 1 so a pin keeps its colour after dark.
         uniform float uDaylight;
 
+        /// 1 where the lamps on the map may brighten this, 0 where they may not. Pins and drawn
+        /// shapes pass 0: they are annotation, not ground.
+        uniform float uLitByLamps;
+        """ + "\n" + TileRidge.Rendering.LightShaders.Common + "\n" + """
+
         out vec4 fragColor;
 
         // A cheap, stable hash. Used per window pane, so it has to give the same answer for the
@@ -410,7 +415,11 @@ public static class SceneShaders
             vec3 night = vColor * 0.42 * vec3(0.10, 0.12, 0.18) * cityFloor;
             // Lit windows are added after the night mix: they are light coming out of the
             // building rather than sunlight falling on it.
-            fragColor = vec4(mix(night, surface, uDaylight) + glow, vFade * vAlpha);
+            //
+            // Lamps standing on the map go on after the night mix for the same reason, and tint
+            // by the surface's own colour so a floodlit red wall stays red.
+            vec3 lamps = vColor * mapLights(vWorld, normalize(vNormal)) * uLitByLamps;
+            fragColor = vec4(mix(night, surface, uDaylight) + glow + lamps, vFade * vAlpha);
         }
         """;
 }

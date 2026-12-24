@@ -434,9 +434,13 @@ public sealed unsafe partial class VulkanGlDevice
             // The offset is along the surface normal here, so it is a horizontal step out of a
             // wall rather than a lift off the ground, and it has to stay well under the gap
             // between neighbouring buildings or a tower stops shadowing the one beside it.
+            // w was the push block's one spare float. It carries whether the lamps on the map
+            // may brighten this pass, which has to be per pass rather than frame-wide: the
+            // marker and shape passes switch them off, and the buffer the other frame-wide
+            // values live in is shared by every pass of the frame.
             Shadow = new Vector4(ShadowsThisFrame && frame.ReceivesShadows > 0f ? _shadowStrength : 0f,
                                  SceneShadowOffsetMetres * MathF.Max(frame.UnitsPerMetre, 1e-6f),
-                                 frame.FadeEnd * 1.5f, 0f),
+                                 frame.FadeEnd * 1.5f, frame.LitByLamps),
         };
         // Whether to colour by style rides in the first palette entry's unused w, rather than
         // costing another binding or the one spare float in a push block already at the limit.

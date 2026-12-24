@@ -1143,6 +1143,8 @@ static List<string> Attribution(
     // Required whenever the streamed buildings are on screen: the footprints are
     // OpenStreetMap's, under ODbL, served by OpenFreeMap.
     if (engine.BuildingTiles.HasSource) parts.Add(BuildingSources.OpenFreeMapAttribution);
+    // A baked district is OpenStreetMap's too, under the same licence.
+    else if (engine.Scene is not null) parts.Add(TileRidge.Scene.OverpassCity.Attribution);
     // Whatever the tree models ask for. Most free model packs are CC BY, which wants the author
     // named wherever the work is shown — and a frame with a thousand of their trees in it is
     // the work being shown. Taken from each file's own asset.copyright.

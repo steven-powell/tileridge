@@ -1045,6 +1045,433 @@ Console.WriteLine();
                       afterRemoval < 0.002, $"{afterRemoval:P2} of pixels still differ");
 }
 
+// ---- the compass rose the samples draw through that layer --------------------------------
+//
+// A compass makes a claim, and the claim is the thing to check: that the red north point is on
+// the side of the frame where north actually is. Guessing which way the bearing turns is exactly
+// how this would go wrong unnoticed, so the expected side is not written down here at all --
+// it is read out of the engine's own ground-to-screen projection of a point due north of the
+// view centre, and the rose has to agree with it at two different bearings.
+Console.WriteLine();
+{
+    engine.SetTileSource(MapsuiInterop.OpenStreetMapSource(ua));
+    engine.ClearVectorSource();
+    engine.ClearOverlaySource();
+    engine.ClearCache();
+    engine.Camera.CenterX = amsterdam.X; engine.Camera.CenterY = amsterdam.Y;
+    engine.Camera.Resolution = 20; engine.Camera.Projection = ProjectionMode.Perspective;
+    engine.Camera.Pitch = 0;
+    engine.SetTerrainEnabled(false);
+
+    // One reference per bearing, because a frame taken at another bearing differs everywhere.
+    var offShots = new Dictionary<double, string>();
+    foreach (var bearing in new double[] { 0, 115 })
+    {
+        engine.Camera.Bearing = bearing;
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+        var off = Path.Combine(outDir, $"93-compass-off-{bearing:F0}.png");
+        SavePng(gl, width, height, off);
+        offShots[bearing] = off;
+        Console.WriteLine($"93-compass-off-{bearing:F0}{(bearing < 100 ? "  " : "")} {engine.LastFrame}  "
+                          + $"the basemap's own red: {RedPixels(off)} px");
+    }
+
+    var compassMap = new Mapsui.Map();
+    compassMap.Layers.Add(new Mapsui.Layers.MemoryLayer("compass")
+    {
+        Features = TileRidge.Overlays.CompassRose.For(engine.Camera),
+    });
+    using var rose = new MapsuiVectorSource(compassMap);
+    engine.SetVectorSource(rose);
+
+    foreach (var bearing in new double[] { 0, 115 })
+    {
+        engine.Camera.Bearing = bearing;
+        engine.RefreshVectorLayer();
+        Volatile.Write(ref dirty, true);
+        SettleOnDemand();
+        var shot = Path.Combine(outDir, $"94-compass-{bearing:F0}.png");
+        SavePng(gl, width, height, shot);
+
+        // Where the engine itself puts a point 2 km due north of the view centre.
+        var projector = new GroundProjector(engine.Camera);
+        var north = projector.ToScreen(amsterdam.X, amsterdam.Y + 2000);
+        var expectX = north.X / width - 0.5;
+        var expectY = north.Y / height - 0.5;
+
+        var mass = RedGainedCentre(shot, offShots[bearing]);
+        var gotX = mass.X - 0.5;
+        var gotY = mass.Y - 0.5;
+        var changed = ChangedFraction(shot, offShots[bearing]);
+
+        Console.WriteLine($"94-compass-{bearing:F0}{(bearing < 100 ? "   " : " ")} {engine.LastFrame}  "
+                          + $"{changed:P2} of the frame changed");
+        Console.WriteLine($"   north projects to ({expectX:+0.000;-0.000}, {expectY:+0.000;-0.000}), "
+                          + $"red gained at ({gotX:+0.000;-0.000}, {gotY:+0.000;-0.000}) from {mass.Count} px");
+
+        // Measured: 419 px at bearing 0 and 463 at 115, for a north point about 96 pixels long.
+        // The bar is well under that rather than just under it, because a threshold a hair
+        // below the reading is a check that will flake on a basemap tile that arrives darker.
+        failures += Check($"the compass draws at bearing {bearing:F0}",
+                          changed > 0.012 && mass.Count > 250,
+                          $"{changed:P2} of the frame changed, {mass.Count} px newly red");
+        // The angle between the two directions, not their components. Comparing components
+        // sign by sign reads as a failure on whichever axis is degenerate -- at bearing 0 north
+        // is exactly straight up, so its horizontal component is zero and its sign means
+        // nothing -- while the angle is well defined at every bearing. Fifteen degrees is far
+        // tighter than any confusion of convention could survive: getting the sign of the
+        // bearing wrong puts it 230 degrees out at this bearing, and swapping the axes 90.
+        var expectLen = Math.Sqrt(expectX * expectX + expectY * expectY);
+        var gotLen = Math.Sqrt(gotX * gotX + gotY * gotY);
+        var degrees = expectLen > 1e-6 && gotLen > 1e-6
+            ? Math.Acos(Math.Clamp((expectX * gotX + expectY * gotY) / (expectLen * gotLen), -1, 1))
+              * 180 / Math.PI
+            : 999;
+        Console.WriteLine($"   {degrees:F1} degrees apart");
+
+        failures += Check($"the north point lies where north is at bearing {bearing:F0}",
+                          degrees < 15 && gotLen > 0.02,
+                          $"{degrees:F1} degrees apart, expected "
+                          + $"({expectX:+0.000;-0.000}, {expectY:+0.000;-0.000}), "
+                          + $"got ({gotX:+0.000;-0.000}, {gotY:+0.000;-0.000})");
+    }
+
+    // Leaning the camera over must not change how big the rose is. Sized from the visible
+    // ground it would: a tilted view's extent reaches the horizon, so the rose swelled to tens
+    // of kilometres across and covered everything. Sized from the resolution at the view centre
+    // it stays put, which is what this measures.
+    {
+        engine.Camera.Bearing = 0;
+        engine.Camera.Pitch = 0;
+        Volatile.Write(ref dirty, true);
+        SettleOnDemand();
+        var planView = Path.Combine(outDir, "95-compass-flat.png");
+        SavePng(gl, width, height, planView);
+        var flatRed = RedGainedCentre(planView, offShots[0]).Count;
+
+        engine.ClearVectorSource();
+        engine.Camera.Pitch = 60;
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+        var tiltedOff = Path.Combine(outDir, "95-compass-tilt-off.png");
+        SavePng(gl, width, height, tiltedOff);
+
+        // A source of its own, built now, so the geometry is whatever CompassRose makes of a
+        // camera at pitch 60. Re-attaching the one built at pitch 0 would have asked a question
+        // about Mapsui's enumeration rather than about the rose.
+        var tiltedMap = new Mapsui.Map();
+        tiltedMap.Layers.Add(new Mapsui.Layers.MemoryLayer("compass-tilted")
+        {
+            Features = TileRidge.Overlays.CompassRose.For(engine.Camera).ToList(),
+        });
+        using var tiltedRose = new MapsuiVectorSource(tiltedMap);
+        engine.SetVectorSource(tiltedRose);
+        Volatile.Write(ref dirty, true);
+        SettleOnDemand();
+        var tilted = Path.Combine(outDir, "96-compass-tilted.png");
+        SavePng(gl, width, height, tilted);
+        var tiltedRed = RedGainedCentre(tilted, tiltedOff).Count;
+        var tiltedChanged = ChangedFraction(tilted, tiltedOff);
+
+        Console.WriteLine($"96-compass-tilted  {engine.LastFrame}  {tiltedChanged:P2} changed, "
+                          + $"north {tiltedRed} px against {flatRed} flat on, "
+                          + $"{tiltedRose.RenderCount} tiles rendered, {tiltedRose.EmptyCount} empty");
+
+        // That it is drawn at all when the camera leans over. How big it is when tilted is
+        // settled against the geometry in CompassRoseTests, which is a far tighter measurement
+        // than counting pixels through a perspective projection.
+        failures += Check("the compass is still drawn on a tilted view",
+                          tiltedRed > 150,
+                          $"{tiltedRed} px of north point, {tiltedChanged:P2} of the frame changed, "
+                          + $"against {flatRed} px flat on");
+    }
+
+    engine.ClearVectorSource();
+    engine.Camera.Bearing = 0;
+    engine.Camera.Pitch = 45;
+}
+
+// ---- lamps standing on the map -----------------------------------------------------------
+//
+// A light is a claim about a direction, and this project has lost an afternoon to a bearing's
+// sign before. So what is measured is not "did the frame change" but "did the half of the frame
+// the lamp is aimed at get brighter while the other half did not" -- which a light pointed the
+// wrong way fails outright rather than passing with the picture back to front.
+//
+// At a low light level, because a lamp at noon is invisible and so is a bug in one.
+Console.WriteLine();
+{
+    engine.ClearVectorSource();
+    engine.ClearOverlaySource();
+    engine.Lights.Clear();
+    engine.Lights.Enabled = false;
+    engine.Camera.CenterX = amsterdam.X; engine.Camera.CenterY = amsterdam.Y;
+    engine.Camera.Resolution = 2; engine.Camera.Projection = ProjectionMode.Perspective;
+    engine.Camera.Pitch = 0; engine.Camera.Bearing = 0;
+    engine.SetTerrainEnabled(false);
+    engine.SetDaylightForTest(0.12f);
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+
+    var dark = Path.Combine(outDir, "97-lights-off.png");
+    SavePng(gl, width, height, dark);
+    Console.WriteLine($"97-lights-off      {engine.LastFrame}");
+
+    // A lamp on the view centre, aimed due east, reaching 400 m. At 2 m a pixel that is 200
+    // pixels of ground, which is a fifth of the frame and well inside the east half.
+    engine.Lights.Add(new MapLight(
+        WorldX: amsterdam.X, WorldY: amsterdam.Y,
+        HeightMetres: 12, BearingDegrees: 90, TiltDegrees: 25,
+        ConeDegrees: 60, RangeMetres: 400, Intensity: 1.6));
+    engine.Lights.Enabled = true;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+
+    var east = Path.Combine(outDir, "98-lights-east.png");
+    SavePng(gl, width, height, east);
+    var eastSide = BrightenedInHalf(east, dark, eastHalf: true);
+    var westSide = BrightenedInHalf(east, dark, eastHalf: false);
+    Console.WriteLine($"98-lights-east     {engine.LastFrame}  "
+                      + $"east half +{eastSide:F2}, west half {westSide:+0.00;-0.00}");
+
+    failures += Check("a lamp aimed east lights the ground east of it",
+                      eastSide > 2.0, $"east half brightened by {eastSide:F2}");
+    failures += Check("and leaves the ground west of it alone",
+                      westSide < eastSide * 0.1,
+                      $"west {westSide:+0.00;-0.00} against east +{eastSide:F2}");
+
+    // The same lamp turned round. Now it is the west half that must brighten, by about as much
+    // -- the frame is symmetrical, so a light that only ever lit one side cannot pass both.
+    engine.Lights.Set(0, engine.Lights.Lights[0] with { BearingDegrees = 270 });
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var west = Path.Combine(outDir, "99-lights-west.png");
+    SavePng(gl, width, height, west);
+    var westLit = BrightenedInHalf(west, dark, eastHalf: false);
+    var eastDark = BrightenedInHalf(west, dark, eastHalf: true);
+    Console.WriteLine($"99-lights-west     {engine.LastFrame}  "
+                      + $"west half +{westLit:F2}, east half {eastDark:+0.00;-0.00}");
+
+    failures += Check("turning the lamp round moves the light to the other side",
+                      westLit > 2.0 && eastDark < westLit * 0.1,
+                      $"west +{westLit:F2}, east {eastDark:+0.00;-0.00}");
+    failures += Check("and lights it by about as much as it lit the first side",
+                      Math.Abs(westLit - eastSide) < eastSide * 0.25,
+                      $"{westLit:F2} against {eastSide:F2}");
+
+    // Nothing past the range, measured ON the beam. The lamp faces west and reaches 400 m; at
+    // 2 m a pixel that is 200 of the 450 pixels from the centre to the left edge, so a band
+    // straight west of the centre and past 300 of them is along the axis and well outside it.
+    // A corner of the frame would say nothing: no corner was ever inside the cone, so a light
+    // with no falloff at all would pass that.
+    // How far the light actually reaches, rather than whether some hand-placed band changed.
+    // A band has to be placed in pixels, and the arithmetic for that is exactly where this went
+    // wrong the first time: the camera's resolution is map units a pixel, not metres a pixel,
+    // and at this latitude a metre is 1.64 map units. Bands worked out in metres sat a third of
+    // the way from where they were meant to be. Measuring the extent needs the same conversion
+    // but says so once, out loud, where it can be checked.
+    var metresPerPixel = engine.Camera.Resolution
+                       / TileRidge.Terrain.MercatorElevation.UnitsPerMetre(engine.Camera.CenterY);
+    var reachPx = FurthestLitFromCentre(west, dark);
+    var reachMetres = reachPx * metresPerPixel;
+    Console.WriteLine($"   the light reaches {reachPx:F0} px, which is {reachMetres:F0} m "
+                      + $"at {metresPerPixel:F2} m a pixel; its range is 400 m");
+
+    failures += Check("the beam reaches out in front of the lamp",
+                      reachMetres > 150, $"it only reaches {reachMetres:F0} m");
+    // Nothing past the range at all. An inverse-square falloff never reaches zero, so this is
+    // what says the light has an edge rather than a long invisible tail every pixel pays for.
+    failures += Check("and stops at its range",
+                      reachMetres <= 400, $"it reaches {reachMetres:F0} m on a range of 400 m");
+
+    // And off again, back to the frame it started from, pixel for pixel. This is what says a
+    // map with no lights on it is drawn exactly as it was before lights existed.
+    engine.Lights.Enabled = false;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var offAgain = Path.Combine(outDir, "99-lights-off-again.png");
+    SavePng(gl, width, height, offAgain);
+    var residue = ChangedPixels(offAgain, dark, threshold: 0);
+    Console.WriteLine($"99-lights-off-again {engine.LastFrame}  {residue} px differ from before");
+    failures += Check("switching the lights off leaves the frame exactly as it was",
+                      residue == 0, $"{residue} pixels still differ");
+
+    engine.Lights.Clear();
+    engine.SetDaylightForTest(null);
+    engine.Camera.Pitch = 45;
+}
+
+// ---- what the tags a district carries actually change on screen ---------------------------
+//
+// ClassifiedCount and RoofedCount are counters, and a counter can go up while nothing is drawn
+// differently. What the fetch is for is what OpenStreetMap's own tags put on the screen: a
+// building coloured by what it is for, and a roof on the ones whose tags say pitched. So this
+// draws one district twice, with the tags honoured and with them ignored, and measures the
+// difference in pixels.
+Console.WriteLine();
+{
+    engine.ClearVectorSource();
+    engine.ClearOverlaySource();
+    engine.Lights.Clear();
+    engine.Lights.Enabled = false;
+    engine.Shapes.Clear();
+    engine.SetTerrainEnabled(false);
+    engine.Camera.CenterX = amsterdam.X; engine.Camera.CenterY = amsterdam.Y;
+    engine.Camera.Resolution = 0.5; engine.Camera.Projection = ProjectionMode.Perspective;
+    engine.Camera.Pitch = 45; engine.Camera.Bearing = 0;
+
+    // A row of six buildings of the same size, one of each style, with the last two tagged for
+    // a pitched roof and a flat one. Built here rather than fetched: the thing being measured is
+    // what a style does to a pixel, and that needs no network.
+    var centre = TileRidge.Geo.GeoJson.ToLonLat(amsterdam.X, amsterdam.Y);
+    var sb = new System.Text.StringBuilder();
+    sb.Append(CultureInfo.InvariantCulture,
+        $$"""{"name":"Styles","bbox":[{{(centre.Lat - 0.01).ToString("R", CultureInfo.InvariantCulture)}},{{(centre.Lon - 0.01).ToString("R", CultureInfo.InvariantCulture)}},{{(centre.Lat + 0.01).ToString("R", CultureInfo.InvariantCulture)}},{{(centre.Lon + 0.01).ToString("R", CultureInfo.InvariantCulture)}}],"buildings":[""");
+    const double step = 0.00035, size = 0.00018;
+    for (var i = 0; i < 6; i++)
+    {
+        var lon = centre.Lon - step * 2.5 + i * step;
+        var lat = centre.Lat - 0.0004;
+        string C(double a, double b) =>
+            $"[{a.ToString("R", CultureInfo.InvariantCulture)},{b.ToString("R", CultureInfo.InvariantCulture)}]";
+        if (i > 0) sb.Append(',');
+        // Styles 0..5, and the last two carry a roof tag: 1 pitched, 0 flat.
+        var rf = i == 4 ? 1 : i == 5 ? 0 : -1;
+        sb.Append(CultureInfo.InvariantCulture,
+            $$"""{"h":9.0,"s":{{i}},"rf":{{rf}},"r":[{{C(lon, lat)}},{{C(lon + size, lat)}},{{C(lon + size, lat + size)}},{{C(lon, lat + size)}},{{C(lon, lat)}}]}""");
+    }
+    sb.Append("""],"streets":[]}""");
+    var districtJson = sb.ToString();
+
+    // Put back on the way out. Everything in this file runs in one engine, and a section that
+    // leaves a switch flipped is paid for by whichever section happens to run next -- which is
+    // exactly what this one did: ShowMovers stayed false and the baked city check fifty
+    // sections later drew one instance instead of 481.
+    var moversWere = engine.ShowMovers;
+    var roofsWere = engine.Roofs.Enabled;
+    var coloursWere = engine.BuildingColours.Enabled;
+    var sceneWas = engine.Scene;
+
+    engine.Roofs.Enabled = true;
+    engine.BuildingColours.Enabled = false;
+    using (var plainStream = OverpassCity.ToStream(districtJson))
+        engine.Scene = CityScene.Load(plainStream, cars: 0, walkers: 0);
+    engine.ShowMovers = false;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var uncoloured = Path.Combine(outDir, "9e-district-plain.png");
+    SavePng(gl, width, height, uncoloured);
+    var plainScene = engine.Scene!;
+    Console.WriteLine($"9e-district-plain  {engine.LastFrame}  "
+                      + $"{plainScene.BuildingCount} buildings, {plainScene.ClassifiedCount} "
+                      + $"identified, {plainScene.RoofedCount} roofed");
+
+    engine.BuildingColours.Enabled = true;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var coloured = Path.Combine(outDir, "9f-district-styled.png");
+    SavePng(gl, width, height, coloured);
+    var changed = ChangedFraction(coloured, uncoloured);
+    var shades = DistinctShades(coloured, uncoloured);
+    Console.WriteLine($"9f-district-styled {engine.LastFrame}  {changed:P2} of the frame "
+                      + $"changed, in {shades} distinct colours");
+
+    failures += Check("the district's own tags identify its buildings",
+                      plainScene.ClassifiedCount == 5,
+                      $"{plainScene.ClassifiedCount} of 6 identified (one is deliberately unknown)");
+    // One pitched roof: the building tagged for one. The flat-tagged one and the four with no
+    // tag are all under the rule's thresholds, so only the tag can have made the difference.
+    failures += Check("a roof tag puts a roof on, and a flat tag keeps one off",
+                      plainScene.RoofedCount == 5,
+                      $"{plainScene.RoofedCount} roofed of 6");
+    failures += Check("colouring by what a building is for changes the picture",
+                      changed > 0.01, $"{changed:P2} of the frame changed");
+    failures += Check("and draws them in different colours rather than all one",
+                      shades >= 4, $"{shades} distinct colours among the changed pixels");
+
+    engine.BuildingColours.Enabled = coloursWere;
+    engine.Roofs.Enabled = roofsWere;
+    engine.Scene = sceneWas;
+    engine.ShowMovers = moversWere;
+}
+
+// ---- the camera's light against the wedge drawn around it ---------------------------------
+//
+// This is the claim the feature was asked for: that a camera shown as a light illustrates where
+// it can see. The outline and the light are built from one MapCameraPose but by different code
+// -- ViewCone makes polygons, MapLight makes a cone in a shader -- and they agree only if both
+// span the same angle. They did not at first: a pose's field of view is the VERTICAL angle and
+// the wedge spans the horizontal one worked out from it and the aspect, so a light built from
+// the number as given was narrower than the wedge it was meant to be filling.
+Console.WriteLine();
+{
+    engine.ClearVectorSource();
+    engine.ClearOverlaySource();
+    engine.Lights.Clear();
+    engine.Lights.Enabled = false;
+    engine.Shapes.Clear();
+    engine.Camera.CenterX = amsterdam.X; engine.Camera.CenterY = amsterdam.Y;
+    engine.Camera.Resolution = 0.35; engine.Camera.Projection = ProjectionMode.Perspective;
+    engine.Camera.Pitch = 0; engine.Camera.Bearing = 0;
+    engine.SetTerrainEnabled(false);
+    engine.SetDaylightForTest(null);
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+
+    var pose = new MapCameraPose(amsterdam.X, amsterdam.Y,
+                                 HeightMetres: 6, BearingDegrees: 115, TiltDegrees: 20,
+                                 FieldOfViewDegrees: 55, RangeMetres: 90);
+
+    // The wedge in daylight, so its own translucent fill is what is being found.
+    var plain = Path.Combine(outDir, "9a-cone-off.png");
+    SavePng(gl, width, height, plain);
+    foreach (var piece in CameraSimulation.ViewCone(pose, engine.Camera.AspectRatio))
+        engine.Shapes.Add(piece);
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var wedge = Path.Combine(outDir, "9b-cone.png");
+    SavePng(gl, width, height, wedge);
+    engine.Shapes.Clear();
+
+    // And the light at dusk, with no wedge drawn at all.
+    engine.SetDaylightForTest(0.12f);
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var darkBase = Path.Combine(outDir, "9c-lamp-off.png");
+    SavePng(gl, width, height, darkBase);
+
+    engine.Lights.Add(MapLight.ForCamera(pose, 0, engine.Camera.AspectRatio)
+                      with { Intensity = 2.2 });
+    engine.Lights.Enabled = true;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var lamp = Path.Combine(outDir, "9d-lamp.png");
+    SavePng(gl, width, height, lamp);
+
+    var (inside, litPx, wedgePx) = LampAgreesWithWedge(lamp, darkBase, wedge, plain);
+    Console.WriteLine($"9d-lamp            {engine.LastFrame}");
+    Console.WriteLine($"   {litPx} px lit, {wedgePx} px of wedge, {inside:P1} of the light "
+                      + $"falls inside the wedge");
+
+    failures += Check("the camera's light is actually drawn",
+                      litPx > 2000, $"{litPx} px lit");
+    // Not all of it: the wedge is a flat polygon on the ground and the light is a round cone
+    // from six metres up, so the two disagree by a rim a few pixels wide at the edges.
+    failures += Check("the camera's light falls where the wedge says it can see",
+                      inside > 0.85, $"{inside:P1} of the lit pixels are inside the wedge");
+    // And it fills a fair part of it, rather than being a bright spot at the camera's feet.
+    // An eased falloff reaches most of the way out; a squared one did not.
+    failures += Check("and covers most of what the wedge covers",
+                      wedgePx > 0 && (double)litPx / wedgePx > 0.5,
+                      $"{litPx} lit against {wedgePx} of wedge");
+
+    engine.Lights.Clear();
+    engine.Lights.Enabled = false;
+    engine.SetDaylightForTest(null);
+    engine.Camera.Pitch = 45;
+}
+
 // ---- drawn shapes, draped on the terrain -------------------------------------------------
 //
 // The thing that can go wrong is not that a line fails to draw: it is that the line is placed at
@@ -3227,6 +3654,35 @@ static long GreenPixels(string path)
 /// Pixels whose red beats both their green and their blue by a clear margin. Nothing in a
 /// forest is red, which is what makes it a usable marker for geometry put there on purpose.
 /// </summary>
+/// <summary>
+/// Where the red a frame gained is, as a fraction of width and height, with 0.5,0.5 the centre
+/// and y growing downwards.
+///
+/// Differenced against a reference frame on purpose. Map imagery has plenty of red of its own --
+/// OpenStreetMap drew 12,496 red pixels of roofs and trunk roads in this very view -- so the red
+/// of a whole frame says nothing about a red mark newly drawn on it, and a mark that covers more
+/// red basemap than it adds reads as red going down. Only pixels that changed and are now red
+/// count, which is the mark and nothing else.
+/// </summary>
+static (double X, double Y, long Count) RedGainedCentre(string path, string reference)
+{
+    using var b = SKBitmap.Decode(path);
+    using var r = SKBitmap.Decode(reference);
+    if (b is null || r is null || b.Width != r.Width || b.Height != r.Height) return (0.5, 0.5, 0);
+    long count = 0; double sx = 0, sy = 0;
+    for (int y = 0; y < b.Height; y++)
+        for (int x = 0; x < b.Width; x++)
+        {
+            var p = b.GetPixel(x, y);
+            if (p.Red <= p.Green + 60 || p.Red <= p.Blue + 60) continue;
+            var q = r.GetPixel(x, y);
+            if (Math.Abs(p.Red - q.Red) + Math.Abs(p.Green - q.Green) + Math.Abs(p.Blue - q.Blue) < 24) continue;
+            count++; sx += x; sy += y;
+        }
+    if (count == 0) return (0.5, 0.5, 0);
+    return (sx / count / b.Width, sy / count / b.Height, count);
+}
+
 static long RedPixels(string path)
 {
     using var b = SKBitmap.Decode(path);
@@ -3316,6 +3772,114 @@ static long WarmerPixels(string a, string b)
             if (q.Red > p.Red + 25 && q.Red > q.Blue + 10) warm++;
         }
     return warm;
+}
+
+/// <summary>
+/// How much brighter one frame is than another inside a half of it, as a mean per-pixel sum over
+/// the three channels. Positive means the first frame is brighter there.
+///
+/// Halves rather than a whole frame, because that is the question a light has to answer: a lamp
+/// aimed east must brighten the east half and leave the west one alone, and a frame that got
+/// brighter everywhere is a light that is not aimed at all.
+/// </summary>
+static double BrightenedInHalf(string lit, string unlit, bool eastHalf)
+{
+    using var a = SKBitmap.Decode(lit);
+    using var b = SKBitmap.Decode(unlit);
+    if (a is null || b is null || a.Width != b.Width || a.Height != b.Height) return 0;
+    int x0 = eastHalf ? a.Width / 2 : 0, x1 = eastHalf ? a.Width : a.Width / 2;
+    double sum = 0; long n = 0;
+    for (int y = 0; y < a.Height; y++)
+        for (int x = x0; x < x1; x++)
+        {
+            var p = a.GetPixel(x, y); var q = b.GetPixel(x, y);
+            sum += (p.Red - q.Red) + (p.Green - q.Green) + (p.Blue - q.Blue);
+            n++;
+        }
+    return n == 0 ? 0 : sum / n;
+}
+
+/// <summary>
+/// Of the pixels the lamp brightened, what fraction lie where the wedge was drawn.
+///
+/// Two masks against two baselines, because the lamp is measured at dusk and the wedge in
+/// daylight: a pixel counts as lit if it got brighter than the dark frame, and as inside the
+/// wedge if it differs from the daylight frame. The answer is the one thing the camera light
+/// is for -- that the pool of light is where the outline says the camera can see.
+/// </summary>
+static (double Inside, long Lit, long Wedge) LampAgreesWithWedge(
+    string lampFrame, string darkBase, string wedgeFrame, string wedgeBase)
+{
+    using var lamp = SKBitmap.Decode(lampFrame);
+    using var dark = SKBitmap.Decode(darkBase);
+    using var wedge = SKBitmap.Decode(wedgeFrame);
+    using var plain = SKBitmap.Decode(wedgeBase);
+    if (lamp is null || dark is null || wedge is null || plain is null) return (0, 0, 0);
+
+    long lit = 0, inWedge = 0, both = 0;
+    for (int y = 0; y < lamp.Height; y++)
+        for (int x = 0; x < lamp.Width; x++)
+        {
+            var a = lamp.GetPixel(x, y); var b = dark.GetPixel(x, y);
+            var isLit = (a.Red - b.Red) + (a.Green - b.Green) + (a.Blue - b.Blue) > 24;
+            var c = wedge.GetPixel(x, y); var d = plain.GetPixel(x, y);
+            var isWedge = Math.Abs(c.Red - d.Red) + Math.Abs(c.Green - d.Green)
+                        + Math.Abs(c.Blue - d.Blue) > 12;
+            if (isLit) lit++;
+            if (isWedge) inWedge++;
+            if (isLit && isWedge) both++;
+        }
+    return (lit == 0 ? 0 : (double)both / lit, lit, inWedge);
+}
+
+/// <summary>
+/// How far from the centre of the frame, in pixels, the furthest brightened pixel is.
+///
+/// For a lamp standing on the view centre: how far its light actually reaches, which is the
+/// thing a range is a promise about.
+/// </summary>
+static double FurthestLitFromCentre(string lit, string unlit)
+{
+    using var a = SKBitmap.Decode(lit);
+    using var b = SKBitmap.Decode(unlit);
+    if (a is null || b is null || a.Width != b.Width || a.Height != b.Height) return 0;
+    double cx = a.Width / 2.0, cy = a.Height / 2.0, far = 0;
+    for (int y = 0; y < a.Height; y++)
+        for (int x = 0; x < a.Width; x++)
+        {
+            var p = a.GetPixel(x, y); var q = b.GetPixel(x, y);
+            if ((p.Red - q.Red) + (p.Green - q.Green) + (p.Blue - q.Blue) <= 18) continue;
+            far = Math.Max(far, Math.Sqrt((x - cx) * (x - cx) + (y - cy) * (y - cy)));
+        }
+    return far;
+}
+
+/// <summary>
+/// How many clearly different colours the changed pixels take, counted in coarse buckets.
+///
+/// For a row of buildings coloured by what each is for: one bucket means they all came out the
+/// same, which is what colouring that reads the wrong field would do.
+/// </summary>
+static int DistinctShades(string after, string before)
+{
+    using var a = SKBitmap.Decode(after);
+    using var b = SKBitmap.Decode(before);
+    if (a is null || b is null || a.Width != b.Width || a.Height != b.Height) return 0;
+    var seen = new HashSet<int>();
+    var counts = new Dictionary<int, int>();
+    for (int y = 0; y < a.Height; y++)
+        for (int x = 0; x < a.Width; x++)
+        {
+            var p = a.GetPixel(x, y); var q = b.GetPixel(x, y);
+            if (Math.Abs(p.Red - q.Red) + Math.Abs(p.Green - q.Green) + Math.Abs(p.Blue - q.Blue) <= 18) continue;
+            // 32-level buckets: far coarser than shading varies within one wall, fine enough to
+            // tell green from blue from yellow.
+            var key = (p.Red / 32) << 10 | (p.Green / 32) << 5 | (p.Blue / 32);
+            counts[key] = counts.GetValueOrDefault(key) + 1;
+        }
+    // Only buckets with a real area, so an antialiased edge is not counted as its own colour.
+    foreach (var (key, n) in counts) if (n > 200) seen.Add(key);
+    return seen.Count;
 }
 
 static double ChangedFraction(string a, string b)

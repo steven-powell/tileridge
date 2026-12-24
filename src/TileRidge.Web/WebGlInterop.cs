@@ -84,6 +84,9 @@ internal static partial class WebGlInterop
     [JSImport("setFacadeDetail", Module)]
     internal static partial void SetFacadeDetail(double strength);
 
+    [JSImport("setLights", Module)]
+    internal static partial void SetLights([JSMarshalAs<JSType.MemoryView>] Span<byte> lights, int count);
+
     [JSImport("setStylePalette", Module)]
     internal static partial void SetStylePalette([JSMarshalAs<JSType.MemoryView>] Span<byte> rgb);
 

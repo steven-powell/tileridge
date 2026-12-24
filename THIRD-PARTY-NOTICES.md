@@ -56,7 +56,7 @@ project's, but the imagery drawn in them is the tile providers':
 | Image | Imagery shown |
 |---|---|
 | `docs/perspectives.png`, `docs/terrain.png`, `docs/city-shadows.png`, `docs/render-vulkan.png`, `docs/vector-layers.png`, `docs/building-styles.png`, `docs/roofs.png`, `docs/city-night.png`, `docs/glass.png`, `docs/glass-towers.png` | OpenStreetMap — (c) OpenStreetMap contributors |
-| `docs/city.png`, `docs/robson-orbit.png` | Esri World Imagery — *Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community* |
+| `docs/city.png`, `docs/robson-orbit.png`, `docs/camera-light.png` | Esri World Imagery — *Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community* |
 
 ## Tree models, which are not here
 

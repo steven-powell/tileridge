@@ -29,7 +29,14 @@ public sealed class CityScene
     }
 
     /// <summary>A footprint kept so the mesh can be rebuilt once the ground under it is known.</summary>
-    private readonly record struct Footprint(Vector2[] Ring, float Height, Vector2 Centre);
+    /// <param name="Style">What the building is for, where the source said. Unknown otherwise.</param>
+    /// <param name="Pitched">
+    /// 1 where the source said the roof is pitched, 0 where it said flat, -1 where it did not say
+    /// and <see cref="RoofRules"/> decides from the footprint's shape.
+    /// </param>
+    private readonly record struct Footprint(Vector2[] Ring, float Height, Vector2 Centre,
+                                             BuildingStyle Style = BuildingStyle.Unknown,
+                                             int Pitched = -1);
 
     private readonly List<Street> _streets = new();
     private readonly List<Car> _cars = new();
@@ -125,7 +132,16 @@ public sealed class CityScene
             foreach (var v in ring) centre += v;
             centre /= ring.Count;
 
-            scene._footprints.Add(new Footprint(ring.ToArray(), height, centre));
+            // Both optional. A district baked before OverpassCity carried the tags has neither,
+            // and then this reads exactly as it did: no style, and the shape rule left to decide
+            // about the roof.
+            var style = b.TryGetProperty("s", out var sv) && sv.TryGetInt32(out var si)
+                        && si >= 0 && si <= (int)BuildingStyle.Civic
+                        ? (BuildingStyle)si : BuildingStyle.Unknown;
+            var pitched = b.TryGetProperty("rf", out var rv) && rv.TryGetInt32(out var ri) ? ri : -1;
+
+            scene._footprints.Add(new Footprint(ring.ToArray(), height, centre, style, pitched));
+            if (style != BuildingStyle.Unknown) scene.ClassifiedCount++;
             scene.BuildingCount++;
         }
         scene.RebuildBuildingMesh();
@@ -191,26 +207,84 @@ public sealed class CityScene
         return scene;
     }
 
+    /// <summary>How many of the footprints the source's own tags identified.</summary>
+    public int ClassifiedCount { get; private set; }
+
+    /// <summary>How many were built with a pitched roof the last time the mesh was made.</summary>
+    public int RoofedCount { get; private set; }
+
+    /// <summary>
+    /// Which buildings get a pitched roof, and how steep.
+    ///
+    /// Borrowed, not owned. The engine hands over the same <see cref="RoofRules"/> the streamed
+    /// vector tiles use, so one switch drives both and a district fetched for the view is built
+    /// the way the rest of the world is. Null until it is handed one, and then nothing but a
+    /// source that said outright "pitched" puts a roof on anything.
+    /// </summary>
+    public RoofRules? Roofs
+    {
+        get => _roofs;
+        set
+        {
+            if (ReferenceEquals(value, _roofs)) return;
+            _roofs = value;
+            RebuildBuildingMesh();
+        }
+    }
+    private RoofRules? _roofs;
+
+    /// <summary>Rebuilds the mesh because the roof rule changed. Called by the engine.</summary>
+    internal void RebuildForRoofChange() => RebuildBuildingMesh();
+
     /// <summary>Extrudes every footprint into one mesh, each standing on its own ground height.</summary>
     private void RebuildBuildingMesh()
     {
         var mesh = new MeshBuilder();
+        var roofed = 0;
         foreach (var f in _footprints)
         {
             mesh.Ground = GroundAt(f.Centre);
             // The baked city's rings are already in metres, so the bay and storey sizes go in
-            // as metres too. Nothing classified these buildings, so the variant comes from
-            // their shape alone, which is what it is designed to do.
+            // as metres too, and the roof rule -- which works in metres -- reads them as they are.
             var ring = new List<Vector2>(f.Ring);
             var variant = FacadeVariants.For(
                 new BuildingShape(f.Height, 0, Math.Abs(MeshBuilder.SignedArea(ring)),
                     MeshBuilder.Perimeter(ring), 0),
-                BuildingStyle.Unknown);
-            mesh.Style = (float)variant * MeshBuilder.VariantScale;
+                f.Style);
+            mesh.Style = (float)f.Style % MeshBuilder.StyleCount
+                       + (float)variant * MeshBuilder.VariantScale;
             mesh.BayMetres = FacadeVariants.BayMetres(variant);
             mesh.StoreyMetres = FacadeVariants.StoreyMetres(variant);
-            mesh.AddExtrudedPolygon(f.Ring, 0, f.Height);
+
+            // -1 means nothing said, so the shape rule decides; 0 means the source said flat,
+            // which it is allowed to do even for a footprint the rule would have roofed.
+            var roof = f.Pitched == 0 ? null : _roofs?.For(ring, f.Height, 0);
+            if (roof is null && f.Pitched == 1 && _roofs is { Enabled: true })
+            {
+                // The source said pitched for something the rule declined -- normally because it
+                // is large. Give it a shallow roof scaled to its own narrow way across rather
+                // than the rule's cap, which exists to stop a tower growing a cottage roof.
+                var span = Math.Sqrt(Math.Abs(MeshBuilder.SignedArea(ring)));
+                var inset = (float)Math.Min(span * 0.35, 12.0);
+                var pitch = _roofs?.PitchDegrees ?? 32.0;
+                var height = (float)Math.Min(inset * Math.Tan(pitch * Math.PI / 180),
+                                             f.Height * 0.45);
+                if (height >= 0.5f && inset >= 1.5f) roof = (height, inset);
+            }
+
+            // No fallback here on purpose: AddExtrudedPolygonWithRoof puts up the flat building
+            // itself on every path where it gives up, so adding one after a false return drew
+            // the whole building twice, in the same place, with the second copy fighting the
+            // first in the depth buffer.
+            if (roof is { } r)
+            {
+                if (mesh.AddExtrudedPolygonWithRoof(f.Ring, 0, f.Height, r.RoofHeightMetres, r.InsetMetres))
+                    roofed++;
+            }
+            else
+                mesh.AddExtrudedPolygon(f.Ring, 0, f.Height);
         }
+        RoofedCount = roofed;
         _buildingMesh = mesh;
         _meshDirty = true;
     }

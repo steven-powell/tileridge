@@ -610,6 +610,124 @@ public sealed class MapSamplePanel
         panel.Add(worldBuildings);
         panel.Add(worldBuildingsLabel);
 
+        // ---- fetch this view from OpenStreetMap ----------------------------
+        //
+        // Worth a slow query because of what it brings that the streamed tiles cannot: the tiles
+        // carry a height and a colour and no building type at all, so "what is this building for"
+        // has to be inferred there from whatever polygon happens to lie over the footprint --
+        // which works in a suburb and poorly in a dense centre. Overpass returns OpenStreetMap's
+        // own `building` tag, which says outright, and its `roof:shape` with it.
+        var fetchLabel = new TextBlock
+        {
+            Foreground = Brushes.Gray, FontSize = 10, Margin = new Thickness(0, 0, 0, 4),
+            TextWrapping = global::Avalonia.Media.TextWrapping.Wrap,
+            Text = "Asks OpenStreetMap for this view. Takes about a minute.",
+        };
+        var fetchButton = new Button { Content = "Fetch this view", FontSize = 11 };
+        ToolTip.SetTip(fetchButton, UiText.FetchCityTip);
+        var fetchCancel = new Button { Content = "Stop", FontSize = 11, IsVisible = false };
+        ToolTip.SetTip(fetchCancel, "Gives up on the fetch. The map is left as it is.");
+        CancellationTokenSource? fetching = null;
+
+        fetchButton.Click += async (_, _) =>
+        {
+            if (fetching is not null) return;
+            var engine = _map.Engine;
+            // Around the view centre, not around the bounding box of what is visible. On a
+            // tilted view that box runs to the horizon and its centre sits far up the screen,
+            // so a district fetched from it would arrive somewhere ahead of where the map is
+            // pointed. Half a span each way from the centre, which Clamp then holds to its own
+            // maximum whatever is asked for.
+            var half = engine.Camera.Resolution
+                     * Math.Min(engine.Camera.Width, engine.Camera.Height) * 0.5;
+            var (west, south) = TileRidge.Geo.GeoJson.ToLonLat(
+                engine.Camera.CenterX - half, engine.Camera.CenterY - half);
+            var (east, north) = TileRidge.Geo.GeoJson.ToLonLat(
+                engine.Camera.CenterX + half, engine.Camera.CenterY + half);
+            var box = OverpassCity.Clamp(south, west, north, east);
+
+            fetching = new CancellationTokenSource();
+            fetchButton.IsEnabled = false;
+            fetchCancel.IsVisible = true;
+            fetchLabel.Text = $"Asking OpenStreetMap for {box.South:F4},{box.West:F4} to "
+                            + $"{box.North:F4},{box.East:F4}...";
+            try
+            {
+                using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+                http.DefaultRequestHeaders.UserAgent.ParseAdd(
+                    "TileRidge-Sample/0.1 (+https://github.com/steven-powell/tileridge)");
+
+                var token = fetching.Token;
+                // Off the UI thread, and the progress lines come back onto it.
+                var result = await Task.Run(() => OverpassCity.FetchAsync(
+                    http, "Fetched view", box.South, box.West, box.North, box.East,
+                    progress: line => global::Avalonia.Threading.Dispatcher.UIThread.Post(
+                        () => fetchLabel.Text = line),
+                    cancellationToken: token), token);
+
+                if (result.Json.Length == 0)
+                {
+                    fetchLabel.Text = "OpenStreetMap would not answer. Try again in a minute.";
+                }
+                else if (result.Buildings == 0)
+                {
+                    fetchLabel.Text = "Nothing built here. Try a town.";
+                }
+                else
+                {
+                    using var stream = OverpassCity.ToStream(result.Json);
+                    var fetched = CityScene.Load(stream);
+                    engine.Scene = fetched;
+                    engine.ShowMovers = trafficCheck.IsChecked == true;
+
+                    // The streamed world buildings cover the same ground, from the same survey,
+                    // so leaving both on draws every footprint twice in the same place and the
+                    // two copies fight in the depth buffer. Switched off rather than quietly
+                    // overlapped, and the label says so.
+                    var wasOn = worldBuildings.IsChecked == true;
+                    if (wasOn) worldBuildings.IsChecked = false;
+
+                    // Roofs are only mentioned when they are switched on. "0 with a pitched
+                    // roof" on a map that was never going to draw one reads as a fault.
+                    var roofNote = engine.Roofs.Enabled
+                        ? $"{fetched.RoofedCount} with a pitched roof, "
+                        : "";
+                    fetchLabel.Text =
+                        $"{fetched.BuildingCount} buildings, {fetched.ClassifiedCount} identified "
+                        + $"by their own tags, {roofNote}{fetched.StreetCount} streets. "
+                        + $"{result.Elapsed.TotalSeconds:F0}s."
+                        + (wasOn ? "\nWorld buildings switched off: these are the same footprints."
+                                 : "");
+                    refreshAttribution?.Invoke();
+                    engine.InvalidateNow();
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                fetchLabel.Text = "Stopped.";
+            }
+            catch (Exception ex)
+            {
+                fetchLabel.Text = $"Could not fetch: {ex.GetType().Name}.";
+            }
+            finally
+            {
+                fetching.Dispose();
+                fetching = null;
+                fetchButton.IsEnabled = true;
+                fetchCancel.IsVisible = false;
+            }
+        };
+        fetchCancel.Click += (_, _) => fetching?.Cancel();
+
+        panel.Add(Header("From OpenStreetMap"));
+        panel.Add(new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 6,
+            Children = { fetchButton, fetchCancel },
+        });
+        panel.Add(fetchLabel);
+
         // ---- markers -------------------------------------------------------
         var markerLabel = new TextBlock
         {
@@ -656,17 +774,20 @@ public sealed class MapSamplePanel
             if (vectorCheck.IsChecked != true)
             {
                 engine.ClearVectorSource();
+                _compass?.Dispose();
+                _compass = null;
                 vectorLabel.Text = "Off. Mapsui styles these; this engine composites them.";
             }
             else
             {
-                var map = new global::Mapsui.Map();
-                map.Layers.Add(new global::Mapsui.Layers.MemoryLayer("demo")
-                {
-                    Features = TileRidge.Samples.DemoVectorFeatures.For(engine.Camera),
-                });
-                engine.SetVectorSource(new TileRidge.Interop.MapsuiVectorSource(map));
-                vectorLabel.Text = $"On. {map.UnsupportedLayers().Count} Mapsui layer(s) drawn by Mapsui.";
+                // The layer rather than the bare features: Mapsui walks a Features sequence once,
+                // when it is set, so a rose handed over directly would stay where the camera was
+                // when it was switched on.
+                _compass?.Dispose();
+                _compass = new TileRidge.Overlays.CompassRoseLayer(engine);
+                engine.SetVectorSource(new TileRidge.Interop.MapsuiVectorSource(_compass.Map));
+                vectorLabel.Text =
+                    $"On. {_compass.Map.UnsupportedLayers().Count} Mapsui layer(s) drawn by Mapsui.";
             }
             engine.InvalidateNow();
             _map.FocusMap();
@@ -937,6 +1058,76 @@ public sealed class MapSamplePanel
         // all three already use. The ray-traced shadows below need Vulkan, and say so there
         // rather than being hidden.
         panel.Into(UiText.LightTitle);
+
+        // ---- how light the whole map is ------------------------------------
+        var levelLabel = Note("Full daylight. Drag down for dusk and night.");
+        var levelSlider = new Slider { Minimum = 0, Maximum = 1, Value = 1, Width = 180 };
+        ToolTip.SetTip(levelSlider, UiText.LightLevelTip);
+        levelSlider.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != RangeBase.ValueProperty) return;
+            var v = levelSlider.Value;
+            // 1 hands the map back to whatever the sun is doing, rather than pinning it at noon.
+            _map.Engine.LightLevel = v >= 0.999 ? null : (float)v;
+            levelLabel.Text = v >= 0.999
+                ? "Full daylight. Drag down for dusk and night."
+                : $"Light level {v:P0}. The sun is overridden until this is back at the top.";
+        };
+        panel.Add(Header("Light level"));
+        panel.Add(levelSlider);
+        panel.Add(levelLabel);
+
+        // ---- a lamp standing on the map ------------------------------------
+        // One, pointed from the view centre, because the point of the demo is that a light is
+        // placed and aimed in the world rather than being a direction for the whole map.
+        var lampLabel = Note("Off. A floodlight on the view centre; turn the light level down "
+                           + "first or it is lost in daylight.");
+        var lampCheck = new CheckBox { Content = "Floodlight", Foreground = Brushes.White };
+        ToolTip.SetTip(lampCheck, UiText.FloodlightTip);
+        var lampBearing = new Slider { Minimum = 0, Maximum = 360, Value = 90, Width = 180 };
+        ToolTip.SetTip(lampBearing, UiText.FloodlightAimTip);
+
+        void ApplyLamp()
+        {
+            var engine = _map.Engine;
+            var on = lampCheck.IsChecked == true;
+            engine.Lights.Enabled = on;
+            if (on)
+            {
+                // Range from the view, so it reads as a pool of light whatever the zoom is.
+                var range = engine.Camera.Resolution * Math.Min(engine.Camera.Width, engine.Camera.Height) * 0.45
+                            / Math.Max(TileRidge.Terrain.MercatorElevation.UnitsPerMetre(engine.Camera.CenterY), 1e-9);
+                var lamp = new MapLight(
+                    engine.Camera.CenterX, engine.Camera.CenterY,
+                    HeightMetres: Math.Max(range * 0.08, 8),
+                    BearingDegrees: lampBearing.Value,
+                    TiltDegrees: 30,
+                    ConeDegrees: 70,
+                    RangeMetres: Math.Max(range, 40),
+                    Intensity: 1.6,
+                    GroundMetres: engine.GroundMetresAt(engine.Camera.CenterX, engine.Camera.CenterY) ?? 0);
+                if (engine.Lights.Count == 0) engine.Lights.Add(lamp);
+                else engine.Lights.Set(0, lamp);
+                lampLabel.Text = $"On, facing {lampBearing.Value:F0}\u00B0, reaching {lamp.RangeMetres:F0} m.";
+            }
+            else
+            {
+                lampLabel.Text = "Off. A floodlight on the view centre; turn the light level down "
+                               + "first or it is lost in daylight.";
+            }
+            engine.InvalidateNow();
+        }
+
+        lampCheck.IsCheckedChanged += (_, _) => ApplyLamp();
+        lampBearing.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == RangeBase.ValueProperty && lampCheck.IsChecked == true) ApplyLamp();
+        };
+        panel.Add(Header("Floodlight"));
+        panel.Add(lampCheck);
+        panel.Add(lampBearing);
+        panel.Add(lampLabel);
+
         var sunCheck = new CheckBox { Content = "Follow the real sun", Foreground = Brushes.White };
         ToolTip.SetTip(sunCheck, UiText.SunTip);
         var sunTimeLabel = Note("");
@@ -1305,6 +1496,10 @@ public sealed class MapSamplePanel
             // Required whenever the streamed buildings are on screen: the footprints are
             // OpenStreetMap's, under ODbL, served by OpenFreeMap.
             if (_map.Engine.BuildingTiles.HasSource) parts.Add(BuildingSources.OpenFreeMapAttribution);
+            // A district, baked or fetched, is OpenStreetMap's too, and under the same licence.
+            // Without this the credit disappeared the moment a fetch switched the streamed
+            // buildings off, while the fetched footprints stayed on screen.
+            else if (_map.Engine.Scene is not null) parts.Add(OverpassCity.Attribution);
             _attribution.Text = string.Join("  |  ", parts);
         }
         refreshAttribution = UpdateAttribution;
@@ -1760,6 +1955,9 @@ public sealed class MapSamplePanel
         return $"buildings {b.BuildingCount} in {b.ResidentTiles} tiles"
              + $"  fly {b.InFlight}  asked {b.RequestCount}  absent {b.NotFoundCount}\n";
     }
+
+    /// <summary>The compass rose, while the vector layer is on. Null when it is off.</summary>
+    private TileRidge.Overlays.CompassRoseLayer? _compass;
 
     private static TextBlock Header(string text) => new()
     {

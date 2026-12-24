@@ -230,7 +230,18 @@ public sealed class TileRidgeEngine : IDisposable
     /// A district of buildings with traffic in it, or null. Set it before the first frame, or
     /// from the render thread: the meshes are uploaded on the GL thread like everything else.
     /// </summary>
-    public CityScene? Scene { get; set; }
+    public CityScene? Scene
+    {
+        get => _scene;
+        set
+        {
+            _scene = value;
+            // The district borrows the engine's roof rule rather than owning one, so the switch
+            // that puts roofs on the streamed world puts them on a fetched district too.
+            if (value is not null) value.Roofs = BuildingTiles.Roofs;
+        }
+    }
+    private CityScene? _scene;
 
     /// <summary>
     /// Cars and people on the roads that come with the streamed buildings, anywhere in the world.
@@ -485,9 +496,18 @@ public sealed class TileRidgeEngine : IDisposable
         BuildingTiles = new BuildingTileLayer(OnTileReady);
         // A roof is geometry, so a tile already built has the wrong one. Dropped and rebuilt
         // from the disk cache, the way turning the colouring on does.
+        // A light changing is a uniform and nothing else -- no tile is rebuilt and no mesh is
+        // remade -- so a frame is the whole of what it needs. Without this a lamp added or
+        // aimed from code would not appear until something else asked for a frame, which the
+        // samples hid by calling InvalidateNow themselves.
+        Lights.Changed = () => InvalidateRequested?.Invoke();
+
         BuildingTiles.Roofs.Changed = () =>
         {
             BuildingTiles.Clear();
+            // A baked or fetched district is built once and kept, so it has to be told as well,
+            // or the switch would reach the streamed world and leave the district alone.
+            _scene?.RebuildForRoofChange();
             InvalidateRequested?.Invoke();
         };
         // Trees are planted while a tile is decoded, so turning them on cannot reach the tiles
@@ -1026,7 +1046,11 @@ public sealed class TileRidgeEngine : IDisposable
             StyleColouring: BuildingColours.Enabled ? 1f : 0f,
             EyeX: eyeHere.X, EyeY: eyeHere.Y, EyeZ: eyeHere.Z,
             Reflections: Gpu.Reflections,
-            SkyR: BackgroundColor.R, SkyG: BackgroundColor.G, SkyB: BackgroundColor.B);
+            SkyR: BackgroundColor.R, SkyG: BackgroundColor.G, SkyB: BackgroundColor.B,
+            // A drawn shape is an annotation, so a lamp does not fall on it either. This one is
+            // safe to send per pass, unlike the three above it: it rides in the push block's one
+            // spare float rather than the frame-wide buffer.
+            LitByLamps: 0f);
 
         return device.DrawScene(frame, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_shapeDraws));
     }
@@ -1225,7 +1249,9 @@ public sealed class TileRidgeEngine : IDisposable
             StyleColouring: BuildingColours.Enabled ? 1f : 0f,
             EyeX: eyeHere.X, EyeY: eyeHere.Y, EyeZ: eyeHere.Z,
             Reflections: Gpu.Reflections,
-            SkyR: BackgroundColor.R, SkyG: BackgroundColor.G, SkyB: BackgroundColor.B);
+            SkyR: BackgroundColor.R, SkyG: BackgroundColor.G, SkyB: BackgroundColor.B,
+            // And not lit by a lamp either, for the reason directly above.
+            LitByLamps: 0f);
 
         _markerDraws.Clear();
         _markerDraws.Add(new SceneDrawRecord(_pinMesh, _pinBuffer, _markerInstances.Count));
@@ -1617,7 +1643,7 @@ public sealed class TileRidgeEngine : IDisposable
     /// of waiting for one, and the thing being checked — that the picture only ever darkens — is
     /// about the shaders rather than about the clock.
     /// </summary>
-    public void SetDaylightForTest(float? daylight) => _daylightOverride = daylight;
+    public void SetDaylightForTest(float? daylight) => LightLevel = daylight;
 
     private void OnSunChanged()
     {
@@ -1747,6 +1773,64 @@ public sealed class TileRidgeEngine : IDisposable
         }
     }
 
+    private readonly GpuLight[] _gpuLights = new GpuLight[MapLightSet.Capacity];
+
+    /// <summary>
+    /// Turns the lights on the map into the three vec4 apiece the shaders read, in the space the
+    /// vertex shaders put their world positions in: map units measured from the view centre.
+    ///
+    /// Heights follow the same rule the scene pass uses for a building, and for the same reason:
+    /// the ground a light stands on is drawn with the exaggeration applied, so the elevation gets
+    /// the exaggerated scale, while the light's own height above that ground is a real height and
+    /// gets the plain one. A lamp on a hill is then above the hill as drawn, at the height it was
+    /// given, whatever the exaggeration is set to.
+    /// </summary>
+    private void UploadLights(IGlDevice device)
+    {
+        if (!Lights.Enabled || Lights.Count == 0)
+        {
+            if (_lightsUploaded == 0) return;      // nothing set, nothing to clear
+            _lightsUploaded = 0;
+            device.SetLights(ReadOnlySpan<GpuLight>.Empty);
+            return;
+        }
+
+        var units = MercatorElevation.UnitsPerMetre(Camera.CenterY);
+        var groundUnits = units * (TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0);
+
+        var n = 0;
+        foreach (var light in Lights.Lights)
+        {
+            if (n >= _gpuLights.Length) break;
+            var dir = light.Direction;
+            var colour = light.EffectiveColour;
+            var gain = (float)Math.Max(0, light.Intensity);
+
+            // Half the full cone, as a cosine. A cone of 360 or more degrees is a bare lamp:
+            // -1 is the cosine of 180 degrees, so nothing is ever outside it.
+            var half = Math.Clamp(light.ConeDegrees, 0, 360) * 0.5 * Math.PI / 180;
+            var cosOuter = (float)Math.Cos(half);
+            // Floored, not merely clamped at zero: with no softness at all the two smoothstep
+            // edges are the same number, and smoothstep with equal edges is undefined.
+            var cosInner = (float)Math.Cos(half * (1.0 - Math.Clamp(light.EdgeSoftness, 0.02, 0.95)));
+
+            _gpuLights[n++] = new GpuLight(
+                X: (float)(light.WorldX - Camera.CenterX),
+                Y: (float)(light.WorldY - Camera.CenterY),
+                Z: (float)(light.GroundMetres * groundUnits + light.HeightMetres * units),
+                RangeUnits: (float)Math.Max(light.RangeMetres * units, 1e-3),
+                DirX: dir.X, DirY: dir.Y, DirZ: dir.Z,
+                CosOuter: cosOuter,
+                R: colour.R * gain, G: colour.G * gain, B: colour.B * gain,
+                CosInner: cosInner);
+        }
+
+        _lightsUploaded = n;
+        device.SetLights(_gpuLights.AsSpan(0, n));
+    }
+
+    private int _lightsUploaded;
+
     private FrameStats RenderFrameCore(IGlDevice device, int framebuffer, int pixelWidth, int pixelHeight, double pixelDensity, double deltaSeconds)
     {
         var sw = System.Diagnostics.Stopwatch.StartNew();
@@ -1767,6 +1851,10 @@ public sealed class TileRidgeEngine : IDisposable
             Camera.Bearing += SpinDegreesPerSecond * Math.Min(deltaSeconds, 0.1);
             InvalidateRequested?.Invoke();
         }
+
+        // Before anything is drawn, because both passes read them. Resolved into the space the
+        // vertex shaders work in here rather than in the shaders, which know nothing of Mercator.
+        UploadLights(device);
 
         // Render into the framebuffer the host owns, which is not necessarily 0.
         var (r, g, b, a) = BackgroundColor;
@@ -2068,6 +2156,35 @@ public sealed class TileRidgeEngine : IDisposable
         }
     }
 
+    /// <summary>
+    /// Lamps standing on the map: floodlights, street lights, or the cone a camera can see.
+    ///
+    /// Over and above the sun, which is a direction for the whole world. Empty and switched off
+    /// by default, and then every pass draws exactly what it drew before these existed.
+    /// </summary>
+    public MapLightSet Lights { get; } = new();
+
+    /// <summary>
+    /// How light the whole map is, 0 for night and 1 for full day, or null to let the sun decide.
+    ///
+    /// The same control the sun uses when it is driving, offered directly: it reaches the ground,
+    /// the buildings, the relief shading and the cast shadows together, because they are all the
+    /// same daylight. Setting it is what makes a lamp worth having -- a floodlight at noon is
+    /// invisible, and the point of one is the dusk.
+    /// </summary>
+    public float? LightLevel
+    {
+        get => _daylightOverride;
+        set
+        {
+            var clamped = value is { } v ? Math.Clamp(v, 0f, 1f) : (float?)null;
+            if (Nullable.Equals(clamped, _daylightOverride)) return;
+            _daylightOverride = clamped;
+            if (clamped is { } now) Daylight = now;
+            InvalidateRequested?.Invoke();
+        }
+    }
+
     /// <summary>Light direction for relief shading. Also uniforms; also no rebuild.</summary>
     public void SetLight(double azimuthDegrees, double altitudeDegrees)
     {
@@ -2275,6 +2392,14 @@ public sealed class TileRidgeEngine : IDisposable
         else Camera.Bearing = bearing;
         InvalidateRequested?.Invoke();
     }
+
+    /// <summary>
+    /// Raises <see cref="ViewChanged"/> as a frame would, without drawing one.
+    ///
+    /// For checking what listeners do when the camera moves. A frame needs a GL device and a
+    /// tile source; what a listener does with a moved view needs neither.
+    /// </summary>
+    public void RaiseViewChangedForTest() => RaiseViewChanged();
 
     private void RaiseViewChanged()
     {

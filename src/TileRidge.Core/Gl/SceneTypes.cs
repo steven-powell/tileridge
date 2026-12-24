@@ -104,4 +104,16 @@ public readonly record struct SceneFrameUniforms(
     /// to agree with. Taking it from the engine rather than inventing a blue means bright glass
     /// can never sit under a dark backdrop. Appended last, as above.
     /// </summary>
-    float SkyR = 0f, float SkyG = 0f, float SkyB = 0f);
+    float SkyR = 0f, float SkyG = 0f, float SkyB = 0f,
+    /// <summary>
+    /// 1 where the lamps standing on the map may brighten these solids, 0 where they may not.
+    ///
+    /// Buildings, traffic, people and placed models are things in the world and a floodlight
+    /// falls on them. Pins and the shapes a caller drew are not: they are sized in pixels or
+    /// drawn as annotation, and the same reasoning that keeps a pin its own colour after dark
+    /// keeps it its own colour inside a beam. The tile pass draws the same line, where Mapsui's
+    /// vector layers are composited after the lighting rather than before it.
+    ///
+    /// Appended last, for the same reason as the fields above.
+    /// </summary>
+    float LitByLamps = 1f);
