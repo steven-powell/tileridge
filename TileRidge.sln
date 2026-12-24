@@ -47,6 +47,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TileRidge.Render", "tools\T
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TileRidge.BakePlaces", "tools\TileRidge.BakePlaces\TileRidge.BakePlaces.csproj", "{05918526-E5A9-45A8-B892-744E5B14D19D}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TileRidge.Sample.Nvr", "samples\TileRidge.Sample.Nvr\TileRidge.Sample.Nvr.csproj", "{4769925A-8125-4905-9DEB-9DE882ADC406}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -273,6 +275,18 @@ Global
 		{05918526-E5A9-45A8-B892-744E5B14D19D}.Release|x64.Build.0 = Release|Any CPU
 		{05918526-E5A9-45A8-B892-744E5B14D19D}.Release|x86.ActiveCfg = Release|Any CPU
 		{05918526-E5A9-45A8-B892-744E5B14D19D}.Release|x86.Build.0 = Release|Any CPU
+		{4769925A-8125-4905-9DEB-9DE882ADC406}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{4769925A-8125-4905-9DEB-9DE882ADC406}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{4769925A-8125-4905-9DEB-9DE882ADC406}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{4769925A-8125-4905-9DEB-9DE882ADC406}.Debug|x64.Build.0 = Debug|Any CPU
+		{4769925A-8125-4905-9DEB-9DE882ADC406}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{4769925A-8125-4905-9DEB-9DE882ADC406}.Debug|x86.Build.0 = Debug|Any CPU
+		{4769925A-8125-4905-9DEB-9DE882ADC406}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{4769925A-8125-4905-9DEB-9DE882ADC406}.Release|Any CPU.Build.0 = Release|Any CPU
+		{4769925A-8125-4905-9DEB-9DE882ADC406}.Release|x64.ActiveCfg = Release|Any CPU
+		{4769925A-8125-4905-9DEB-9DE882ADC406}.Release|x64.Build.0 = Release|Any CPU
+		{4769925A-8125-4905-9DEB-9DE882ADC406}.Release|x86.ActiveCfg = Release|Any CPU
+		{4769925A-8125-4905-9DEB-9DE882ADC406}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
@@ -296,5 +310,6 @@ Global
 		{1869514F-4185-4EF2-81FE-C8E9F4B29FCF} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
 		{0188F84F-3C50-4892-8D42-388DC95B724E} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
 		{05918526-E5A9-45A8-B892-744E5B14D19D} = {07C2787E-EAC7-C090-1BA3-A61EC2A24D84}
+		{4769925A-8125-4905-9DEB-9DE882ADC406} = {5D20AA90-6969-D8BD-9DCD-8634F4692FDA}
 	EndGlobalSection
 EndGlobal
