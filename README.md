@@ -297,7 +297,14 @@ The samples and `TileRidge.Render` take `--tree-models <dir>`; the samples also 
 **No models ship here.** The packs worth using are other people's and most want a credit, which
 is not an obligation to put on everybody who depends on TileRidge. Each file's own
 `asset.copyright` becomes `TreeModelSet.Attribution`, which `TileRidge.Render --credits` writes
-across the frame.
+across the frame. That is one line per model, which is a lot of frame for a pack of seven;
+packs that allow a single line for the whole set usually say so, and
+
+```csharp
+TreeModelSet.FromFiles(folder, attribution: "\"Low Poly Nature\" by …, CC BY 4.0");
+```
+
+uses that instead of the files' own.
 
 Models cost more, and the spread is wide — a pine of 80 triangles against an oak of 700 in the
 same pack — so `MaxTriangles` caps the frame alongside `MaxInstances`. Over Stanley Park at

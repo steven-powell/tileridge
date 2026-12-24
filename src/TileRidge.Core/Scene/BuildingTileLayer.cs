@@ -933,8 +933,22 @@ public sealed class BuildingTileLayer : IDisposable
         }
     }
 
-    /// <summary>How many trees are planted across every resident tile.</summary>
-    public int TreeCount { get { var n = 0; foreach (var r in _resident.Values) n += r.TreeCount; return n; } }
+    /// <summary>
+    /// How many trees are planted across every resident tile, counting only those that will
+    /// actually be drawn — the same test <see cref="TreeTiles"/> applies. Reporting a tile
+    /// packed for a set no longer in use would make a caller waiting for the count to settle
+    /// settle on a number the frame does not show.
+    /// </summary>
+    public int TreeCount
+    {
+        get
+        {
+            var n = 0;
+            foreach (var r in _resident.Values)
+                if (ReferenceEquals(r.TreeModels, Trees.Models)) n += r.TreeCount;
+            return n;
+        }
+    }
 
     private void Trim(IGlDevice device)
     {
