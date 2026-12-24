@@ -502,11 +502,11 @@ public sealed class TileRidgeEngine : IDisposable
         BuildingTiles.Trees.Replant = () =>
         {
             if (BuildingTiles.Trees.Enabled) BuildingTiles.Clear();
-            // Density and bushes leave the meshes alone, but a new model set does not: its
-            // parts are different meshes and there may be a different number of them.
-            _treeMeshesStale = true;
             InvalidateRequested?.Invoke();
         };
+        // A new set is different meshes, and there may be a different number of them. Density
+        // and bushes are not: they change what is planted, not what it is drawn from.
+        BuildingTiles.Trees.ModelsReplaced = () => Volatile.Write(ref _treeMeshesStale, true);
         // After BuildingTiles, because the handler below reaches into it. Written the other way
         // round the compiler says so, and a colour set during construction would have thrown.
         // Built, then given its handler, rather than both at once: the handler reads the
@@ -867,6 +867,18 @@ public sealed class TileRidgeEngine : IDisposable
     /// </summary>
     private int DrawTreeTiles(IGlDevice device, float lx, float ly, float lz, double maxGround)
     {
+        // Before the gates below, not after them. The set may have been swapped from another
+        // thread, and its meshes are this thread's to delete because the context is current
+        // here; left until the first frame that actually draws a tree, a set swapped while the
+        // trees were switched off would hold the old meshes on the card until they came back.
+        if (Volatile.Read(ref _treeMeshesStale))
+        {
+            if (_treeMeshes is { } stale)
+                foreach (var mesh in stale) if (mesh != 0) device.DeleteMesh(mesh);
+            _treeMeshes = null;
+            Volatile.Write(ref _treeMeshesStale, false);
+        }
+
         // Not gated on the buildings being visible. Trees are their own layer with their own
         // switch; a view of a wooded valley with the buildings turned off is a reasonable thing
         // to want, and the tiles are requested for it in DrawBuildingTiles above.
@@ -879,15 +891,6 @@ public sealed class TileRidgeEngine : IDisposable
         foreach (var tile in BuildingTiles.TreeTiles()) _treeTiles.Add(tile);
         if (_treeTiles.Count == 0) return 0;
 
-        // The set may have been swapped from another thread; its meshes are this thread's to
-        // delete, so the old ones go here, where the context is current, rather than there.
-        if (_treeMeshesStale)
-        {
-            if (_treeMeshes is { } old)
-                foreach (var mesh in old) if (mesh != 0) device.DeleteMesh(mesh);
-            _treeMeshes = null;
-            _treeMeshesStale = false;
-        }
         if (_treeMeshes is null)
         {
             var parts = Trees.Models.Parts;

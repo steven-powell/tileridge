@@ -84,6 +84,13 @@ public sealed class BuildingTileLayer : IDisposable
         /// <summary>What drawing this tile's trees costs at each thinning level.</summary>
         public int[]? TreeTriangles { get; init; }
 
+        /// <summary>
+        /// The model set these instances were packed for. A tile decoded before the set was
+        /// swapped and uploaded after it holds slots that mean nothing to the new meshes, so it
+        /// is passed over rather than drawn with whatever happens to sit at those indices.
+        /// </summary>
+        public TreeModelSet? TreeModels { get; init; }
+
         /// <summary>How many trees stand on this tile, counting each one once.</summary>
         public int TreeCount { get; init; }
 
@@ -141,6 +148,7 @@ public sealed class BuildingTileLayer : IDisposable
         public uint[]? TreeBuffers;
         public int[]? TreePrefix;
         public int[]? TreeTriangles;
+        public TreeModelSet? TreeModels;
         public int TreeCount;
         public List<TreePlant>? Plants;
     }
@@ -557,6 +565,7 @@ public sealed class BuildingTileLayer : IDisposable
             TreeSlotInstances = treeSlots,
             TreePrefix = treePrefix,
             TreeTriangles = treeTriangles,
+            TreeModels = treeSlots is null ? null : Trees.Models,
             TreeCount = treeCount,
             TileExtent = tileExtent,
             Streets = streets,
@@ -861,6 +870,7 @@ public sealed class BuildingTileLayer : IDisposable
             TreeBuffers = treeBuffers,
             TreePrefix = decoded.TreePrefix,
             TreeTriangles = decoded.TreeTriangles,
+            TreeModels = decoded.TreeModels,
             TreeCount = decoded.TreeCount,
             Plants = decoded.Plants,
         };
@@ -911,6 +921,10 @@ public sealed class BuildingTileLayer : IDisposable
         foreach (var res in _resident.Values)
         {
             if (res.TreeBuffers is null || res.TreePrefix is null || res.TreeCount == 0) continue;
+            // Packed for a set that is no longer in use: its slots index meshes that no longer
+            // exist. Clearing on the swap catches almost all of these; a tile that was already
+            // decoding when the swap happened arrives afterwards and is caught here.
+            if (!ReferenceEquals(res.TreeModels, Trees.Models)) continue;
             yield return new TreeTile(
                 res.Extent.MinX, res.Extent.MinY,
                 res.Extent.CenterX, res.Extent.CenterY,

@@ -280,34 +280,30 @@ its tiles, as the roofs and the colouring do.
 engine.Trees.Models = TreeModelSet.FromFiles(@"C:\models\low-poly-nature");
 ```
 
-Any folder of `.glb`, `.gltf` or `.obj` files whose names say what each model is: a name with
-`pine` or `spruce` in it is a conifer, `birch` or `poplar` a columnar tree, `palm` a palm, `bush`
-or `grass` a bush, `oak` or `tree` a broadleaf. Several files of one kind become variants, and
-which one a tree gets is a hash of its order, so a wood is a mixture. Anything the convention
-does not recognise is passed over, so a folder of mixed scenery can be handed over whole — and a
-stump, a fallen log and a dead tree are turned away by name even though all three read as trees.
+Any folder of `.glb`, `.gltf` or `.obj` files whose names say what each model is: `pine` or
+`spruce` is a conifer, `birch` or `poplar` a columnar tree, `palm` a palm, `bush` or `grass` a
+bush, `oak` or `tree` a broadleaf. Several files of one kind become variants picked per tree, so
+a wood is a mixture. Anything else in the folder is passed over, stumps and dead trees included,
+and a species the folder says nothing about keeps its built-in shape — so dropping one file is
+how you reject a model that does not suit. `TreeModelSet.FromModels` says it outright instead.
 
-A model's materials become its parts, each drawn as its own instance in its own colour, so what
-the author drew is what appears; a per-tree shade keeps a wood of one model from being one
-colour. Each model is scaled to one unit tall, because how tall a tree really is comes from the
-species and the land, not from the file. The origin is left where its author put it.
+Each model's materials become its parts, drawn as separate instances in the author's own
+colours, and the model is scaled to one unit tall because how tall a tree really is comes from
+the species and the land.
 
-**No models ship with this library.** The packs worth using are other people's and most want a
-credit, which is not an obligation to put on everybody who takes a dependency on TileRidge. So
-point at a folder, and honour whatever licence it came under; `TreeModelSet.Attribution` is
-where a credit line that must be shown belongs. The samples and `TileRidge.Render` take
-`--tree-models <dir>`, and the samples also read `TILERIDGE_TREE_MODELS`.
+The samples and `TileRidge.Render` take `--tree-models <dir>`; the samples also read
+`TILERIDGE_TREE_MODELS`.
 
-Models cost more than the built-in shapes, and the spread between them is wide — a low-poly pine
-can be 80 triangles where an oak of the same pack is 700. That is why `MaxTriangles` exists
-alongside `MaxInstances`: a count of trees says very little about the work. Measured on one card
-over Stanley Park at 1920x1080, a wood of the shapes generated in code against the same wood from
-a pack of seven models:
+**No models ship here.** The packs worth using are other people's and most want a credit, which
+is not an obligation to put on everybody who depends on TileRidge. Each file's own
+`asset.copyright` becomes `TreeModelSet.Attribution`, which `TileRidge.Render --credits` writes
+across the frame.
 
-| | built in | from models |
-|---|---|---|
-| density 1 | 1.8 ms | 2.9 ms |
-| density 4 | 2.8 ms | 4.6 ms |
+Models cost more, and the spread is wide — a pine of 80 triangles against an oak of 700 in the
+same pack — so `MaxTriangles` caps the frame alongside `MaxInstances`. Over Stanley Park at
+1920x1080, built-in against a pack of seven models: **1.8 → 2.9 ms** at density 1, **2.8 → 4.6
+ms** at density 4. A tropical view, where no cheap conifer helps, is the worse case: **1.3 → 3.1
+ms**.
 
 Trees do not cast ray-traced shadows. Only one-instance meshes go into the acceleration
 structure, which is what a building tile is and what a wood of eight thousand instances is not.

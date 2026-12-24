@@ -41,9 +41,10 @@ public static class ModelImport
         using var stream = File.OpenRead(path);
         var extension = Path.GetExtension(path).ToLowerInvariant();
 
+        string? copyright = null;
         var parts = extension switch
         {
-            ".glb" or ".gltf" => GltfReader.Read(stream, uri => File.ReadAllBytes(Beside(folder, uri))),
+            ".glb" or ".gltf" => GltfReader.Read(stream, out copyright, uri => File.ReadAllBytes(Beside(folder, uri))),
             ".obj" => ObjReader.Read(stream, name =>
             {
                 var beside = Beside(folder, name);
@@ -54,7 +55,7 @@ public static class ModelImport
               + "FBX and USDZ are not read — export to glTF binary (.glb) instead, which every "
               + "tool that writes them also writes."),
         };
-        return Assemble(parts, fit, Path.GetFileName(path));
+        return Assemble(parts, fit, Path.GetFileName(path), copyright);
     }
 
     /// <summary>
@@ -66,13 +67,14 @@ public static class ModelImport
         ArgumentNullException.ThrowIfNull(stream);
         ArgumentNullException.ThrowIfNull(fit);
         var extension = format.StartsWith('.') ? format.ToLowerInvariant() : "." + format.ToLowerInvariant();
+        string? copyright = null;
         var parts = extension switch
         {
-            ".glb" or ".gltf" => GltfReader.Read(stream),
+            ".glb" or ".gltf" => GltfReader.Read(stream, out copyright),
             ".obj" => ObjReader.Read(stream),
             _ => throw new NotSupportedException($"{format}: not one of {string.Join(", ", Extensions)}."),
         };
-        return Assemble(parts, fit, null);
+        return Assemble(parts, fit, null, copyright);
     }
 
     /// <summary>
@@ -93,7 +95,7 @@ public static class ModelImport
     }
 
     private static ModelMesh Assemble(
-        IReadOnlyList<GltfReader.RawPart> raw, ModelFit fit, string? name)
+        IReadOnlyList<GltfReader.RawPart> raw, ModelFit fit, string? name, string? copyright = null)
     {
         if (raw.Count == 0 || raw.All(p => p.Indices.Count == 0))
             throw new InvalidDataException("the model holds no triangles.");
@@ -173,6 +175,7 @@ public static class ModelImport
             Min = finalMin,
             Max = finalMax,
             Name = name,
+            Copyright = copyright,
             AppliedScale = scale,
         };
     }

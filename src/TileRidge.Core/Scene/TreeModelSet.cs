@@ -72,7 +72,9 @@ public sealed class TreeModelSet
     /// <param name="variants">Whole trees, each naming the parts it stands on.</param>
     /// <param name="shadeJitter">
     /// How far a tree's colour may wander from its model's own, either way, as a fraction. Zero
-    /// for the built-in shapes, whose canopies already take a colour per tree.
+    /// for the built-in shapes, whose canopies already take a colour per tree. A built-in part
+    /// standing in for a species an imported pack lacks is shaded along with the rest, which is
+    /// harmless: its canopy colour was a spread to begin with.
     /// </param>
     /// <param name="attribution">A credit line the files require, if they require one.</param>
     public TreeModelSet(
@@ -215,6 +217,7 @@ public sealed class TreeModelSet
     {
         var parts = new List<TreeModelPart>();
         var variants = new List<TreeModelVariant>();
+        var credits = new List<string>();
         foreach (var (species, model) in models)
         {
             var slots = new List<int>();
@@ -238,9 +241,37 @@ public sealed class TreeModelSet
                 TriangleCount = slots.Sum(s => parts[s].TriangleCount),
                 Name = model.Name,
             });
+            if (model.Copyright is { } credit && !credits.Contains(credit)) credits.Add(credit);
         }
         if (variants.Count == 0)
             throw new ArgumentException("None of the models had any triangles.", nameof(models));
+
+        // A species the pack says nothing about is drawn with the shape generated in code for
+        // it, not with whatever else the pack happens to hold. A pack of broadleaves and no
+        // palm should put palms in the tropics, and certainly should not put oaks there; nor
+        // should scrub along a roadside come out as a stand of birches.
+        foreach (var species in Enum.GetValues<TreeSpecies>())
+        {
+            if (variants.Exists(v => v.Species == species)) continue;
+            var fallback = BuiltIn.Variant(species, 0u);
+            var slots = new List<int>();
+            foreach (var slot in fallback.PartSlots)
+            {
+                slots.Add(parts.Count);
+                parts.Add(BuiltIn.Parts[slot]);
+            }
+            variants.Add(new TreeModelVariant
+            {
+                Species = species,
+                PartSlots = [.. slots],
+                TriangleCount = fallback.TriangleCount,
+                Name = $"built-in {species}",
+            });
+        }
+
+        // The files' own credit lines, when the caller did not supply one. A model that asks to
+        // be credited says so in asset.copyright, and carrying that is most of honouring it.
+        attribution ??= credits.Count > 0 ? string.Join("  |  ", credits) : null;
         return new TreeModelSet(parts, variants, shadeJitter, attribution);
     }
 
@@ -297,6 +328,9 @@ public sealed class TreeModelSet
     /// in plain English can be pointed at. Scenery a wood has no use for — rocks, cliffs, logs,
     /// stumps, mushrooms, flowers — is turned away by name, and so is a dead tree, which is bare
     /// and grey and would stand out among the living ones.
+    ///
+    /// A convention is a guess, and this one can be wrong about a file. Use
+    /// <see cref="FromModels"/> to say outright what each model is.
     /// </summary>
     public static TreeSpecies? SpeciesFromName(string name)
     {

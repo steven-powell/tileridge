@@ -2527,10 +2527,14 @@ engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
         {
             Vertices = mesh.Vertices, Indices = mesh.Indices, Colour = new ShapeColour(r, g, bl),
         };
+        // Two markers, not one shade of red for the lot. A set whose parts are all red would
+        // pass this check with every part after the first dropped, because the first is red by
+        // itself; marking the second part a colour the first cannot produce is what makes the
+        // check able to fail.
         var parts = new[]
         {
-            Part(crown, 0.86f, 0.12f, 0.10f),
-            Part(skirt, 0.70f, 0.18f, 0.14f),
+            Part(crown, 0.86f, 0.12f, 0.10f),   // red
+            Part(skirt, 0.10f, 0.16f, 0.88f),   // blue, and only on the second part
             Part(stem, 0.30f, 0.20f, 0.16f),
         };
         var variants = Enum.GetValues<TreeSpecies>().Select(sp => new TreeModelVariant
@@ -2543,17 +2547,21 @@ engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
         var redSet = new TreeModelSet(parts, variants, shadeJitter: 0.15f, attribution: "harness");
 
         var redBefore = RedPixels(wooded);
+        var blueBefore = BluePixels(wooded);
         engine.Trees.Models = redSet;
         var replanted = SettledTrees();
         var fromModels = RenderTo("gl-trees-from-models");
         var redAfter = RedPixels(fromModels);
+        var blueAfter = BluePixels(fromModels);
         Console.WriteLine($"   from a model set: {replanted} trees of {redSet.Slots} parts each,"
-            + $" red pixels {redBefore} -> {redAfter}");
-        // Every part has to reach the screen in its own colour. Were the parts beyond the first
-        // dropped, or were they all drawn in the plant's green the way a built-in canopy is,
-        // this reads near zero.
+            + $" red pixels {redBefore} -> {redAfter}, blue {blueBefore} -> {blueAfter}");
+        // The first part, in a colour no built-in tree can produce: the set is in use at all.
         failures += Check("a wood drawn from a model set uses the models' own colours",
             redAfter > redBefore + 20_000, $"{redBefore} -> {redAfter} red pixels");
+        // The second part, in a colour the first cannot produce: every part of a tree reaches
+        // the screen, not merely the one the old seven-slot layout would have drawn.
+        failures += Check("and every part of a model is drawn, not only the first",
+            blueAfter > blueBefore + 10_000, $"{blueBefore} -> {blueAfter} blue pixels");
 
         // The triangle ceiling, which is the one that matters once a model is seven hundred
         // triangles rather than a hundred. Squeezed to a fraction of what is planted, the wood
@@ -2562,7 +2570,8 @@ engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
         var squeezed = RenderTo("gl-trees-triangle-budget");
         var redSqueezed = RedPixels(squeezed);
         engine.Trees.MaxTriangles = trianglesWas;
-        Console.WriteLine($"   squeezed to a quarter of the triangles: red pixels {redSqueezed}");
+        Console.WriteLine($"   squeezed to a quarter of the triangles: red pixels {redSqueezed}"
+            + $" (the instance ceiling is {engine.Trees.MaxInstances}, well above {replanted})");
         failures += Check("the triangle ceiling thins a wood of heavy models",
             redSqueezed > redBefore + 2_000 && redSqueezed < redAfter,
             $"{redAfter} full, {redSqueezed} squeezed, {redBefore} with the built-in shapes");
@@ -3152,6 +3161,25 @@ static long RedPixels(string path)
             if (p.Red > p.Green + 40 && p.Red > p.Blue + 40) red++;
         }
     return red;
+}
+
+/// <summary>
+/// Pixels whose blue beats both their red and their green by a clear margin. Nothing in a
+/// forest is blue either, so a second part of a model can be marked and counted apart from the
+/// first — which is the only way to tell "every part was drawn" from "the first one was".
+/// </summary>
+static long BluePixels(string path)
+{
+    using var b = SKBitmap.Decode(path);
+    if (b is null) return 0;
+    long blue = 0;
+    for (int y = 0; y < b.Height; y++)
+        for (int x = 0; x < b.Width; x++)
+        {
+            var p = b.GetPixel(x, y);
+            if (p.Blue > p.Red + 40 && p.Blue > p.Green + 40) blue++;
+        }
+    return blue;
 }
 
 /// <summary>

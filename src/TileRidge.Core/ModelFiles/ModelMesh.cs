@@ -99,6 +99,13 @@ public sealed class ModelMesh
     /// <summary>What the file was called, for the log.</summary>
     public string? Name { get; init; }
 
+    /// <summary>
+    /// What the file's own <c>asset.copyright</c> said, if it said anything. The credit line a
+    /// model wants shown normally lives there, and it is the only place a licence's terms
+    /// travel with the geometry.
+    /// </summary>
+    public string? Copyright { get; init; }
+
     /// <summary>What the model was scaled by to reach the size that was asked for.</summary>
     public double AppliedScale { get; init; } = 1;
 

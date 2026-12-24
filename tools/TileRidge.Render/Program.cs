@@ -1124,6 +1124,12 @@ static List<string> Attribution(
     // Required whenever the streamed buildings are on screen: the footprints are
     // OpenStreetMap's, under ODbL, served by OpenFreeMap.
     if (engine.BuildingTiles.HasSource) parts.Add(BuildingSources.OpenFreeMapAttribution);
+    // Whatever the tree models ask for. Most free model packs are CC BY, which wants the author
+    // named wherever the work is shown — and a frame with a thousand of their trees in it is
+    // the work being shown. Taken from each file's own asset.copyright.
+    if (engine.Trees.Enabled && engine.Trees.Models.Attribution is { } treeCredit
+        && !parts.Contains(treeCredit))
+        parts.Add("Trees: " + treeCredit);
     return parts;
 }
 

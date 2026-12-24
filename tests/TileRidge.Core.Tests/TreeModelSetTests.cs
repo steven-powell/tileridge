@@ -163,12 +163,40 @@ public class TreeModelSetTests
     }
 
     [Fact]
-    public void A_species_the_pack_has_nothing_for_is_drawn_as_something_rather_than_left_bare()
+    public void A_species_the_pack_says_nothing_about_falls_back_to_that_species_own_shape()
     {
+        // The escape hatch for a model that does not suit: take the file out of the folder and
+        // that species goes back to the shape generated in code. It must be that species' own
+        // shape — a pack of broadleaves and no palm must not put oaks in the tropics.
         var set = Imported();   // one broadleaf and nothing else
-        var palm = set.Variant(TreeSpecies.Palm, 9u);
-        Assert.NotNull(palm);
-        Assert.NotEmpty(palm.PartSlots);
+        foreach (var species in Enum.GetValues<TreeSpecies>())
+        {
+            var variant = set.Variant(species, 9u);
+            Assert.Equal(species, variant.Species);
+            if (species == TreeSpecies.Broadleaf)
+            {
+                Assert.Equal("stand-in", variant.Name);
+                continue;
+            }
+            Assert.Equal($"built-in {species}", variant.Name);
+            // The same geometry as the built-in set draws, part for part.
+            var builtIn = TreeModelSet.BuiltIn.Variant(species, 9u);
+            Assert.Equal(builtIn.PartSlots.Length, variant.PartSlots.Length);
+            Assert.Equal(builtIn.TriangleCount, variant.TriangleCount);
+            for (var i = 0; i < variant.PartSlots.Length; i++)
+                Assert.Same(TreeModelSet.BuiltIn.Parts[builtIn.PartSlots[i]],
+                            set.Parts[variant.PartSlots[i]]);
+        }
+    }
+
+    [Fact]
+    public void A_models_own_credit_line_becomes_the_sets_attribution()
+    {
+        // CC BY wants the author named wherever the work is shown, and asset.copyright is where
+        // a glTF file says so. Carrying it is most of what honouring it takes.
+        var model = StandIn("spruce", "\"Spruce\" by somebody, CC BY 4.0");
+        var set = TreeModelSet.FromModels([(TreeSpecies.Conifer, model)]);
+        Assert.Equal("\"Spruce\" by somebody, CC BY 4.0", set.Attribution);
     }
 
     [Fact]
@@ -187,14 +215,14 @@ public class TreeModelSetTests
         Assert.Throws<ArgumentException>(() => new TreeModelSet([part], [bad]));
     }
 
-    /// <summary>A stand-in pack: one broadleaf of one material, two triangles.</summary>
-    private static TreeModelSet Imported(float shadeJitter = 0.16f)
+    /// <summary>A stand-in model: one material, two triangles, one unit tall.</summary>
+    private static ModelMesh StandIn(string name = "stand-in", string? copyright = null)
     {
         var mesh = new MeshBuilder();
         mesh.AddQuad(
             new System.Numerics.Vector3(-0.5f, 0f, 0f), new System.Numerics.Vector3(0.5f, 0f, 0f),
             new System.Numerics.Vector3(0.5f, 0f, 1f), new System.Numerics.Vector3(-0.5f, 0f, 1f));
-        var model = new ModelMesh
+        return new ModelMesh
         {
             Parts =
             [
@@ -206,8 +234,12 @@ public class TreeModelSetTests
             ],
             Min = new System.Numerics.Vector3(-0.5f, 0f, 0f),
             Max = new System.Numerics.Vector3(0.5f, 0f, 1f),
-            Name = "stand-in",
+            Name = name,
+            Copyright = copyright,
         };
-        return TreeModelSet.FromModels([(TreeSpecies.Broadleaf, model)], shadeJitter, "test pack");
     }
+
+    /// <summary>A stand-in pack: one broadleaf and nothing else.</summary>
+    private static TreeModelSet Imported(float shadeJitter = 0.16f) =>
+        TreeModelSet.FromModels([(TreeSpecies.Broadleaf, StandIn())], shadeJitter, "test pack");
 }

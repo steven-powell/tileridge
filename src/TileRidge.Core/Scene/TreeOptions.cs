@@ -65,6 +65,9 @@ public sealed class TreeOptions
     /// <summary>Raised when a setting changes that the planted positions depend on.</summary>
     internal Action? Replant { get; set; }
 
+    /// <summary>Raised when <see cref="Models"/> is swapped, which the meshes depend on.</summary>
+    internal Action? ModelsReplaced { get; set; }
+
     private bool _enabled;
     private double _density = 1.0;
     private bool _bushes = true;
@@ -133,6 +136,9 @@ public sealed class TreeOptions
         {
             if (ReferenceEquals(_models, value)) return;
             _models = value ?? throw new ArgumentNullException(nameof(value));
+            // Its own signal, not Replant: density and bushes change what is planted, where a
+            // new set changes the meshes on the card as well.
+            ModelsReplaced?.Invoke();
             Replant?.Invoke();
         }
     }

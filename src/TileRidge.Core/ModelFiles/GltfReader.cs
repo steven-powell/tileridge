@@ -42,7 +42,16 @@ public static class GltfReader
     /// Opens a buffer the file points at by relative path. Null refuses external buffers, which
     /// is what you want when the only thing you have is the one file.
     /// </param>
-    public static IReadOnlyList<RawPart> Read(Stream stream, Func<string, byte[]>? resolveUri = null)
+    public static IReadOnlyList<RawPart> Read(Stream stream, Func<string, byte[]>? resolveUri = null) =>
+        Read(stream, out _, resolveUri);
+
+    /// <summary>
+    /// Reads a glTF file and hands back what its <c>asset.copyright</c> says, which is where a
+    /// model that wants crediting normally says so. Worth carrying: a map that draws a thousand
+    /// of somebody's trees and names nobody is the thing their licence asks you not to do.
+    /// </summary>
+    public static IReadOnlyList<RawPart> Read(
+        Stream stream, out string? copyright, Func<string, byte[]>? resolveUri = null)
     {
         ArgumentNullException.ThrowIfNull(stream);
         using var memory = new MemoryStream();
@@ -68,6 +77,11 @@ public static class GltfReader
         {
             var root = document.RootElement;
             Refuse(root);
+            copyright = root.TryGetProperty("asset", out var asset)
+                     && asset.TryGetProperty("copyright", out var line)
+                     && line.ValueKind == JsonValueKind.String
+                        ? line.GetString() : null;
+            if (string.IsNullOrWhiteSpace(copyright)) copyright = null;
             var buffers = ReadBuffers(root, binary, resolveUri);
             return ReadScene(root, buffers);
         }

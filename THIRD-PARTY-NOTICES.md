@@ -58,6 +58,20 @@ project's, but the imagery drawn in them is the tile providers':
 | `docs/perspectives.png`, `docs/terrain.png`, `docs/city-shadows.png`, `docs/render-vulkan.png`, `docs/vector-layers.png`, `docs/building-styles.png`, `docs/roofs.png`, `docs/city-night.png`, `docs/glass.png`, `docs/glass-towers.png` | OpenStreetMap — (c) OpenStreetMap contributors |
 | `docs/city.png`, `docs/robson-orbit.png` | Esri World Imagery — *Source: Esri, Vantor, Earthstar Geographics, and the GIS User Community* |
 
+## Tree models, which are not here
+
+`TreeModelSet.FromFiles` draws a wood from a folder of model files, and the samples and
+`TileRidge.Render` take `--tree-models <dir>`. **No such models are committed to this repository
+and none ship in any package.** Without a folder, trees are drawn from the five shapes generated
+in `Models.cs`, which are TileRidge's own and under its MIT licence.
+
+A pack you point that at carries its own terms, and honouring them is yours to do. Most free
+low-poly model packs are CC BY, which wants the author credited wherever the work is shown;
+`TreeModelSet.Attribution` is where such a line belongs, and `TileRidge.Render --credits` writes
+the attribution across the bottom of every frame. Licences that forbid commercial use, or that
+require derivative works to be shared alike, travel into whatever you build — which is the reason
+nothing is bundled here rather than an oversight.
+
 ## Tile services the samples use
 
 These are fetched at runtime and are **not** redistributed here. This project grants you no rights
