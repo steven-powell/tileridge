@@ -3554,15 +3554,15 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     Volatile.Write(ref dirty, true);
     SettleFully();
     var floorControl = Red(RenderTo("gl-symbol-floor-off"));
-    long RedAtFloor(double pixels, string name)
+    (long Count, double MeanRow, int Lo, int Hi) RedAtFloor(double pixels, string name)
     {
         engine.PlacedModels.MinimumPixels = pixels;
         for (var f = 0; f < 10; f++)
         { engine.RenderFrame(0, width, height, 1.0, 1.0 / 60); Thread.Sleep(8); }
-        return Red(RenderTo(name)).Count;
+        return Red(RenderTo(name));
     }
-    var floorSmall = RedAtFloor(12, "gl-symbol-floor-12px");
-    var floorLarge = RedAtFloor(40, "gl-symbol-floor-40px");
+    var floorSmall = RedAtFloor(12, "gl-symbol-floor-12px").Count;
+    var floorLarge = RedAtFloor(40, "gl-symbol-floor-40px").Count;
     engine.PlacedModels.MinimumPixels = 0;
     Console.WriteLine($"   a 4.4 m car at 60 m/px: {floorControl.Count} red px at its own size,"
         + $" {floorSmall} at a 12 px floor, {floorLarge} at 40 px");
@@ -3574,6 +3574,32 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     // fixed size of its own would pass the check above and fail this one.
     failures += Check("and the size asked for is the size drawn",
         floorLarge > floorSmall * 4, $"{floorSmall} px at 12 against {floorLarge} at 40");
+
+    // The floor has to hold across the whole frame, not only in the middle of it. A tilted view
+    // puts the top of the frame several times further away than the centre, so a size worked out
+    // from the camera's own resolution - one number, for the centre - leaves anything up there
+    // well under the floor. Asked of the projection at each model's own spot instead, a car near
+    // the horizon covers about the same pixels as one at the centre. Same car, same floor, moved
+    // away from the camera: that is the whole difference between the two ways of doing it.
+    var near = RedAtFloor(40, "gl-symbol-floor-near");
+    engine.PlacedModels.Clear();
+    // Bearing 0 faces north, so further north is further away and higher up the frame.
+    engine.PlacedModels.Upsert("car", calgary.X, calgary.Y + 14000, tiny,
+        tint: new ShapeColour(1f, 0f, 0f));
+    var far = RedAtFloor(40, "gl-symbol-floor-far");
+    engine.PlacedModels.MinimumPixels = 0;
+    Console.WriteLine($"   at a 40 px floor: {near.Count} red px at the centre (row {near.MeanRow:F0}),"
+        + $" {far.Count} at 14 km further off (row {far.MeanRow:F0})");
+    failures += Check("the far car is genuinely further up the frame",
+        far.Count > 20 && far.MeanRow < near.MeanRow - 50,
+        $"row {far.MeanRow:F0} against {near.MeanRow:F0}, {far.Count} red px");
+    // Measured: 238 px of 334 with the floor sized at the model's own spot, 150 with it sized
+    // from the view centre. The bar sits between the two rather than beside one of them. It is
+    // not the full 334 because the floor holds the width a model covers, and a tilted view still
+    // foreshortens its length: a car further off is as wide and reads as flatter.
+    failures += Check("and the floor holds out there, not just at the view centre",
+        far.Count > near.Count * 0.58,
+        $"{near.Count} px at the centre against {far.Count} out there");
 
     engine.PlacedModels.Clear();
     (engine.TerrainOptions.Enabled, engine.TerrainOptions.Exaggeration) = terrainWas;

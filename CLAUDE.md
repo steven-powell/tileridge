@@ -37,6 +37,9 @@ Notes that have each caused a wasted run:
   a path, then crashes at the end reporting phantom leaked objects. Directory first, always.
 - **`VulkanCheck` needs `VK_LAYER_KHRONOS_validation`** from the Vulkan SDK
   (`C:\VulkanSDK\...\Bin`). Running the Vulkan renderer itself needs only a driver.
+- **`VulkanCheck` does not create its output directory.** It runs the whole comparison, then
+  throws `DirectoryNotFoundException` saving the last frame and reports the same phantom leaks.
+  `mkdir` it first.
 - **The solution build needs the .NET 10 SDK and `wasm-tools`**, because the two web heads target
   `net10.0-browser`. Without them those projects fail to restore and the whole solution build
   stops. The libraries and desktop samples build on .NET 9 alone.
