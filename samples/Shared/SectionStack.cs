@@ -82,11 +82,23 @@ public sealed class SectionStack
 
     public StackPanel Root => _root;
 
+    /// <summary>
+    /// The second column, for groups marked <c>settings: true</c>.
+    ///
+    /// One stack with two roots rather than two stacks, because the panel is built in one long
+    /// pass and the order things are declared in is not the order they are shown in: a control
+    /// built next to the basemap list may belong in a settings window three groups away.
+    /// <see cref="Into"/> finds a group wherever it lives, which only works while they are all
+    /// in one list.
+    /// </summary>
+    public StackPanel SettingsRoot { get; } = new() { Orientation = Orientation.Vertical, Spacing = 2 };
+
     /// <summary>The groups, so a host can open or shut them.</summary>
     public List<Expander> Groups { get; } = new();
 
     /// <summary>Opens a new group. Everything added after this goes inside it.</summary>
-    public void Group(string title, string? tooltip = null, bool expanded = false)
+    /// <param name="settings">Put it in <see cref="SettingsRoot"/> rather than on the main panel.</param>
+    public void Group(string title, string? tooltip = null, bool expanded = false, bool settings = false)
     {
         var body = new StackPanel { Orientation = Orientation.Vertical, Spacing = 4 };
         var expander = new Expander
@@ -99,7 +111,7 @@ public sealed class SectionStack
             HorizontalAlignment = HorizontalAlignment.Stretch,
         };
         if (tooltip is not null) ToolTip.SetTip(expander, tooltip);
-        _root.Children.Add(expander);
+        (settings ? SettingsRoot : _root).Children.Add(expander);
         Groups.Add(expander);
         _current = body;
     }

@@ -27,9 +27,13 @@ public class SamplePanelTests
         var map = new TileRidgeControl { Width = 800, Height = 600 };
         var panel = new MapSamplePanel(map);
         var root = panel.Build();
-        var window = new Window { Width = 900, Height = 700, Content = root };
+        // Both roots. Half the groups now live behind the gear, in a window this test never
+        // opens; walking only the main panel would say they had vanished.
+        // The drawing controls hang off a flyout, which has no tree until it is opened.
+        var both = new StackPanel { Children = { root, panel.SettingsRoot!, panel.DrawPalette! } };
+        var window = new Window { Width = 900, Height = 700, Content = both };
         window.Show();
-        return (root, map);
+        return (both, map);
     }
 
     private static IEnumerable<Control> Walk(ILogical node)
@@ -80,8 +84,10 @@ public class SamplePanelTests
         Assert.All(groups, g => Assert.False(string.IsNullOrWhiteSpace(g.Header as string)));
         Assert.All(groups, g => Assert.NotNull(ToolTip.GetTip(g)));
 
-        // One group open at the start. All of them open is the flat column again.
-        Assert.Equal(1, groups.Count(g => g.IsExpanded));
+        // A few open at the start, not all of them: all open is the flat column this replaced.
+        // The panel beside the map opens on the search box and the view; the settings window
+        // opens on the first of its own.
+        Assert.InRange(groups.Count(g => g.IsExpanded), 1, 3);
     }
 
     [AvaloniaFact]
@@ -97,17 +103,15 @@ public class SamplePanelTests
     }
 
     [InlineData("Rotate the view", "View")]
-    [InlineData("3D ground", "Terrain")]
-    [InlineData("Roads and labels", "Basemap")]
-    [InlineData("Traffic and people", "City")]
-    [InlineData("World buildings", "City")]
-    [InlineData("Traffic on streamed roads", "City")]
-    [InlineData("Markers", "City")]
-    [InlineData("Follow the real sun", "Light")]
-    [InlineData("Hillshade", "Light")]
-    [InlineData("Measure GPU time", "Graphics card")]
-    [InlineData("Draw a path", "Draw")]
-    [InlineData("Detach / re-attach", "Window")]
+    [InlineData("3D ground", "Terrain & basemap")]
+    [InlineData("Roads and labels", "Terrain & basemap")]
+    [InlineData("Traffic and people", "Buildings & city")]
+    [InlineData("World buildings", "Buildings & city")]
+    [InlineData("Traffic on streamed roads", "Buildings & city")]
+    [InlineData("Markers", "Markers & vector layers")]
+    [InlineData("Follow the real sun", "Sun & time")]
+    [InlineData("Hillshade", "Terrain & basemap")]
+    [InlineData("Measure GPU time", "GPU settings")]
     [AvaloniaTheory]
     public void A_control_is_in_the_group_it_belongs_to(string content, string group)
     {
@@ -187,18 +191,17 @@ public class SamplePanelTests
     }
 
     [AvaloniaFact]
-    public void The_landmarks_are_in_the_list_rather_than_a_row_of_buttons()
+    public void Nothing_is_listed_until_something_is_typed()
     {
-        // The ask was for a box to type in, not a box plus the twelve buttons it replaced. None
-        // of the landmarks is a settlement, so none is in GeoNames: they are merged into the
-        // front of the list rather than dropped.
+        // The standing list of landmarks was a third of the panel showing places nobody had
+        // asked for. The box stays; what appears under it while you type is a different thing
+        // and is covered by TypingInTheSearchBoxTests.
         var (root, _) = Build();
         var list = Walk(root).OfType<ListBox>().First();
-        var items = list.ItemsSource!.Cast<string>().ToList();
-        Assert.Contains("Rainier", items);
-        Assert.Contains("Moraine Lake", items);
-        Assert.Contains("Amsterdam 3D", items);
+        Assert.False(list.IsVisible, "the results list is showing before anything was typed");
+        Assert.Null(list.ItemsSource);
 
+        // And still not a row of buttons, which is what the box replaced.
         Assert.DoesNotContain(Walk(root).OfType<Button>(),
             b => (b.Content as string) == "Moraine Lake");
     }
@@ -207,10 +210,12 @@ public class SamplePanelTests
     public void A_landmark_keeps_the_zoom_it_was_chosen_for()
     {
         var (root, map) = Build();
+        // Nothing is listed until something is typed, so type it.
+        Walk(root).OfType<TextBox>().First(t => ToolTip.GetTip(t) is not null).Text = "Amsterdam";
         var list = Walk(root).OfType<ListBox>().First();
         var items = list.ItemsSource!.Cast<string>().ToList();
-        var i = items.IndexOf("Amsterdam 3D");
-        Assert.True(i >= 0);
+        var i = items.FindIndex(x => x.StartsWith("Amsterdam 3D", StringComparison.Ordinal));
+        Assert.True(i >= 0, "typing \"Amsterdam\" did not offer the landmark: " + string.Join(", ", items));
 
         list.SelectedIndex = i;
         // The baked district is only worth looking at from close up; a town searched by name
@@ -234,22 +239,28 @@ public class SamplePanelTests
     }
 
     [AvaloniaFact]
-    public void Under_two_letters_the_list_falls_back_to_the_landmarks()
+    public void Under_two_letters_nothing_is_listed()
     {
-        // Scanning thirty thousand places for one letter gives a list of nothing useful. The box
-        // shows the landmarks instead, which is also what it shows before anything is typed.
+        // Scanning thirty thousand places for one letter gives a list of nothing useful, and
+        // the standing list of landmarks it used to fall back to has gone: the box shows
+        // nothing until it has something to go on.
         var (root, _) = Build();
         var box = Walk(root).OfType<TextBox>()
             .First(t => t.PlaceholderText?.StartsWith("Search") == true);
         var list = Walk(root).OfType<ListBox>().First();
 
         box.Text = "w";
-        Assert.Contains(list.ItemsSource!.Cast<string>(), s => s == "Rainier");
+        Assert.False(list.IsVisible, "one letter put something in the list");
 
         box.Text = "wh";
         var hits = list.ItemsSource!.Cast<string>().ToList();
         Assert.NotEmpty(hits);
+        Assert.True(list.IsVisible);
         Assert.All(hits, s => Assert.StartsWith("Wh", s, StringComparison.OrdinalIgnoreCase));
+
+        // And clearing it puts the list away again.
+        box.Text = "";
+        Assert.False(list.IsVisible, "clearing the box left the list showing");
     }
     /// <summary>
     /// The vector-layer switch actually gives the engine a source, and takes it away again.

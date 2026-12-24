@@ -64,11 +64,13 @@ class App : Application
                 FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 6, 0, 0),
             },
             _vulkanStatus,
-            BuildSaveFrameButton(saveNote),
             saveNote,
         };
 
         var content = panel.Build(Arg("at"), Arg("basemap"), Arg("shade"), extras);
+        // The disk goes in the corner of the map beside the pen, not into a settings group:
+        // saving a frame is something you do while looking at the frame.
+        panel.CornerBar.Children.Insert(0, BuildSaveFrameButton(saveNote));
 
         _map.Ready += (caps, failure) => Dispatcher.UIThread.Post(() =>
         {
@@ -118,7 +120,15 @@ class App : Application
     /// </summary>
     private Button BuildSaveFrameButton(TextBlock note)
     {
-        var save = new Button { Content = "Save this frame as a PNG", Margin = new Thickness(0, 4, 0, 0) };
+        var save = new Button
+        {
+            Content = "\U0001F4BE",
+            FontSize = 15,
+            Padding = new Thickness(8, 0, 8, 3),
+            Background = new SolidColorBrush(Color.FromArgb(205, 18, 22, 28)),
+            Foreground = Brushes.White,
+        };
+        ToolTip.SetTip(save, "Save this frame as a PNG.");
         save.Click += (_, _) =>
         {
             var device = _map.Device;

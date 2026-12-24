@@ -19,21 +19,21 @@ public static class UiText
     public const string GoToTip =
         "Type a few letters of a town or city anywhere in the world, or pick one of the landmarks.";
 
-    public const string TerrainTitle = "Terrain";
+    public const string TerrainTitle = "Terrain & basemap";
     public const string TerrainTip =
         "3-D ground from elevation tiles. Exaggeration stretches the heights; real relief is "
         + "gentler than people expect, so a little helps.";
 
-    public const string BasemapTitle = "Basemap";
+    public const string BasemapTitle = TerrainTitle;
     public const string BasemapTip =
         "Which imagery or cartography is drawn on the ground, and whether roads and labels go "
         + "over the top of it. S cycles through them.";
 
-    public const string CityTitle = "City";
+    public const string CityTitle = "Buildings & city";
     public const string CityTip =
         "Buildings extruded from footprints, and the cars and people moving between them.";
 
-    public const string LightTitle = "Light";
+    public const string LightTitle = "Sun & time";
     public const string LightTip =
         "Where the sun is, and what it does: relief shading, shadows traced on the graphics card, "
         + "and lit windows after dark.";
@@ -43,7 +43,7 @@ public static class UiText
         "Draw a path on the map, then save it as GeoJSON or GPX. Files of either kind can be "
         + "loaded back, including features this demo does not itself write.";
 
-    public const string GpuTitle = "Graphics card";
+    public const string GpuTitle = "GPU settings";
     public const string GpuTip =
         "Optional hardware features. Each one reports whether this machine actually offers it, "
         + "rather than silently doing nothing.";
@@ -74,11 +74,11 @@ public static class UiText
         + "every 13 metres at 1, every 6 or 7 at 2. More trees cost memory rather than frame "
         + "time, and a tile is capped either way.";
 
-    public const string ReadoutTitle = "Readout";
+    public const string ReadoutTitle = "Information";
     public const string ReadoutTip =
         "What the renderer did with the last frame, and where the pointer is on the ground.";
 
-    public const string AboutTitle = "Credits";
+    public const string AboutTitle = "About";
     public const string AboutTip = "Who the map data belongs to. Required by most of these licences.";
 
     // ---- individual controls -------------------------------------------------------------

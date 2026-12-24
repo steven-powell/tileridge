@@ -246,6 +246,31 @@ public sealed class MapSamplePanel
     private TextBlock? _buildingStatus;
 
     /// <summary>
+    /// The groups shown in the settings window behind the gear, for a host that would rather
+    /// put them somewhere else — and for tests, which never open that window.
+    /// </summary>
+    public StackPanel? SettingsRoot { get; private set; }
+
+    /// <summary>
+    /// The drawing controls, which live in a flyout behind the pen. A flyout's content is not
+    /// in the tree until it is opened, so this is how anything else reaches them.
+    /// </summary>
+    public StackPanel? DrawPalette { get; private set; }
+
+    /// <summary>
+    /// The row of icon buttons over the bottom-right corner of the map: the pen, and whatever
+    /// else a host adds. A sample that can read its own frames back puts a disk button here.
+    /// </summary>
+    public StackPanel CornerBar { get; } = new()
+    {
+        Orientation = Orientation.Horizontal,
+        Spacing = 6,
+        HorizontalAlignment = HorizontalAlignment.Right,
+        VerticalAlignment = VerticalAlignment.Bottom,
+        Margin = new Thickness(0, 0, 14, 14),
+    };
+
+    /// <summary>
     /// Builds the panel and lays it over the map. The host supplies the window around it, and
     /// anything only one backend has.
     /// </summary>
@@ -333,7 +358,29 @@ public sealed class MapSamplePanel
         };
 
         var panel = new SectionStack(width: 288);
-        panel.Group("View", UiText.ViewTip, expanded: true);
+
+        // ---- the groups, declared in the order they are shown --------------------------
+        //
+        // All of them up front, because the order this method builds controls in has nothing to
+        // do with where they belong: the spin slider is made next to the basemap list, the
+        // facade switch next to the sun. Everything below routes into a group by name.
+        //
+        // The main panel holds what you touch while looking at the map. Everything that is set
+        // once and left alone goes in the settings window behind the gear.
+        panel.Group(UiText.GoToTitle, UiText.GoToTip, expanded: true);
+        panel.Group(UiText.ViewTitle, UiText.ViewTip, expanded: true);
+        panel.Group(UiText.ReadoutTitle, UiText.ReadoutTip, expanded: false);
+
+        panel.Group(UiText.TerrainTitle, UiText.TerrainTip, expanded: true, settings: true);
+        panel.Group(UiText.CityTitle, UiText.CityTip, expanded: false, settings: true);
+        panel.Group("Markers & vector layers", UiText.MarkersTip, expanded: false, settings: true);
+        panel.Group(UiText.LightTitle, UiText.LightTip, expanded: false, settings: true);
+        panel.Group("Trees", UiText.TreesTip, expanded: false, settings: true);
+        panel.Group(UiText.GpuTitle, UiText.GpuTip, expanded: false, settings: true);
+        panel.Group(UiText.AboutTitle, UiText.AboutTip, expanded: false, settings: true);
+
+        panel.Into(UiText.ViewTitle);
+        SettingsRoot = panel.SettingsRoot;
 
         var buttons = new WrapPanel { Orientation = Orientation.Horizontal };
         foreach (var (label, p) in new (string, MapPerspective)[]
@@ -363,7 +410,7 @@ public sealed class MapSamplePanel
         panel.Add(Header("Bearing"));
         panel.Add(bearingSlider);
         // ---- terrain ----
-        panel.Group("Terrain", UiText.TerrainTip, expanded: false);
+        panel.Into(UiText.TerrainTitle);
 
         var terrainCheck = new CheckBox { Content = "3D ground", IsChecked = true, Foreground = Brushes.White };
         ToolTip.SetTip(terrainCheck, UiText.TerrainOnTip);
@@ -423,16 +470,18 @@ public sealed class MapSamplePanel
 
         // The list starts with the landmarks, so an empty box offers the views this sample was
         // built around rather than nothing at all.
-        void ShowLandmarks()
+        // Nothing is listed until something is typed. The standing list of landmarks was a
+        // third of the panel showing places nobody had asked for; the results that appear while
+        // you type are a different thing and they stay.
+        void ClearResults()
         {
             var index = Places();
-            if (index is null) return;
-            _searchHits = index.All.Take(LandmarkCount).ToList();
-            searchResults.ItemsSource = _searchHits.Select(h => h.Describe()).ToList();
-            searchResults.IsVisible = true;
-            searchNote.Text = index.Count > LandmarkCount
-                ? $"{index.Count - LandmarkCount:N0} more places. Start typing."
-                : (_placeLoadError ?? "");
+            _searchHits = [];
+            searchResults.ItemsSource = null;
+            searchResults.IsVisible = false;
+            searchNote.Text = index is null
+                ? (_placeLoadError ?? "")
+                : $"{index.Count:N0} places. Start typing.";
         }
 
         // On the property rather than on TextChanged. TextChanged does not reach a control that
@@ -448,7 +497,7 @@ public sealed class MapSamplePanel
                 return;
             }
             var typed = searchBox.Text ?? "";
-            if (typed.Trim().Length < 2) { ShowLandmarks(); return; }
+            if (typed.Trim().Length < 2) { ClearResults(); return; }
             var hits = index.Search(typed, 10);
             searchResults.ItemsSource = hits
                 .Select(h => $"{h.Describe()}{(h.Population > 0 ? $"   {h.Population:N0}" : "")}")
@@ -467,11 +516,11 @@ public sealed class MapSamplePanel
             GoTo(hit.Latitude, hit.Longitude, _landmarkResolutions.GetValueOrDefault(hit.Name, 4));
         };
 
-        panel.Group("Go to", UiText.GoToTip, expanded: false);
+        panel.Into(UiText.GoToTitle);
         panel.Add(searchBox);
         panel.Add(searchResults);
         panel.Add(searchNote);
-        ShowLandmarks();
+        ClearResults();
 
         // These two exercise paths that are easy to get wrong: swapping the source touches the GL
         // texture cache from the UI thread, and detaching used to dispose the engine for good.
@@ -497,7 +546,7 @@ public sealed class MapSamplePanel
         };
         if (city is not null)
         {
-            panel.Group("City", UiText.CityTip, expanded: false);
+            panel.Into(UiText.CityTitle);
             panel.Add(new TextBlock
             {
                 Foreground = Brushes.White, FontSize = 11, Margin = new Thickness(0, 0, 0, 4),
@@ -555,6 +604,7 @@ public sealed class MapSamplePanel
 
         worldBuildings.IsCheckedChanged += async (_, _) => await ApplyWorldBuildings();
 
+        panel.Into(UiText.CityTitle);
         panel.Add(Header("World buildings"));
         panel.Add(worldBuildings);
         panel.Add(worldBuildingsLabel);
@@ -657,6 +707,7 @@ public sealed class MapSamplePanel
         panel.Add(streamedTraffic);
         panel.Add(streamedTrafficLabel);
 
+        panel.Into("Markers & vector layers");
         panel.Add(Header("Markers"));
         panel.Add(markerCheck);
         panel.Add(markerLabel);
@@ -744,7 +795,7 @@ public sealed class MapSamplePanel
             };
         _map.Engine.GpuPresetApplied += _ => Dispatcher.UIThread.Post(ReadBackGpu);
 
-        panel.Group("Graphics card", UiText.GpuTip, expanded: false);
+        panel.Into(UiText.GpuTitle);
         panel.Add(autoBox);
         panel.Add(msaaBox);
         panel.Add(anisoLabel);
@@ -795,7 +846,7 @@ public sealed class MapSamplePanel
             && double.TryParse(shade, System.Globalization.CultureInfo.InvariantCulture, out var sv0))
             shadeOverride = Math.Clamp(sv0, 0, 1);
 
-        panel.Group("Basemap", UiText.BasemapTip, expanded: false);
+        panel.Into(UiText.BasemapTitle);
         var basemapNames = new string[basemaps.Length];
         for (int i = 0; i < basemaps.Length; i++) basemapNames[i] = basemaps[i].Label;
         var basemapBox = new ComboBox
@@ -884,7 +935,7 @@ public sealed class MapSamplePanel
         // In the shared panel because it works on every backend: it only moves the light that
         // all three already use. The ray-traced shadows below need Vulkan, and say so there
         // rather than being hidden.
-        panel.Group("Light", UiText.LightTip, expanded: false);
+        panel.Into(UiText.LightTitle);
         var sunCheck = new CheckBox { Content = "Follow the real sun", Foreground = Brushes.White };
         ToolTip.SetTip(sunCheck, UiText.SunTip);
         var sunTimeLabel = Note("");
@@ -950,8 +1001,47 @@ public sealed class MapSamplePanel
         sunBack.Click += (_, _) => { sunCheck.IsChecked = true; _map.Engine.Sun.SetTime(_map.Engine.Sun.Now.AddHours(-6)); };
         sunForward.Click += (_, _) => { sunCheck.IsChecked = true; _map.Engine.Sun.SetTime(_map.Engine.Sun.Now.AddHours(6)); };
         panel.Add(new WrapPanel { Children = { sunNow, sunDawn, sunBack, sunForward } });
+
+        // Setting the clock outright, rather than only nudging it six hours at a time.
+        var timeEntry = new TextBox { PlaceholderText = "yyyy-MM-dd HH:mm", Width = 180, FontSize = 11 };
+        ToolTip.SetTip(timeEntry, "A UTC date and time to put the sun at. Enter to apply.");
+        var timeNote = Note("");
+        void ApplyTypedTime()
+        {
+            var typed = (timeEntry.Text ?? "").Trim();
+            if (typed.Length == 0) { timeNote.Text = ""; return; }
+            if (DateTimeOffset.TryParse(typed, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal
+                  | System.Globalization.DateTimeStyles.AdjustToUniversal, out var when))
+            {
+                sunCheck.IsChecked = true;
+                _map.Engine.Sun.SetTime(when);
+                timeNote.Text = "";
+            }
+            else timeNote.Text = "Not a date this understands.";
+        }
+        timeEntry.KeyDown += (_, e) => { if (e.Key == Key.Enter) { ApplyTypedTime(); e.Handled = true; } };
+        var applyTime = new Button { Content = "Set", FontSize = 11, Margin = new Thickness(4, 0, 0, 0) };
+        ToolTip.SetTip(applyTime, "Put the sun at the time in the box.");
+        applyTime.Click += (_, _) => ApplyTypedTime();
+        panel.Add(new WrapPanel { Children = { timeEntry, applyTime } });
+        panel.Add(timeNote);
         panel.Add(sunTimeLabel);
         _sunTimeLabel = sunTimeLabel;
+
+        // The same clock over the map itself, because the settings window it is set from is
+        // usually shut by the time anyone wants to read it.
+        _mapClock = new TextBlock
+        {
+            Foreground = Brushes.White,
+            FontSize = 13,
+            IsVisible = false,
+            Margin = new Thickness(0, 14, 0, 0),
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top,
+            Background = new SolidColorBrush(Color.FromArgb(150, 10, 12, 16)),
+            Padding = new Thickness(10, 4, 10, 4),
+        };
 
         // ---- ray-traced shadows --------------------------------------------
         panel.Add(Header("Ray-traced shadows"));
@@ -976,6 +1066,7 @@ public sealed class MapSamplePanel
         panel.Add(shadowSlider);
 
         // ---- what buildings are, and what shape their tops are ---------------
+        panel.Into(UiText.CityTitle);
         panel.Add(Header("Buildings"));
         var colourByUse = new CheckBox { Content = "Colour by use", Foreground = Brushes.White };
         ToolTip.SetTip(colourByUse, UiText.BuildingColoursTip);
@@ -998,6 +1089,7 @@ public sealed class MapSamplePanel
         _buildingStatus = buildingStatus;
 
         // ---- trees -----------------------------------------------------------
+        panel.Into("Trees");
         panel.Add(Header("Trees"));
         panel.Add(Note("Planted over the woodland, parks and gardens in the same tiles. "
                               + "The data has no individual trees, so these come from the areas: "
@@ -1035,12 +1127,58 @@ public sealed class MapSamplePanel
             trees.IsChecked = _map.Engine.Trees.Enabled;
             treeDensity.Value = _map.Engine.Trees.Density;
         });
+        var loadModels = new Button { Content = "Load models\u2026", FontSize = 11, Margin = new Thickness(0, 4, 0, 0) };
+        ToolTip.SetTip(loadModels, "A folder of .glb, .gltf or .obj files named after what they are: "
+                                 + "pine, oak, birch, palm, bush. Nothing ships with TileRidge, and a "
+                                 + "pack's own licence and credit are yours to honour.");
+        loadModels.Click += async (_, _) =>
+        {
+            var top = TopLevel.GetTopLevel(_map.AsControl);
+            if (top is null) return;
+            var picked = await top.StorageProvider.OpenFolderPickerAsync(
+                new global::Avalonia.Platform.Storage.FolderPickerOpenOptions
+                {
+                    Title = "Folder of tree models",
+                    AllowMultiple = false,
+                });
+            if (picked.Count == 0) return;
+            var folder = picked[0].TryGetLocalPath();
+            if (folder is null) { modelNote.Text = "That folder has no path this can read."; return; }
+            try
+            {
+                var set = TreeModelSet.FromFiles(folder);
+                _map.Engine.Trees.Models = set;
+                modelNote.Text = $"{set.Variants.Count} models, {set.Slots} parts."
+                               + (set.Attribution is { } credit ? $" {credit}" : "");
+                if (trees.IsChecked == true) buildingStatus.Text = "replanting\u2026";
+            }
+            catch (Exception ex)
+            {
+                modelNote.Text = $"Could not read that folder: {ex.Message}";
+            }
+        };
+
+        var builtInModels = new Button { Content = "Built-in shapes", FontSize = 11, Margin = new Thickness(4, 4, 0, 0) };
+        ToolTip.SetTip(builtInModels, "Go back to the five shapes generated in code, which owe nobody a credit.");
+        builtInModels.Click += (_, _) =>
+        {
+            _map.Engine.Trees.Models = TreeModelSet.BuiltIn;
+            modelNote.Text = "Built-in shapes. Load a folder of models to use those instead.";
+            if (trees.IsChecked == true) buildingStatus.Text = "replanting\u2026";
+        };
+
+        var modelButtons = new WrapPanel();
+        modelButtons.Children.Add(loadModels);
+        modelButtons.Children.Add(builtInModels);
+
         panel.Add(trees);
         panel.Add(modelNote);
+        panel.Add(modelButtons);
         panel.Add(treeDensityLabel);
         panel.Add(treeDensity);
 
         // ---- building facades ----------------------------------------------
+        panel.Into(UiText.CityTitle);
         panel.Add(Header("Building facades"));
         panel.Add(Note("Windows, mullions, floor bands and a little grain, worked out "
                               + "in the shader from where each pixel sits on the wall — no "
@@ -1083,6 +1221,7 @@ public sealed class MapSamplePanel
         panel.Add(reflectLabel);
         panel.Add(reflectSlider);
 
+        panel.Into(UiText.TerrainTitle);
         panel.Add(Header("Relief shading"));
 
         void ApplyShading()
@@ -1115,7 +1254,7 @@ public sealed class MapSamplePanel
         panel.Add(lightSlider);
 
         // The overlay is drawn over the basemap and belongs with it, not with the light.
-        panel.Into(UiText.BasemapTitle);
+        panel.Into(UiText.TerrainTitle);
         panel.Add(Header("Overlay"));
         var roadsOpacity = new Slider { Minimum = 0, Maximum = 1, Value = 1, Width = 180 };
         ToolTip.SetTip(roadsOpacity, "How strongly the overlay is drawn over the basemap.");
@@ -1142,18 +1281,9 @@ public sealed class MapSamplePanel
         panel.Add(roadsLabel);
         panel.Add(roadsOpacity);
 
-        var detachButton = new Button { Content = "Detach / re-attach", Margin = new Thickness(0, 4, 0, 0) };
-        ToolTip.SetTip(detachButton, UiText.DetachTip);
-        async Task DetachReattach()
-        {
-            root.Children.Remove(_map.AsControl);
-            await Task.Delay(400);
-            root.Children.Insert(0, _map.AsControl);   // must come back showing the map, not a blank surface
-            _map.FocusMap();
-        }
-        detachButton.Click += async (_, _) => await DetachReattach();
-        panel.Group("Window", UiText.DetachTip, expanded: false);
-        panel.Add(detachButton);
+        // The detach/re-attach button is gone from the panel. What it tested — that a control
+        // taken out of the tree and put back comes back drawing the map rather than a blank
+        // surface — is covered by TileRidge.Avalonia.Tests, which is where it belongs.
 
         // No keyboard shortcuts. Single letters listened for on the window root, tunnelling
         // ahead of the focused control, acted on every key typed into the search box: "Toronto"
@@ -1186,7 +1316,8 @@ public sealed class MapSamplePanel
         {
             // A host's own section gets its own group rather than falling into whichever one the
             // line above happened to leave open.
-            panel.Group("This build", "Controls only this backend has.", expanded: false);
+            panel.Into(UiText.AboutTitle);
+        panel.Add(Header("This build"));
             foreach (var section in extraSections) panel.Add(section);
         }
 
@@ -1201,6 +1332,41 @@ public sealed class MapSamplePanel
             Foreground = Brushes.Gray, FontSize = 10, TextWrapping = TextWrapping.Wrap,
             Text = "Off. Dragging pans the map.",
         };
+        // ---- the palette ----
+        var thickness = new Slider { Minimum = 1, Maximum = 20, Value = 5, Width = 150 };
+        var thicknessLabel = new TextBlock { Foreground = Brushes.Gray, FontSize = 10, Text = "Thickness 5 px" };
+        ToolTip.SetTip(thickness, "How wide the line is drawn, in pixels.");
+
+        var opacity = new Slider { Minimum = 0.1, Maximum = 1.0, Value = 1.0, Width = 150 };
+        var opacityLabel = new TextBlock { Foreground = Brushes.Gray, FontSize = 10, Text = "Opacity 100%" };
+        ToolTip.SetTip(opacity, "A translucent shape never hides what is behind it.");
+
+        (string Name, ShapeColour Colour)[] inks =
+        [
+            ("Orange", new ShapeColour(1f, 0.35f, 0.15f)),
+            ("Red", new ShapeColour(0.95f, 0.20f, 0.20f)),
+            ("Yellow", new ShapeColour(1f, 0.85f, 0.20f)),
+            ("Green", new ShapeColour(0.30f, 0.85f, 0.35f)),
+            ("Blue", new ShapeColour(0.30f, 0.60f, 1f)),
+            ("White", new ShapeColour(1f, 1f, 1f)),
+        ];
+        var inkBox = new ComboBox
+        {
+            ItemsSource = inks.Select(i => i.Name).ToList(),
+            SelectedIndex = 0,
+            Width = 150,
+        };
+        ToolTip.SetTip(inkBox, "What colour to draw in.");
+
+        var fillCheck = new CheckBox { Content = "Fill the shape", Foreground = Brushes.White };
+        ToolTip.SetTip(fillCheck, "Close the path and fill it, at the opacity above. Needs three points.");
+
+        ShapeColour Ink(float alpha)
+        {
+            var c = inks[Math.Clamp(inkBox.SelectedIndex, 0, inks.Length - 1)].Colour;
+            return new ShapeColour(c.R, c.G, c.B, alpha);
+        }
+
         var pathPoints = new List<Mapsui.MPoint>();
         MapShape? pathShape = null;
 
@@ -1208,15 +1374,20 @@ public sealed class MapSamplePanel
         {
             if (pathShape is not null) _map.Engine.Shapes.Remove(pathShape);
             pathShape = null;
+            var alpha = (float)opacity.Value;
+            var filled = fillCheck.IsChecked == true && pathPoints.Count >= 3;
             if (pathPoints.Count >= 2)
             {
                 pathShape = new MapShape
                 {
                     Id = "drawn path",
-                    Kind = ShapeKind.Polyline,
+                    Kind = filled ? ShapeKind.Polygon : ShapeKind.Polyline,
                     Points = pathPoints.ToArray(),
-                    Stroke = new ShapeColour(1f, 0.35f, 0.15f),
-                    StrokeWidthPixels = 5,
+                    // The outline stays solid behind a see-through fill, or a faint shape has
+                    // no edge to grab hold of.
+                    Stroke = Ink(filled ? 1f : alpha),
+                    StrokeWidthPixels = thickness.Value,
+                    Fill = filled ? Ink(alpha) : null,
                 };
                 _map.Engine.Shapes.Add(pathShape);
             }
@@ -1227,8 +1398,8 @@ public sealed class MapSamplePanel
                     Id = "drawn path",
                     Kind = ShapeKind.Point,
                     Points = pathPoints.ToArray(),
-                    Stroke = new ShapeColour(1f, 0.35f, 0.15f),
-                    StrokeWidthPixels = 6,
+                    Stroke = Ink(alpha),
+                    StrokeWidthPixels = Math.Max(4, thickness.Value + 1),
                 };
                 _map.Engine.Shapes.Add(pathShape);
             }
@@ -1303,13 +1474,44 @@ public sealed class MapSamplePanel
             RedrawPath();
         }));
 
-        panel.Group(UiText.DrawTitle, UiText.DrawTip, expanded: false);
-        panel.Add(drawCheck);
-        panel.Add(drawNote);
-        panel.Add(drawButtons);
-        panel.Add(drawResult);
+        // Live, so moving a slider restyles what is already on the map rather than only the
+        // next thing drawn.
+        thickness.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != RangeBase.ValueProperty) return;
+            thicknessLabel.Text = $"Thickness {thickness.Value:F0} px";
+            RedrawPath();
+        };
+        opacity.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != RangeBase.ValueProperty) return;
+            opacityLabel.Text = $"Opacity {opacity.Value:P0}";
+            RedrawPath();
+        };
+        inkBox.SelectionChanged += (_, _) => RedrawPath();
+        fillCheck.IsCheckedChanged += (_, _) => RedrawPath();
 
-        panel.Group("Readout", UiText.ReadoutTip, expanded: false);
+        var palette = new StackPanel { Orientation = Orientation.Vertical, Spacing = 4, Width = 170 };
+        foreach (var c in new Control[]
+                 { drawCheck, drawNote, inkBox, thicknessLabel, thickness,
+                   opacityLabel, opacity, fillCheck, drawButtons, drawResult })
+            palette.Children.Add(c);
+
+        var penButton = new Button
+        {
+            Content = "\u270E",
+            FontSize = 16,
+            Padding = new Thickness(8, 0, 8, 3),
+            Background = new SolidColorBrush(Color.FromArgb(205, 18, 22, 28)),
+            Foreground = Brushes.White,
+        };
+        ToolTip.SetTip(penButton, UiText.DrawTip);
+        penButton.Flyout = new Flyout { Content = palette, Placement = PlacementMode.TopEdgeAlignedRight };
+        DrawPalette = palette;
+
+        CornerBar.Children.Add(penButton);
+
+        panel.Into(UiText.ReadoutTitle);
         panel.Add(_pointerReadout);
         panel.Add(_stats);
         panel.Add(Header("Context"));
@@ -1322,7 +1524,8 @@ public sealed class MapSamplePanel
             Margin = new Thickness(0, 8, 0, 0),
             Text = "Drag to pan · wheel to zoom · right-drag to tilt and rotate"
         });
-        panel.Group("Credits", UiText.AboutTip, expanded: false);
+        panel.Into(UiText.AboutTitle);
+        panel.Add(Header("Credits"));
         panel.Add(_attribution);
 
         // The panel outgrew the window once terrain controls arrived.
@@ -1361,7 +1564,52 @@ public sealed class MapSamplePanel
             Foreground = Brushes.LightGray,
         };
         ToolTip.SetTip(hideButton, UiText.HideTip);
-        panel.Root.Children.Insert(0, hideButton);
+
+        // ---- the settings window -----------------------------------------------------
+        // Everything set once and left alone lives behind the gear, so the panel beside the map
+        // holds only what gets touched while looking at it.
+        var gearButton = new Button
+        {
+            Content = "\u2699",
+            FontSize = 15,
+            Padding = new Thickness(7, 0, 7, 2),
+            Background = Brushes.Transparent,
+            Foreground = Brushes.LightGray,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        ToolTip.SetTip(gearButton, "Settings: terrain, buildings, the sun, trees and the card.");
+
+        Window? settingsWindow = null;
+        gearButton.Click += (_, _) =>
+        {
+            // One window, reopened rather than stacked up: clicking the gear twice should not
+            // leave two of them with the same controls in, each setting the same engine.
+            if (settingsWindow is not null) { settingsWindow.Activate(); return; }
+            settingsWindow = new Window
+            {
+                Title = "TileRidge settings",
+                Width = 380,
+                Height = 720,
+                Background = new SolidColorBrush(Color.FromRgb(18, 22, 28)),
+                Content = new ScrollViewer
+                {
+                    Content = panel.SettingsRoot,
+                    Padding = new Thickness(10),
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                },
+            };
+            settingsWindow.Closed += (_, _) => settingsWindow = null;
+            if (TopLevel.GetTopLevel(_map.AsControl) is Window owner) settingsWindow.Show(owner);
+            else settingsWindow.Show();
+        };
+
+        var panelHeader = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 0, 0, 4) };
+        DockPanel.SetDock(gearButton, Dock.Left);
+        DockPanel.SetDock(hideButton, Dock.Right);
+        hideButton.Margin = new Thickness(0);
+        panelHeader.Children.Add(gearButton);
+        panelHeader.Children.Add(hideButton);
+        panel.Root.Children.Insert(0, panelHeader);
 
         void SetPanelVisible(bool visible)
         {
@@ -1392,6 +1640,8 @@ public sealed class MapSamplePanel
         root.Children.Add(_map.AsControl);
         root.Children.Add(panelScroll);
         root.Children.Add(showButton);
+        if (_mapClock is not null) root.Children.Add(_mapClock);
+        root.Children.Add(CornerBar);
 
         // Refresh the readout on a timer rather than per frame, so it never drives rendering.
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
@@ -1414,6 +1664,16 @@ public sealed class MapSamplePanel
                 _sunTimeLabel.Text = _map.Engine.Sun.Enabled
                     ? $"{_map.Engine.Sun.Now:yyyy-MM-dd HH:mm} UTC   daylight {_map.Engine.Daylight:F2}"
                     : "";
+            if (_mapClock is not null)
+            {
+                _mapClock.IsVisible = _map.Engine.Sun.Enabled;
+                if (_map.Engine.Sun.Enabled)
+                {
+                    var scale = _map.Engine.Sun.TimeScale;
+                    _mapClock.Text = $"{_map.Engine.Sun.Now:yyyy-MM-dd  HH:mm} UTC"
+                                   + (scale > 1 ? $"   \u00d7{scale:0}" : "");
+                }
+            }
             _stats.Text = $"{s}\npitch {_map.Camera.Pitch:F1}°  bearing {_map.Camera.Bearing:F0}°\nres {_map.Camera.Resolution:F2} m/px  {_map.Camera.Projection}\nground {groundM:F0} m  dem {_map.Engine.Terrain.CachedTiles} tiles  depth {_map.Engine.DepthBits}b\n{BuildingStatus()}{CacheStatus()}";
             // Keys and right-drag also change the camera, so follow it rather than only driving it.
             if (Math.Abs(pitchSlider.Value - _map.Camera.Pitch) > 0.5) pitchSlider.Value = _map.Camera.Pitch;
@@ -1429,6 +1689,9 @@ public sealed class MapSamplePanel
     public TextBlock ContextInfo => _glInfo;
 
     private TextBlock? _sunTimeLabel;
+
+    /// <summary>The clock drawn over the map while the sun is being followed.</summary>
+    private TextBlock? _mapClock;
     private DateTime _noSunriseUntil = DateTime.MinValue;
 
     private static TextBlock Note(string text) => new()
