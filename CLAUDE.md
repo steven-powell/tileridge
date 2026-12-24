@@ -97,6 +97,17 @@ is nothing but the feature being absent from the control.
   *map* clockwise (matching Mapsui's `Viewport.Rotation`), which turns the *view* anticlockwise.
   Measured: bearing 0 → view faces north, bearing 90 → view faces **west**, bearing 270 → east.
 - **`Pitch` is tilt from straight down**, not from the horizon. 0 is plan view.
+- **An imported model faces north at yaw 0**, because the glTF specification puts the front of an
+  asset at +Z and `ModelImport.Upright` relabels that to north. This was 180 degrees out until
+  December 2026, and nothing caught it: the only model in the tests was a pyramid, which looks
+  the same whichever way it is turned. A model that still comes in backwards is authored to the
+  glTF 1.0 convention of -Z forward; `ModelFit.YawDegrees = 180` turns it.
+- **Where the camera's eye is** follows from `Resolution` and `Pitch`, and is not obvious:
+  `Resolution` is the scale at the point the camera looks at, and the eye sits behind that point
+  by `(heightPx / 2 * Resolution) / tan(FieldOfView / 2)`, at `that * cos(Pitch)` above the
+  ground. At 0.08 m/px and 70 degrees on a 1147-pixel window that is 111 m back and 38 m up, so a
+  "close" resolution can still be a helicopter. To put the eye near something, look at a point
+  ahead of it.
 - **`Resolution` is *projected* metres per pixel**, not ground metres. Web Mercator inflates by
   `MercatorElevation.UnitsPerMetre(y)` = `cosh(y/R)` — at latitude 52 one ground metre is ~1.64 map
   units. Anything in real-world metres must be divided by that factor.

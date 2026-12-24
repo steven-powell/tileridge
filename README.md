@@ -701,6 +701,11 @@ Each material becomes one part with one flat colour, lit by the renderer's own l
 stands on the highest ground its footprint covers, found from the terrain once elevation for its
 spot arrives.
 
+A model arrives facing north, so a placement's `YawDegrees` turns it clockwise from there. That
+follows the glTF specification, which says the front of an asset faces +Z. glTF 1.0 had the front
+at -Z and plenty of assets are still authored that way; one that comes in back to front is one of
+those, and `ModelFit.YawDegrees = 180` turns it round.
+
 Much of what a free model library hands out is one material with a white base colour and all its
 paint in a texture, which arrives white. `TextureColours` reads the picture instead: every triangle
 is sampled at the middle of its texture coordinates and the triangles are dealt into one part per

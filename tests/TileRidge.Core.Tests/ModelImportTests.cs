@@ -79,7 +79,10 @@ public class ModelImportTests
         var model = ModelImport.Load(new MemoryStream(glb), "glb",
             new ModelFit { Scale = 1, RestOnGround = false, CentreOnOrigin = false });
 
-        Assert.Equal(17, (model.Min.X + model.Max.X) / 2, 4);
+        // Kept, but turned with the model. The file put it 17 to the asset's left, and the
+        // asset is relabelled to face north, whose left is west: so it lands 17 west, not east.
+        // Height is untouched, because the file's up is the map's up either way.
+        Assert.Equal(-17, (model.Min.X + model.Max.X) / 2, 4);
         Assert.Equal(5, model.Min.Z, 4);
     }
 
@@ -310,6 +313,61 @@ public class ModelImportTests
                 if (p.Z > best.Z) best = p;
             }
         return best;
+    }
+
+    /// <summary>
+    /// A model arrives facing north, which is what a yaw of zero has to mean.
+    ///
+    /// The glTF specification settles which end is the front: "glTF defines +Y as up; the front
+    /// side of a glTF asset faces +Z, and the left side faces +X." The map is +Z up, +Y north
+    /// and +X east, and a placement's yaw is clockwise from north.
+    ///
+    /// Checked with a wedge that is obviously not symmetrical: a point out along the asset's
+    /// front, and a base behind it. The relabelling used to send the front south, so every
+    /// correctly-authored car, aeroplane and figure imported back to front, and nothing here
+    /// noticed because the only model in the tests was a pyramid, which looks the same whichever
+    /// way round it is.
+    /// </summary>
+    [Fact]
+    public void AModelsFrontEndsUpFacingNorth()
+    {
+        // A nose at +Z (the asset's front), a tail at -Z, and the left wing at +X.
+        float[] arrow =
+        [
+             0, 0,  3,      // nose, out along the front
+             0, 0, -1,      // tail
+             2, 0, -1,      // the asset's left
+            -2, 0, -1,      // and its right
+             0, 1, -1,      // and something up, so the height is not zero
+        ];
+        ushort[] faces = [0, 1, 2, 0, 3, 1, 0, 2, 4, 0, 4, 3];
+
+        var mesh = ModelImport.Load(
+            new MemoryStream(Glb(arrow, faces, [1f, 1f, 1f, 1f], null)), ".glb",
+            // Left where the file put it, so the test reads the axes and not the centring.
+            new ModelFit { Scale = 1, CentreOnOrigin = false, RestOnGround = false });
+
+        var points = Vertices(mesh).ToList();
+        var nose = points.MaxBy(p => p.Y);
+        var tail = points.MinBy(p => p.Y);
+
+        // North is +Y, so the nose has to be the northernmost point and well clear of the tail.
+        Assert.True(nose.Y > tail.Y + 3, $"nose at Y={nose.Y}, tail at Y={tail.Y}");
+        Assert.Equal(3f, nose.Y, 3);
+        // The asset's up (+Y in the file) became the map's up.
+        Assert.Equal(1f, points.Max(p => p.Z), 3);
+        // And its left (+X in the file) became west, which is the left of something facing north.
+        var left = points.MinBy(p => p.X);
+        Assert.Equal(-2f, left.X, 3);
+    }
+
+    /// <summary>Every position in the mesh, as the renderer will see it.</summary>
+    private static IEnumerable<System.Numerics.Vector3> Vertices(ModelMesh mesh)
+    {
+        foreach (var part in mesh.Parts)
+            for (var i = 0; i + MeshBuilder.Stride <= part.Vertices.Length; i += MeshBuilder.Stride)
+                yield return new System.Numerics.Vector3(
+                    part.Vertices[i], part.Vertices[i + 1], part.Vertices[i + 2]);
     }
 
     private static byte[] Glb(

@@ -92,6 +92,11 @@ internal sealed class Chase
     private readonly List<MapInstance[]> _crowdCopies = [];
     private readonly int[] _crowdOf = [];
     private readonly double[] _crowdPhase;
+    private readonly double[] _crowdStep;
+    private double _walk;
+
+    /// <summary>Steps a second. A person walking at an ordinary pace takes about two.</summary>
+    private const double StepsPerSecond = 1.0;
     private readonly double[] _crowdAlong;
     private readonly double[] _crowdSide;
     private readonly float _ground;
@@ -129,6 +134,7 @@ internal sealed class Chase
         // The crowd. Scattered along the route's pavements and drifting, because a figure that
         // never moves at all reads as scenery rather than as a person.
         _crowdPhase = new double[crowd];
+        _crowdStep = new double[crowd];
         _crowdAlong = new double[crowd];
         _crowdSide = new double[crowd];
         var rng = new Random(20261224);
@@ -137,6 +143,7 @@ internal sealed class Chase
             _crowdAlong[i] = rng.NextDouble() * _routeLength;
             _crowdSide[i] = (rng.Next(2) == 0 ? -1 : 1) * (11 + rng.NextDouble() * 6);
             _crowdPhase[i] = rng.NextDouble() * Math.Tau;
+            _crowdStep[i] = rng.NextDouble() * Math.Tau;      // nobody in step with anybody else
         }
         if (crowd > 0)
         {
@@ -173,6 +180,7 @@ internal sealed class Chase
             }
 
         if (_crowdSets.Count == 0) return;
+        _walk += seconds;
         Span<int> filled = stackalloc int[_crowdSets.Count];
         for (var i = 0; i < _crowdOf.Length; i++)
         {
@@ -180,12 +188,23 @@ internal sealed class Chase
             var along = (_crowdAlong[i] + Math.Sin(_crowdPhase[i]) * 9 + _routeLength) % _routeLength;
             var (x, y, heading) = Follow(along, _crowdSide[i]);
             var which = _crowdOf[i];
+
+            // The gait. These models have no skeleton - no joints, no weights, nothing to pose -
+            // so the legs cannot swing. What a walker does besides swing its legs is rise and
+            // fall on each step and roll a little from side to side, and those a whole figure
+            // can do: about two steps a second, four centimetres of rise, three degrees of roll,
+            // each person out of step with the next.
+            var step = _walk * StepsPerSecond * Math.Tau + _crowdStep[i];
+            var bob = Math.Abs(Math.Sin(step)) * 0.04;
+            var roll = Math.Sin(step) * 3.0;
+
             _crowdCopies[which][filled[which]++] = new MapInstance
             {
                 X = x, Y = y,
                 GroundMetres = _ground,
+                MetresAboveGround = (float)bob,
                 // Facing the way they are walking, and about-face when they turn back.
-                YawDegrees = (float)(heading + (Math.Cos(_crowdPhase[i]) >= 0 ? 0 : 180)),
+                YawDegrees = (float)(heading + (Math.Cos(_crowdPhase[i]) >= 0 ? 0 : 180) + roll),
             };
         }
         for (var k = 0; k < _crowdSets.Count; k++) _crowdSets[k].Set(_crowdCopies[k]);

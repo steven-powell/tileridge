@@ -223,12 +223,27 @@ public static class ModelImport
         return scales.Count == 0 ? 1f : (float)scales.Min();
     }
 
-    /// <summary>Relabels the axes so the file's up becomes this engine's up.</summary>
+    /// <summary>
+    /// Relabels the axes so the file's up becomes this engine's up, and its front becomes north.
+    ///
+    /// The glTF specification is explicit about which way a model faces: "glTF defines +Y as up;
+    /// the front side of a glTF asset faces +Z, and the left side faces +X." The map is +Z up,
+    /// +Y north and +X east, and a placement's yaw is measured clockwise from north, so yaw 0
+    /// has to leave a model facing north.
+    ///
+    /// So the asset's front (+Z) becomes north, its up (+Y) becomes up, and its left (+X)
+    /// becomes west, which is the left of something facing north. The determinant is +1, so this
+    /// is a rotation and not a reflection: a relabelling that mirrored the model would reverse
+    /// every triangle's winding and turn it inside out under back-face culling.
+    ///
+    /// This used to send the front south, which imported every correctly-authored model facing
+    /// backwards. Note that glTF 1.0 had -Z forward and plenty of assets still follow it; one
+    /// that comes in back to front is authored the old way, and <see cref="ModelFit.YawDegrees"/>
+    /// of 180 turns it round.
+    /// </summary>
     private static Vector3 Upright(Vector3 v, ModelAxis up) => up switch
     {
-        // glTF is right-handed with +Y up and +Z towards the viewer; the map is +Z up with +Y
-        // north. East stays east, the viewer's direction becomes south, and up becomes up.
-        ModelAxis.YUp => new Vector3(v.X, -v.Z, v.Y),
+        ModelAxis.YUp => new Vector3(-v.X, v.Z, v.Y),
         _ => v,
     };
 
