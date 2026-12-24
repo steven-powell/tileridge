@@ -112,7 +112,7 @@ public static class ModelImport
         // Pass one: where everything ends up, so the size is known before anything is written.
         var min = new Vector3(float.MaxValue);
         var max = new Vector3(float.MinValue);
-        var placed = new List<(Vector3[] P, Vector3[] N, List<uint> I, ShapeColour C, string? M)>();
+        var placed = new List<(Vector3[] P, Vector3[] N, List<uint> I, ShapeColour C, string? M, bool D)>();
         foreach (var part in raw)
         {
             if (part.Indices.Count == 0) continue;
@@ -126,7 +126,7 @@ public static class ModelImport
                 normals[i] = i < part.Normals.Count
                     ? Turn(Upright(part.Normals[i], fit.Up)) : Vector3.Zero;
             }
-            placed.Add((positions, normals, part.Indices, part.Colour, part.MaterialName));
+            placed.Add((positions, normals, part.Indices, part.Colour, part.MaterialName, part.DoubleSided));
         }
         if (placed.Count == 0) throw new InvalidDataException("the model holds no triangles.");
 
@@ -142,28 +142,58 @@ public static class ModelImport
         var parts = new List<ModelPart>(placed.Count);
         var finalMin = new Vector3(float.MaxValue);
         var finalMax = new Vector3(float.MinValue);
-        foreach (var (positions, normals, indices, colour, material) in placed)
+        foreach (var (positions, normals, indices, colour, material, doubleSided) in placed)
         {
-            var vertices = new float[positions.Length * MeshBuilder.Stride];
-            for (var i = 0; i < positions.Length; i++)
+            // A double-sided part is written twice over: once as it is, and once with every
+            // triangle wound the other way and its normals turned round. The copy needs its own
+            // vertices rather than only its own indices, because a vertex carries the normal and
+            // the two sides disagree about which way it points.
+            var copies = doubleSided ? 2 : 1;
+            var count = positions.Length;
+            var vertices = new float[count * copies * MeshBuilder.Stride];
+            for (var copy = 0; copy < copies; copy++)
             {
-                var p = (positions[i] + shift) * scale;
-                finalMin = Vector3.Min(finalMin, p);
-                finalMax = Vector3.Max(finalMax, p);
-                var at = i * MeshBuilder.Stride;
-                vertices[at] = p.X; vertices[at + 1] = p.Y; vertices[at + 2] = p.Z;
-                var n = normals[i];
-                if (n.LengthSquared() > 1e-20f) n = Vector3.Normalize(n);
-                vertices[at + 3] = n.X; vertices[at + 4] = n.Y; vertices[at + 5] = n.Z;
-                vertices[at + 6] = 0;   // ground: the instance carries it
+                var facing = copy == 0 ? 1f : -1f;
+                for (var i = 0; i < count; i++)
+                {
+                    var p = (positions[i] + shift) * scale;
+                    if (copy == 0)
+                    {
+                        finalMin = Vector3.Min(finalMin, p);
+                        finalMax = Vector3.Max(finalMax, p);
+                    }
+                    var at = (copy * count + i) * MeshBuilder.Stride;
+                    vertices[at] = p.X; vertices[at + 1] = p.Y; vertices[at + 2] = p.Z;
+                    var n = normals[i];
+                    if (n.LengthSquared() > 1e-20f) n = Vector3.Normalize(n);
+                    vertices[at + 3] = n.X * facing;
+                    vertices[at + 4] = n.Y * facing;
+                    vertices[at + 5] = n.Z * facing;
+                    vertices[at + 6] = 0;   // ground: the instance carries it
+                }
             }
+
+            var all = new List<uint>(indices.Count * copies);
+            all.AddRange(indices);
+            if (doubleSided)
+            {
+                var offset = (uint)count;
+                for (var t = 0; t + 2 < indices.Count; t += 3)
+                {
+                    // Reversed, so the face the first copy turns away is the one this draws.
+                    all.Add(indices[t] + offset);
+                    all.Add(indices[t + 2] + offset);
+                    all.Add(indices[t + 1] + offset);
+                }
+            }
+
             // A file without normals is normal: flat ones from the winding, as the renderer's own
             // mesh builder does, rather than a model that comes out unlit.
-            FillMissingNormals(vertices, indices);
+            FillMissingNormals(vertices, all);
             parts.Add(new ModelPart
             {
                 Vertices = vertices,
-                Indices = [.. indices],
+                Indices = [.. all],
                 Colour = colour,
                 MaterialName = material,
             });

@@ -289,7 +289,9 @@ how you reject a model that does not suit. `TreeModelSet.FromModels` says it out
 
 Each model's materials become its parts, drawn as separate instances in the author's own
 colours, and the model is scaled to one unit tall because how tall a tree really is comes from
-the species and the land.
+the species and the land. A material marked `doubleSided` — which is how a flat palm frond or a
+blade of grass is modelled — is given triangles facing both ways, because the scene pass culls
+back faces and such a part would otherwise half disappear.
 
 The samples and `TileRidge.Render` take `--tree-models <dir>`; the samples also read
 `TILERIDGE_TREE_MODELS`.
@@ -309,8 +311,8 @@ uses that instead of the files' own.
 Models cost more, and the spread is wide — a pine of 80 triangles against an oak of 700 in the
 same pack — so `MaxTriangles` caps the frame alongside `MaxInstances`. Over Stanley Park at
 1920x1080, built-in against a pack of seven models: **1.8 → 2.9 ms** at density 1, **2.8 → 4.6
-ms** at density 4. A tropical view, where no cheap conifer helps, is the worse case: **1.3 → 3.1
-ms**.
+ms** at density 4. A tropical view costs relatively more, because no cheap conifer is drawn
+there: **1.3 → 3.1 ms**, at 1280x720.
 
 Trees do not cast ray-traced shadows. Only one-instance meshes go into the acceleration
 structure, which is what a building tile is and what a wood of eight thousand instances is not.

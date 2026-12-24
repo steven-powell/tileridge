@@ -529,11 +529,15 @@ public sealed class BuildingTileLayer : IDisposable
         int[]? treeTriangles = null;
         var treeCount = 0;
         var treeGroundMissing = false;
+        // Read once. Packing against one set and stamping with another would produce a tile
+        // that passes the check at draw time and indexes meshes it was never built for, which
+        // is precisely what the stamp is there to prevent.
+        var treeModels = Trees.Models;
         if (plants is { Count: > 0 })
         {
             var packed = TreeScatter.Pack(plants, extent.MinX, extent.MinY, extent.MaxY,
                 extent.Width / tileExtent, extent.Height / tileExtent, unitsPerMetre, sample,
-                Trees.Models);
+                treeModels);
             treeSlots = packed.Slots;
             treePrefix = packed.Prefix;
             treeTriangles = packed.TrianglesAtLevel;
@@ -565,7 +569,7 @@ public sealed class BuildingTileLayer : IDisposable
             TreeSlotInstances = treeSlots,
             TreePrefix = treePrefix,
             TreeTriangles = treeTriangles,
-            TreeModels = treeSlots is null ? null : Trees.Models,
+            TreeModels = treeSlots is null ? null : treeModels,
             TreeCount = treeCount,
             TileExtent = tileExtent,
             Streets = streets,

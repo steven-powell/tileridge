@@ -1,4 +1,8 @@
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using TileRidge.Avalonia;
 using TileRidge.Samples;
+using TileRidge.Scene;
 using Xunit;
 
 namespace TileRidge.Avalonia.Tests;
@@ -68,6 +72,41 @@ public class TreeModelFolderTests
             said.Add);
         Assert.Null(set);
         Assert.Contains(said, line => line.Contains("built-in", StringComparison.Ordinal));
+    }
+
+    [AvaloniaFact]
+    public void A_folder_named_in_the_environment_reaches_the_engine()
+    {
+        // The end of the wiring, which nothing else covers: resolving the folder is tested
+        // above and the models are tested in the core suite, but that the panel actually hands
+        // the set to the engine was until now only visible by launching a window and looking.
+        var folder = Path.Combine(Path.GetTempPath(), "tileridge-models-" + Guid.NewGuid());
+        Directory.CreateDirectory(folder);
+        var was = Environment.GetEnvironmentVariable(TreeModelFolder.Variable);
+        try
+        {
+            // One triangle standing a metre tall, named so the convention calls it a conifer.
+            File.WriteAllText(Path.Combine(folder, "pine.obj"),
+                "v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+            Environment.SetEnvironmentVariable(TreeModelFolder.Variable, folder);
+
+            var map = new TileRidgeControl { Width = 800, Height = 600 };
+            Assert.Same(TreeModelSet.BuiltIn, map.Engine.Trees.Models);
+
+            var window = new Window { Width = 900, Height = 700, Content = new MapSamplePanel(map).Build() };
+            window.Show();
+
+            Assert.NotSame(TreeModelSet.BuiltIn, map.Engine.Trees.Models);
+            var conifer = map.Engine.Trees.Models.Variant(TreeSpecies.Conifer, 1u);
+            Assert.Equal("pine.obj", conifer.Name);
+            // And a species the folder says nothing about keeps its own built-in shape.
+            Assert.Equal("built-in Palm", map.Engine.Trees.Models.Variant(TreeSpecies.Palm, 1u).Name);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(TreeModelFolder.Variable, was);
+            Directory.Delete(folder, recursive: true);
+        }
     }
 
     [Fact]

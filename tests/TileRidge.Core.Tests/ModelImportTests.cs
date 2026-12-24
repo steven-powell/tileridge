@@ -113,6 +113,58 @@ public class ModelImportTests
         Assert.Equal(1f, part.Colour.A, 3);
     }
 
+    [Fact]
+    public void A_double_sided_material_is_given_triangles_facing_both_ways()
+    {
+        // A palm frond, a blade of grass, a leaf card: one layer of triangles marked
+        // doubleSided, meaning it should be seen from either side. This renderer culls back
+        // faces, so without a second copy such a part half disappears — which is exactly how a
+        // pack's palms came out as bare poles with no fronds on them.
+        var oneSided = ModelImport.Load(
+            new MemoryStream(Glb(PyramidYUp, PyramidFaces, [1f, 1f, 1f, 1f], "leaf")),
+            "glb", new ModelFit { Scale = 1 });
+        var bothSides = ModelImport.Load(
+            new MemoryStream(Glb(PyramidYUp, PyramidFaces, [1f, 1f, 1f, 1f], "leaf", doubleSided: true)),
+            "glb", new ModelFit { Scale = 1 });
+
+        var one = Assert.Single(oneSided.Parts);
+        var both = Assert.Single(bothSides.Parts);
+        Assert.Equal(one.TriangleCount * 2, both.TriangleCount);
+        Assert.Equal(one.VertexCount * 2, both.VertexCount);
+
+        // Same shape, not a bigger one: the copy sits exactly on the original.
+        Assert.Equal(oneSided.Min.X, bothSides.Min.X, 4);
+        Assert.Equal(oneSided.Max.Z, bothSides.Max.Z, 4);
+
+        // The copy's first triangle is the original's, wound the other way round.
+        var n = (uint)one.VertexCount;
+        Assert.Equal(one.Indices[0] + n, both.Indices[one.Indices.Length]);
+        Assert.Equal(one.Indices[2] + n, both.Indices[one.Indices.Length + 1]);
+        Assert.Equal(one.Indices[1] + n, both.Indices[one.Indices.Length + 2]);
+
+        // And its normals point the opposite way, or the back of a frond lights as if it were
+        // the front and the two sides read identically.
+        for (var i = 0; i < one.VertexCount; i++)
+        {
+            var at = i * MeshBuilder.Stride;
+            var mirrored = (one.VertexCount + i) * MeshBuilder.Stride;
+            for (var axis = 3; axis <= 5; axis++)
+                Assert.Equal(-one.Vertices[at + axis], both.Vertices[mirrored + axis], 4);
+        }
+    }
+
+    [Fact]
+    public void A_one_sided_material_is_left_exactly_as_it_was()
+    {
+        // The common case must not pay for the rare one: a solid model is the overwhelming
+        // majority of what gets loaded, and doubling it would double the triangles for nothing.
+        var model = ModelImport.Load(
+            new MemoryStream(Glb(PyramidYUp, PyramidFaces, [1f, 1f, 1f, 1f], "stone")),
+            "glb", new ModelFit { Scale = 1 });
+        var part = Assert.Single(model.Parts);
+        Assert.Equal(PyramidFaces.Length / 3, part.TriangleCount);
+    }
+
     [Theory]
     // The two ends and the join between the linear toe and the curve, which is the one place an
     // off-by-one in the branch would hide.
@@ -262,7 +314,7 @@ public class ModelImportTests
 
     private static byte[] Glb(
         float[] positions, ushort[] indices, float[] baseColour, string? materialName,
-        string? required = null)
+        string? required = null, bool doubleSided = false)
     {
         var positionBytes = new byte[positions.Length * 4];
         Buffer.BlockCopy(positions, 0, positionBytes, 0, positionBytes.Length);
@@ -286,6 +338,7 @@ public class ModelImportTests
         var colour = string.Join(",", baseColour.Select(c => c.ToString(System.Globalization.CultureInfo.InvariantCulture)));
         var name = materialName is null ? "" : $"\"name\":\"{materialName}\",";
         var extensions = required is null ? "" : $"\"extensionsRequired\":[\"{required}\"],";
+        var sided = doubleSided ? "\"doubleSided\":true," : "";
         var json = $$"""
             {"asset":{"version":"2.0"},{{extensions}}
              "buffers":[{"byteLength":{{binary.Length}}}],
@@ -296,7 +349,7 @@ public class ModelImportTests
                {"bufferView":0,"componentType":5126,"count":{{positions.Length / 3}},"type":"VEC3",
                 "min":[{{F(minX)}},{{F(minY)}},{{F(minZ)}}],"max":[{{F(maxX)}},{{F(maxY)}},{{F(maxZ)}}]},
                {"bufferView":1,"componentType":5123,"count":{{indices.Length}},"type":"SCALAR"}],
-             "materials":[{ {{name}}"pbrMetallicRoughness":{"baseColorFactor":[{{colour}}]} }],
+             "materials":[{ {{name}}{{sided}}"pbrMetallicRoughness":{"baseColorFactor":[{{colour}}]} }],
              "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0}]}],
              "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}],"scene":0}
             """;

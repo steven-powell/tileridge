@@ -30,9 +30,15 @@ public static class GltfReader
         ["KHR_draco_mesh_compression", "EXT_meshopt_compression", "KHR_mesh_quantization"];
 
     /// <summary>One primitive's triangles, still in the file's own axes and units.</summary>
+    /// <param name="DoubleSided">
+    /// What the material's <c>doubleSided</c> said. A flat sheet of a thing — a palm frond, a
+    /// blade of grass, a leaf card — is modelled as one layer of triangles and marked this way,
+    /// meaning it is to be drawn from either side. This renderer culls back faces, so such a
+    /// part has to be given triangles facing both ways or it half disappears.
+    /// </param>
     public sealed record RawPart(
         List<Vector3> Positions, List<Vector3> Normals, List<uint> Indices,
-        ShapeColour Colour, string? MaterialName);
+        ShapeColour Colour, string? MaterialName, bool DoubleSided = false);
 
     /// <summary>
     /// Reads every triangle in the file's default scene.
@@ -232,21 +238,23 @@ public static class GltfReader
                         normals[i] = n.LengthSquared() > 1e-20f ? Vector3.Normalize(n) : Vector3.UnitZ;
                     }
 
-                var (colour, name) = Material(materials, primitive);
-                parts.Add(new RawPart(positions, normals ?? [], indices, colour, name));
+                var (colour, name, doubleSided) = Material(materials, primitive);
+                parts.Add(new RawPart(positions, normals ?? [], indices, colour, name, doubleSided));
             }
         }
     }
 
-    private static (ShapeColour Colour, string? Name) Material(
+    private static (ShapeColour Colour, string? Name, bool DoubleSided) Material(
         IReadOnlyList<JsonElement> materials, JsonElement primitive)
     {
         if (!primitive.TryGetProperty("material", out var reference)
-            || reference.ValueKind != JsonValueKind.Number) return (Default, null);
+            || reference.ValueKind != JsonValueKind.Number) return (Default, null, false);
         var index = reference.GetInt32();
-        if (index < 0 || index >= materials.Count) return (Default, null);
+        if (index < 0 || index >= materials.Count) return (Default, null, false);
         var material = materials[index];
         var name = material.TryGetProperty("name", out var n) ? n.GetString() : null;
+        var doubleSided = material.TryGetProperty("doubleSided", out var both)
+                       && both.ValueKind == JsonValueKind.True;
 
         if (material.TryGetProperty("pbrMetallicRoughness", out var pbr)
             && pbr.TryGetProperty("baseColorFactor", out var factor)
@@ -255,9 +263,9 @@ public static class GltfReader
             var values = factor.EnumerateArray().Select(v => (float)v.GetDouble()).ToArray();
             if (values.Length >= 3)
                 return (new ShapeColour(ToDisplay(values[0]), ToDisplay(values[1]), ToDisplay(values[2]),
-                                        values.Length > 3 ? values[3] : 1f), name);
+                                        values.Length > 3 ? values[3] : 1f), name, doubleSided);
         }
-        return (Default, name);
+        return (Default, name, doubleSided);
     }
 
     /// <summary>
