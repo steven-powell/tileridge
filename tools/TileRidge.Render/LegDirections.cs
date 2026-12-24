@@ -84,10 +84,22 @@ public sealed record LegDirections
     /// </summary>
     public bool? Buildings { get; init; }
 
+    /// <summary>
+    /// What falls over this leg: none, rain or snow, instead of what the command line chose.
+    ///
+    /// Per leg because a flight crosses weather: snow belongs over the alpine and not in the
+    /// valley eight hundred metres below it.
+    /// </summary>
+    public string? Weather { get; init; }
+
+    /// <summary>How hard it comes down over this leg, 0 to 1.</summary>
+    public double? WeatherIntensity { get; init; }
+
     /// <summary>True when the file asked for nothing at all, so the leg flies as it always did.</summary>
     public bool IsEmpty =>
         Title is null && Seconds is null && Ease == Easing.Linear
-        && Basemap is null && Buildings is null && !AimsTheCamera;
+        && Basemap is null && Buildings is null
+        && Weather is null && WeatherIntensity is null && !AimsTheCamera;
 
     /// <summary>
     /// True when the file says where the camera should point or how far above the ground it
@@ -134,6 +146,8 @@ public sealed record LegDirections
             Ease = EaseOf(Text(wanted, "ease")),
             Basemap = Text(wanted, "basemap"),
             Buildings = Flag(wanted, "buildings"),
+            Weather = Text(wanted, "weather")?.ToLowerInvariant(),
+            WeatherIntensity = Number(wanted, "weatherIntensity"),
         };
     }
 

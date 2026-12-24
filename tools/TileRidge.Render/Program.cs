@@ -117,6 +117,7 @@ if (options.PathFile is not null)
                 parts.Add($"basemap {d.Basemap}");
             }
             if (d.Buildings is { } wants) parts.Add(wants ? "buildings on" : "buildings off");
+            if (d.Weather is { } w) parts.Add(w == "none" ? "clear" : w);
             if (d.Title is not null && options.Titles) parts.Add($"title \"{d.Title}\" {d.TitleSeconds:F1}s");
             else if (d.Title is not null) parts.Add("title suppressed");
             Log($"  leg {i + 1}: {leg.Label ?? "(unnamed)"} - {string.Join(", ", parts)}");
@@ -478,6 +479,17 @@ var basemapNow = options.Basemap;
 // a frame that did not need it is a second of blank map for nothing.
 void ApplyLegLook(LegDirections directions)
 {
+    // What falls over this leg, which a flight crossing the mountains needs to vary: snow
+    // belongs over the alpine and not in the valley eight hundred metres below it.
+    var wantWeather = directions.Weather ?? options.Weather;
+    engine.Weather.Kind = wantWeather switch
+    {
+        "rain" => WeatherKind.Rain,
+        "snow" => WeatherKind.Snow,
+        _ => WeatherKind.None,
+    };
+    engine.Weather.Intensity = directions.WeatherIntensity ?? options.WeatherIntensity;
+
     var wantBuildings = directions.Buildings ?? options.Buildings;
     engine.BuildingTiles.Visible = wantBuildings;
     engine.Traffic.Enabled = options.Traffic && engine.BuildingTiles.HasSource && wantBuildings;

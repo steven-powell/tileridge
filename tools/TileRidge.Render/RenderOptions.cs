@@ -452,6 +452,8 @@ public sealed class RenderOptions
           ease                 linear (default), in, out or in-out: how the leg is paced
           basemap              draw this leg on another basemap, by its catalogue key
           buildings            false stops the streamed buildings being drawn over this leg
+          weather              none, rain or snow over this leg, instead of --weather
+          weatherIntensity     how hard, 0 to 1, over this leg
 
           A Point that sets a bearing, a spin, a pitch or a scale becomes a leg that holds over
           that spot, which is how a tour orbits a peak rather than crossing it. A title alone
