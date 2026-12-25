@@ -65,7 +65,7 @@ internal sealed class Models3D
     {
         if (folder is null || !Directory.Exists(folder)) return BuiltIn("built-in shapes");
 
-        ModelMesh? Read(string name, double heightMetres)
+        ModelMesh? Read(string name, double heightMetres, int colours = 12)
         {
             var path = Path.Combine(folder, name);
             if (!File.Exists(path)) return null;
@@ -76,7 +76,7 @@ internal sealed class Models3D
                     HeightMetres = heightMetres,
                     // These are one material with a white base colour and all their paint in a
                     // picture, so without this every car and every person arrives white.
-                    TextureColours = 12,
+                    TextureColours = colours,
                 });
             }
             catch (Exception)
@@ -91,11 +91,19 @@ internal sealed class Models3D
         var police = Read("black-and-white-police-car.glb", 1.45);
         // Heights are each person's own: a figure scaled to a fixed height makes a crowd of
         // people all exactly as tall as one another, which is its own kind of wrong.
+        // Six colours a man rather than twelve.
+        //
+        // Every part of a model is its own draw and its own buffer of instances, rebuilt each
+        // time the crowd moves, so a figure's part count is multiplied by the number of people
+        // and again by the number of poses in its walk. Twelve parts across three figures and
+        // twelve poses is four hundred and thirty-two buffers a frame; six is half that, and
+        // six is about what a dressed man has to say for himself - skin, hair, jacket, shirt,
+        // trousers, shoes. The cars keep twelve, because there are four of them.
         var people = new[]
         {
-            Read("man-in-business-suit.glb", 1.79),
-            Read("realistic-man.glb", 1.83),
-            Read("police-officer-character.glb", 1.86),
+            Read("man-in-business-suit.glb", 1.79, colours: 6),
+            Read("realistic-man.glb", 1.83, colours: 6),
+            Read("police-officer-character.glb", 1.86, colours: 6),
         }.Where(m => m is not null).Select(m => m!).ToList();
 
 

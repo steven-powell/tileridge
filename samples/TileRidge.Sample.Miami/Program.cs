@@ -6,6 +6,7 @@ using TileRidge;
 using TileRidge.Avalonia.Vulkan;
 using TileRidge.Camera;
 using TileRidge.Gl;
+using TileRidge.Interop;
 using TileRidge.Scene;
 using TileRidge.Terrain;
 using TileRidge.Tiles;
@@ -75,12 +76,17 @@ class App : Application
     /// <summary>
     /// The credit the tree pack asks for, which CC BY makes a condition of using it at all.
     /// </summary>
+    /// <summary>What this sample calls itself to the services it reads from.</summary>
+    internal const string UserAgent =
+        "TileRidge-Miami/0.1 (+https://github.com/steven-powell/tileridge)";
+
     private const string TreeCredit =
         "\"Low Poly Nature\" by vinish.dev (https://vinish.dev/free-3d-models/low-poly-nature/), CC BY 4.0";
 
     private TextBlock? _walkCredit;
     private TextBlock? _treeCredit;
     private string _treeSource = "built-in shapes";
+    private string _pavementNote = "pavement not read yet";
     private Chase? _chase;
     private DispatcherTimer? _clock;
     private DateTime _lastTick = DateTime.UtcNow;
@@ -102,7 +108,7 @@ class App : Application
             FontSize = 10,
             Margin = new Thickness(10, 0, 10, 8),
             TextWrapping = TextWrapping.Wrap,
-            Text = "Imagery: Esri, Vantor, Earthstar Geographics  |  Elevation: AWS Terrain Tiles  "
+            Text = "Map data \u00a9 OpenStreetMap contributors  |  Elevation: AWS Terrain Tiles  "
                  + "|  Buildings and roads \u00a9 OpenStreetMap contributors, OpenMapTiles, OpenFreeMap",
         };
         // CC BY asks for credit by name, and the file carries none of its own to pick up.
@@ -238,8 +244,19 @@ class App : Application
     {
         var engine = _map.Engine;
 
-        engine.SetTileSource(Basemaps.EsriWorldImagery().WithDiskCache());
-        engine.SetTerrainSource(TerrainSource.AwsTerrarium("TileRidge-Miami/0.1").WithDiskCache());
+        // OpenStreetMap's own rendering rather than aerial photography.
+        //
+        // Aerial imagery of a street is a photograph of that street with cars parked in it and
+        // people walking on it, and the sample then drives its own cars over the painted ones
+        // and walks its own people through the painted ones. A drawn map has no cars in it, so
+        // the only cars in the picture are the ones that move. It also carries its road markings
+        // and its kerbs as lines rather than as pixels, which stays legible as the chase camera
+        // drops to street level.
+        //
+        // The cost is that it stops at zoom 19, where the aerial went to 21, so the ground is
+        // upscaled when the camera is right down on it.
+        engine.SetTileSource(MapsuiInterop.OpenStreetMapSource(UserAgent).WithDiskCache());
+        engine.SetTerrainSource(TerrainSource.AwsTerrarium(UserAgent).WithDiskCache());
 
         engine.TerrainOptions.Enabled = true;
         // South Beach is a sandbar: at the usual exaggeration the whole island ripples. Flat
@@ -267,7 +284,7 @@ class App : Application
                 // A folder with nothing in it the convention recognises is not a reason to stop.
             }
         }
-        engine.Trees.Enabled = true;
+        engine.Trees.Enabled = Environment.GetEnvironmentVariable("TILERIDGE_MIAMI_TREES") != "0";
 
         // A fixed late afternoon rather than the real clock, which would open on a black city
         // for most of the day's timezones and is not what anyone wants to look at.
@@ -296,11 +313,16 @@ class App : Application
         // South Beach is a sandbar a metre or two above the sea, and the whole chase runs on it,
         // so one height for the lot is both right and free.
         var ground = engine.GroundMetresAt(engine.Camera.CenterX, engine.Camera.CenterY) ?? 2f;
-        _chase = new Chase(engine.PlacedModels, engine.Instances, meshes, ground, crowd: 700);
+        var crowd = int.TryParse(Environment.GetEnvironmentVariable("TILERIDGE_MIAMI_CROWD"), out var n)
+                  ? Math.Clamp(n, 0, 20_000) : 700;
+        _chase = new Chase(engine.PlacedModels, engine.Instances, meshes, ground, crowd);
 
         // Buildings come from a service whose address has to be asked for, so this is the one
         // thing that cannot be set up before the window opens.
         _ = LoadBuildingsAsync(engine);
+        // And the same tiles again, to find out where the pavement runs out. Off the UI thread
+        // and applied when it arrives: until then the crowd walks where it always did.
+        _ = LoadPavementAsync(_chase);
 
         _lastTick = DateTime.UtcNow;
         _clock = new DispatcherTimer(DispatcherPriority.Background)
@@ -320,11 +342,24 @@ class App : Application
         _ => $"Camera on {what}",
     };
 
+    private async Task LoadPavementAsync(Chase chase)
+    {
+        var pavement = await Pavement.ReadAsync(
+            chase.Route, chase.LegLengths, chase.RouteLength,
+            Places.MetresPerUnit(Latitude), UserAgent);
+        if (pavement is null) return;
+        await Dispatcher.UIThread.InvokeAsync(() =>
+        {
+            chase.UsePavement(pavement);
+            _pavementNote = $"{pavement.Footprints} footprints, crowd kept out of them";
+        });
+    }
+
     private static async Task LoadBuildingsAsync(TileRidgeEngine engine)
     {
         try
         {
-            var source = await BuildingSources.OpenFreeMapAsync("TileRidge-Miami/0.1");
+            var source = await BuildingSources.OpenFreeMapAsync(UserAgent);
             if (source is not null) engine.SetBuildingSource(source.WithDiskCache());
         }
         catch (Exception)
@@ -347,7 +382,8 @@ class App : Application
         var delta = Math.Clamp((now - _lastTick).TotalSeconds, 0, 0.1);
         _lastTick = now;
 
-        _chase.Advance(delta);
+        // The camera goes in so the crowd can be drawn only where it can be seen.
+        _chase.Advance(delta, _map.Camera.CenterX, _map.Camera.CenterY);
 
         var (leadX, leadY, leadHeading, what) = _chase.Focus;
         var lead = (X: leadX, Y: leadY, Heading: leadHeading);
@@ -403,7 +439,7 @@ class App : Application
         }
 
         var engine = _map.Engine;
-        if (Environment.GetEnvironmentVariable("TILERIDGE_MIAMI_DIAG") == "1" && ++_ticks % 120 == 0)
+        if (Environment.GetEnvironmentVariable("TILERIDGE_MIAMI_DIAG") == "1" && ++_ticks % 40 == 0)
         {
             var dx = (lead.X - _map.Camera.CenterX) * metresPerUnit;
             var dy = (lead.Y - _map.Camera.CenterY) * metresPerUnit;
@@ -412,7 +448,8 @@ class App : Application
               + $"bearing {_map.Camera.Bearing:F0} | lead at {lead.X:F0},{lead.Y:F0} "
               + $"({Math.Sqrt(dx * dx + dy * dy):F0} m from the camera) act {_chase.Act} "
               + $"heading {lead.Heading:F0} | ground {engine.GroundMetresAt(lead.X, lead.Y)?.ToString("F1") ?? "null"} "
-              + $"| models {engine.PlacedModels.Count} waiting {engine.PlacedModels.AwaitingGround}");
+              + $"| models {engine.PlacedModels.Count} waiting {engine.PlacedModels.AwaitingGround} "
+              + $"| frame {engine.LastFrame.FrameMs:F1} ms, {engine.LastFrame}");
         }
         _status.Text =
             $"Miami Beach  \u2014  {_chase.Vehicles.Count} vehicles chased by name, "
@@ -420,6 +457,7 @@ class App : Application
           + $"msaa {engine.Gpu.Multisampling}x  anisotropy {engine.Gpu.Anisotropy:F0}x  "
           + $"facades {engine.Gpu.BuildingFacades:F1}  glass {engine.Gpu.Reflections:F1}  "
           + $"ray shadows {engine.Gpu.RayTracedShadows:F1}  —  {engine.TreeCount} trees ({_treeSource})"
+          + $"  —  {_pavementNote}"
           + $"\n{Story(what)}"
           + (_following ? "   —  L free the camera, C next car, X crash"
                         : "   —  camera free: drag to look around, L to lock back on");

@@ -138,6 +138,7 @@ internal sealed class Chase
     private const double StepsPerSecond = 1.0;
     private readonly double[] _crowdAlong;
     private readonly double[] _crowdSide;
+    private readonly double[] _crowdLane;
     private readonly float _ground;
 
     // --- the crash and what follows ---
@@ -170,8 +171,18 @@ internal sealed class Chase
     private const double OutOfTheCar = 1.5;
 
     /// <summary>Where someone who got out at <paramref name="from"/> is by now.</summary>
-    private double Sideways(double from) =>
-        from + (_toSide - from) * Math.Clamp(_actSeconds / OutOfTheCar, 0, 1);
+    private double Sideways(double along, double from)
+    {
+        var pavement = Pave(along, _toSide, 0.75);
+        return from + (pavement - from) * Math.Clamp(_actSeconds / OutOfTheCar, 0, 1);
+    }
+
+    /// <summary>
+    /// Where on the pavement a given lane is, or the old fixed band if the footprints have not
+    /// arrived yet.
+    /// </summary>
+    private double Pave(double along, double side, double lane) =>
+        _pavement?.Place(along, side, lane) ?? Math.Sign(side) * (11 + lane * 6);
 
     /// <summary>
     /// Metres a second on foot. About six is a fit man running, which is what both of these are.
@@ -237,11 +248,15 @@ internal sealed class Chase
         _crowdColour = new ShapeColour[crowd];
         _crowdAlong = new double[crowd];
         _crowdSide = new double[crowd];
+        _crowdLane = new double[crowd];
         var rng = new Random(20261224);
         for (var i = 0; i < crowd; i++)
         {
             _crowdAlong[i] = rng.NextDouble() * _routeLength;
-            _crowdSide[i] = (rng.Next(2) == 0 ? -1 : 1) * (11 + rng.NextDouble() * 6);
+            // Which side of the road, and how far across its pavement. A share rather than a
+            // distance, so a narrow stretch packs them in and a wide one lets them spread.
+            _crowdSide[i] = rng.Next(2) == 0 ? -1 : 1;
+            _crowdLane[i] = 0.12 + rng.NextDouble() * 0.82;
             _crowdPhase[i] = rng.NextDouble() * Math.Tau;
             _crowdStep[i] = rng.NextDouble();                 // nobody in step with anybody else
             // An ordinary walking pace, and half of them going the other way up the street.
@@ -313,7 +328,7 @@ internal sealed class Chase
         {
             if (_act == Act.Pursuit && _runnerSlot >= 0)
             {
-                var (x, y, heading) = Follow(_runnerAlong, Sideways(_fromSide));
+                var (x, y, heading) = Follow(_runnerAlong, Sideways(_runnerAlong, _fromSide));
                 return (x, y, heading, "the driver, on foot");
             }
             var v = Lead;
@@ -381,9 +396,17 @@ internal sealed class Chase
         _focus = 0;
     }
 
-    public void Advance(double seconds)
+    /// <summary>
+    /// Moves everything on by a tick.
+    /// </summary>
+    /// <param name="seconds">How long since the last one.</param>
+    /// <param name="camX">Where the camera is, for leaving the far half of the crowd out.</param>
+    /// <param name="camY">As <paramref name="camX"/>.</param>
+    public void Advance(double seconds, double camX, double camY)
     {
         if (seconds <= 0) return;
+        _camX = camX;
+        _camY = camY;
 
         if (_act != Act.Chase) _actSeconds += seconds;
 
@@ -438,7 +461,8 @@ internal sealed class Chase
         {
             _crowdPhase[i] += seconds * 0.6;
             var along = (_crowdAlong[i] + Math.Sin(_crowdPhase[i]) * 9 + _routeLength) % _routeLength;
-            var (x, y, heading) = Follow(along, _crowdSide[i]);
+            var (x, y, heading) = Follow(along, Pave(along, _crowdSide[i], _crowdLane[i]));
+            if (!InSight(x, y)) continue;
             var which = _crowdOf[i];
 
             // The gait. These models have no skeleton - no joints, no weights, nothing to pose -
@@ -459,7 +483,8 @@ internal sealed class Chase
                 YawDegrees = (float)(heading + (Math.Cos(_crowdPhase[i]) >= 0 ? 0 : 180) + roll),
             };
         }
-        for (var k = 0; k < _crowdSets.Count; k++) _crowdSets[k].Set(_crowdCopies[k]);
+        for (var k = 0; k < _crowdSets.Count; k++)
+            _crowdSets[k].Set(_crowdCopies[k].AsSpan(0, filled[k]));
     }
 
     /// <summary>
@@ -473,13 +498,23 @@ internal sealed class Chase
     private void AdvanceWalkers(double seconds)
     {
         if (_walkerSets.Count == 0) return;
+
+        // Where everybody is, every frame: it is cheap arithmetic and it keeps the camera's
+        // aim smooth. What is throttled is writing them to the card.
+        for (var i = 0; i < _crowdOf.Length; i++)
+            _crowdAlong[i] = (_crowdAlong[i] + _crowdPace[i] * seconds + _routeLength) % _routeLength;
+
+        _crowdClock += seconds;
+        if (_act != Act.Pursuit && _crowdClock < 1.0 / CrowdHertz) return;
+        _crowdClock = 0;
+
         Span<int> filled = stackalloc int[_walkerSets.Count];
         for (var i = 0; i < _crowdOf.Length; i++)
         {
-            // Each at their own pace, and half of them the other way up the street.
             var pace = _crowdPace[i];
-            _crowdAlong[i] = (_crowdAlong[i] + pace * seconds + _routeLength) % _routeLength;
-            var (x, y, heading) = Follow(_crowdAlong[i], _crowdSide[i]);
+            var side = Pave(_crowdAlong[i], _crowdSide[i], _crowdLane[i]);
+            var (x, y, heading) = Follow(_crowdAlong[i], side);
+            if (!InSight(x, y)) continue;         // still walking, simply not drawn
             var which = _crowdOf[i];
             var at = filled[which]++;
 
@@ -508,19 +543,25 @@ internal sealed class Chase
             _walkerPhase[which][at] =
                 (float)((cycles + _crowdStep[i]) * _walkerSets[which].Model.DurationSeconds);
         }
-        // The three on foot, into the slots kept for them at the end of their own sets. Nothing
-        // is uploaded for them when there is no chase on: a set draws the length of span it is
-        // given, and the crowd's own length is all it gets.
+        // The three on foot, into whatever slots the crowd has not filled. Written at the end of
+        // what is in use rather than at a fixed index, because the crowd's length now depends on
+        // how much of it is in sight: a fixed index would leave a gap of stale copies between
+        // the crowd and the chase, and those would be drawn.
+        //
+        // Nothing is uploaded for them when there is no chase on - a set draws the length of
+        // span it is handed, and the crowd's own length is all it gets.
         var used = new int[_walkerSets.Count];
         for (var k = 0; k < _walkerSets.Count; k++) used[k] = filled[k];
         if (_act == Act.Pursuit)
         {
             if (_runnerSet >= 0)
-                used[_runnerSet] = Afoot(_runnerSet, _runnerSlot, _runnerAlong, Sideways(_fromSide), 1.0f);
+                used[_runnerSet] = Afoot(_runnerSet, used[_runnerSet], _runnerAlong, Sideways(_runnerAlong, _fromSide), 1.0f);
             if (_officerSet >= 0)
             {
-                Afoot(_officerSet, _officerSlot, _officerAlong1, Sideways(_officerFrom1) * 0.92, 1.02f);
-                used[_officerSet] = Afoot(_officerSet, _officerSlot + 1, _officerAlong2, Sideways(_officerFrom2) * 1.08, 0.99f);
+                used[_officerSet] = Afoot(_officerSet, used[_officerSet],
+                    _officerAlong1, Sideways(_officerAlong1, _officerFrom1) * 0.92, 1.02f);
+                used[_officerSet] = Afoot(_officerSet, used[_officerSet],
+                    _officerAlong2, Sideways(_officerAlong2, _officerFrom2) * 1.08, 0.99f);
             }
         }
 
@@ -541,6 +582,7 @@ internal sealed class Chase
     /// </summary>
     private int Afoot(int set, int slot, double along, double side, float size)
     {
+        if (slot >= _walkerCopies[set].Length) return slot;
         var (x, y, heading) = Follow(along, side);
         _walkerCopies[set][slot] = new MapInstance
         {
@@ -590,6 +632,65 @@ internal sealed class Chase
 
     /// <summary>Metres a second a car loses while braking. A hard stop, not an emergency one.</summary>
     private const double Decel = 6.5;
+
+    private double _camX, _camY;
+
+    /// <summary>
+    /// Where the pavement runs out, once it has been read. Null until then, and null for good if
+    /// the footprints cannot be had, in which case everyone walks where they always did.
+    /// </summary>
+    private Pavement? _pavement;
+
+    /// <summary>The route and its legs, for whatever wants to measure along them.</summary>
+    public (double X, double Y)[] Route => _route;
+    public double[] LegLengths => _legLengths;
+    public double RouteLength => _routeLength;
+
+    /// <summary>Hands over the pavement once it has been read off the building tiles.</summary>
+    public void UsePavement(Pavement pavement) => _pavement = pavement;
+
+    /// <summary>
+    /// How far from the camera a person is still worth drawing, in metres.
+    ///
+    /// The route is a kilometre and a half round and the camera sees a couple of hundred metres
+    /// of it, so most of the crowd is behind the camera or round a corner. Leaving them out is
+    /// the difference between a frame the card can keep up with and one it cannot: measured over
+    /// South Beach with seven hundred figures of nineteen thousand triangles in twelve parts
+    /// each, 178 ms a frame with all of them against 42 ms with none.
+    ///
+    /// They keep walking either way - it is only the drawing that is skipped - so nobody
+    /// teleports when the camera comes round to them.
+    /// </summary>
+    private double CrowdSightMetres => _act == Act.Pursuit ? 90 : 170;
+
+    /// <summary>
+    /// How many times a second the crowd is written to the card.
+    ///
+    /// <para>Not sixty. Each set's instances are rebuilt and re-uploaded whenever the set is
+    /// refilled, once per part, so refilling the crowd every frame is the single most expensive
+    /// thing this sample does: measured over South Beach, the crowd cost 96 ms a frame against
+    /// the trees' 2.4 ms, for fewer objects.</para>
+    ///
+    /// <para>Twenty is enough because of how little a walker moves between two of them: at an
+    /// ordinary 1.2 m/s that is six centimetres, about two pixels at the range the chase camera
+    /// sits at, and the walk itself only changes pose every sixteen centimetres.</para>
+    ///
+    /// <para>The chase on foot is drawn every frame regardless. The man being followed moves
+    /// nearly five times as fast and the camera is locked to him, so a twentieth of a second of
+    /// his movement is a jump the eye goes straight to.</para>
+    /// </summary>
+    private const double CrowdHertz = 20;
+    private double _crowdClock;
+
+    /// <summary>Whether a point is near enough the camera to be worth putting in a buffer.</summary>
+    private bool InSight(double x, double y)
+    {
+        var metresPerUnit = Places.MetresPerUnit(25.78);
+        var reach = CrowdSightMetres / metresPerUnit;
+        var dx = x - _camX;
+        var dy = y - _camY;
+        return dx * dx + dy * dy <= reach * reach;
+    }
 
     private void Place(Vehicle v)
     {
