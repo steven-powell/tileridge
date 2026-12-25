@@ -57,6 +57,16 @@ public sealed class BuildingTileLayer : IDisposable
     /// </summary>
     public TreeOptions Trees { get; } = new();
 
+    /// <summary>
+    /// Roads drawn as geometry on the ground, from the same tiles the buildings come from.
+    ///
+    /// A basemap draws roads already; these exist for the range at which it cannot. See
+    /// <see cref="RoadOptions"/> for what the widths are and why they are rules rather than
+    /// readings.
+    /// </summary>
+    public RoadOptions Roads { get; } = new();
+
+
 
 
     /// <summary>A tile's worth of buildings, decoded and ready to become a mesh.</summary>
@@ -98,6 +108,16 @@ public sealed class BuildingTileLayer : IDisposable
         public List<TreePlant>? Plants { get; init; }
         /// <summary>Kept only while ground is still missing, so the rebuild needs no refetch.</summary>
         public List<TileBuilding>? Footprints { get; init; }
+
+        /// <summary>The tile's road surface, one mesh per colour. Null when none is drawn.</summary>
+        public RoadBand[]? RoadBands { get; init; }
+
+        /// <summary>Centrelines kept for a rebuild, as the footprints are.</summary>
+        public List<TileRoad>? RoadLines { get; init; }
+        public List<TileRoadArea>? RoadAreas { get; init; }
+
+        /// <summary>The road layer's own coordinate extent, which need not match the buildings'.</summary>
+        public int RoadTileExtent { get; init; }
 
         /// <summary>
         /// What each footprint is for, kept beside them for the same reason.
@@ -144,6 +164,13 @@ public sealed class BuildingTileLayer : IDisposable
         public BuildingStyle[]? Styles;
         public BuildingSites? Sites;
         public int TileExtent;
+        /// <summary>One mesh and one instance buffer per colour of road surface.</summary>
+        public uint[]? RoadMeshes;
+        public uint[]? RoadBuffers;
+        /// <summary>Held for a rebuild, exactly as the footprints are.</summary>
+        public List<TileRoad>? RoadLines;
+        public List<TileRoadArea>? RoadAreas;
+        public int RoadTileExtent;
         public List<Mapsui.MPoint[]>? Streets;
         public uint[]? TreeBuffers;
         public int[]? TreePrefix;
@@ -362,11 +389,26 @@ public sealed class BuildingTileLayer : IDisposable
             }
         }
 
+        List<TileRoad>? roadLines = null;
+        List<TileRoadArea>? roadAreas = null;
+        var roadTileExtent = 0;
+        if (Roads.Enabled)
+        {
+            var areas = new List<TileRoadArea>();
+            var read = VectorTileReader.ReadRoads(bytes, out roadTileExtent, areas);
+            if (roadTileExtent > 0 && (read.Count > 0 || areas.Count > 0))
+            {
+                roadLines = read;
+                roadAreas = areas;
+            }
+        }
+
         // A tile with roads and no buildings is an ordinary thing outside a city centre, and its
         // roads are still worth having. So is a tile that is nothing but forest.
-        if (buildings.Count == 0 && streets is null && plants is null) return null;
+        if (buildings.Count == 0 && streets is null && plants is null && roadLines is null) return null;
         if (tileExtent <= 0) tileExtent = 4096;
-        return Build(key, extent, buildings, tileExtent, sites, streets, styles, plants);
+        return Build(key, extent, buildings, tileExtent, sites, streets, styles, plants,
+                     roadLines, roadAreas, roadTileExtent);
     }
 
     /// <summary>
@@ -427,7 +469,9 @@ public sealed class BuildingTileLayer : IDisposable
     private Decoded? Build(TileKey key, Extent extent, List<TileBuilding> buildings, int tileExtent,
                            BuildingSites sites,
                            List<Mapsui.MPoint[]>? streets = null, BuildingStyle[]? styles = null,
-                           List<TreePlant>? plants = null)
+                           List<TreePlant>? plants = null,
+                           List<TileRoad>? roadLines = null, List<TileRoadArea>? roadAreas = null,
+                           int roadTileExtent = 0)
     {
         var mesh = new MeshBuilder();
         var sample = _sampleGround;
@@ -545,8 +589,18 @@ public sealed class BuildingTileLayer : IDisposable
             treeCount = plants.Count;
         }
 
-        if ((kept == 0 || mesh.TriangleCount == 0) && streets is null && treeCount == 0) return null;
-        var needsGround = anyMissing || treeGroundMissing;
+        RoadBand[]? roadBands = null;
+        var roadGroundMissing = false;
+        if (Roads.Enabled && roadLines is not null && roadTileExtent > 0)
+        {
+            roadBands = RoadMesh.Build(
+                roadLines, roadAreas ?? (IReadOnlyList<TileRoadArea>)[],
+                extent, roadTileExtent, Roads, sample, out roadGroundMissing);
+        }
+
+        if ((kept == 0 || mesh.TriangleCount == 0) && streets is null && treeCount == 0
+            && roadBands is null) return null;
+        var needsGround = anyMissing || treeGroundMissing || roadGroundMissing;
 
         return new Decoded
         {
@@ -573,6 +627,13 @@ public sealed class BuildingTileLayer : IDisposable
             TreeCount = treeCount,
             TileExtent = tileExtent,
             Streets = streets,
+            RoadBands = roadBands,
+            // The centrelines travel with a rebuild for the same reason the footprints do: they
+            // came out of tile bytes that are long gone, and nearly every tile is rebuilt once
+            // its elevation lands.
+            RoadLines = needsGround ? roadLines : null,
+            RoadAreas = needsGround ? roadAreas : null,
+            RoadTileExtent = roadTileExtent,
         };
     }
 
@@ -782,6 +843,9 @@ public sealed class BuildingTileLayer : IDisposable
         // from tile bytes that are long gone, and re-planting them from nothing would lose the
         // wood on every tile whose elevation arrived late, which is nearly all of them.
         var plants = stale.Plants;
+        var roadLines = stale.RoadLines;
+        var roadAreas = stale.RoadAreas;
+        var roadTileExtent = stale.RoadTileExtent;
 
         int generation;
         lock (_pendingLock)
@@ -794,7 +858,11 @@ public sealed class BuildingTileLayer : IDisposable
         _ = Task.Run(() =>
         {
             Decoded? rebuilt = null;
-            try { rebuilt = Build(key, extent, footprints, tileExtent, storedSites, streets, storedStyles, plants); }
+            try
+            {
+                rebuilt = Build(key, extent, footprints, tileExtent, storedSites, streets,
+                                storedStyles, plants, roadLines, roadAreas, roadTileExtent);
+            }
             catch { /* a rebuild failing must not take the process with it; the tile keeps the mesh it has */ }
 
             lock (_pendingLock)
@@ -842,6 +910,27 @@ public sealed class BuildingTileLayer : IDisposable
         }]);
         }
 
+        // One mesh and one instance buffer per colour of road surface. The colour lives in the
+        // instance because that is where the scene shader takes it from when the per-vertex style
+        // is zero, which is what every flat ground surface here sets.
+        uint[]? roadMeshes = null, roadBuffers = null;
+        if (decoded.RoadBands is { Length: > 0 } bands)
+        {
+            roadMeshes = new uint[bands.Length];
+            roadBuffers = new uint[bands.Length];
+            for (var i = 0; i < bands.Length; i++)
+            {
+                if (bands[i].Indices.Length == 0) continue;
+                roadMeshes[i] = device.CreateMesh(bands[i].Vertices, bands[i].Indices);
+                roadBuffers[i] = device.CreateInstanceBuffer([new SceneInstance
+                {
+                    EastMetres = 0, NorthMetres = 0, UpMetres = 0,
+                    YawRadians = 0, Scale = 1,
+                    Red = bands[i].Colour.R, Green = bands[i].Colour.G, Blue = bands[i].Colour.B,
+                }]);
+            }
+        }
+
         // One buffer per slot that has anything in it. A tile of pure spruce makes two: the
         // conifer canopies and the trunks under them.
         uint[]? treeBuffers = null;
@@ -857,6 +946,11 @@ public sealed class BuildingTileLayer : IDisposable
         {
             Mesh = mesh,
             InstanceBuffer = buffer,
+            RoadMeshes = roadMeshes,
+            RoadBuffers = roadBuffers,
+            RoadLines = decoded.RoadLines,
+            RoadAreas = decoded.RoadAreas,
+            RoadTileExtent = decoded.RoadTileExtent,
             Key = decoded.Key,
             Extent = decoded.Extent,
             Buildings = decoded.Buildings,
@@ -896,6 +990,31 @@ public sealed class BuildingTileLayer : IDisposable
             // A tile kept only for the roads through it has no mesh at all.
             if (res.Mesh == 0) continue;
             yield return (new SceneDrawRecord(res.Mesh, res.InstanceBuffer, 1), res.Extent.MinX, res.Extent.MinY);
+        }
+    }
+
+    /// <summary>
+    /// Every resident tile's road surface, in the order the colours have to be drawn in.
+    ///
+    /// <para>Several draws per tile rather than one, because each colour is its own mesh. None
+    /// of them casts a ray-traced shadow, which falls out of the frame they are drawn with rather
+    /// than from any flag: the occluder test takes a nonzero base shade as its definition of a
+    /// building, and a road is drawn with none. A road is flat on the ground and occludes
+    /// nothing, so that is the right answer by accident and worth stating.</para>
+    /// </summary>
+    public IEnumerable<(SceneDrawRecord Draw, double AnchorX, double AnchorY)> RoadDraws()
+    {
+        if (!Roads.Enabled) yield break;
+        foreach (var res in _resident.Values)
+        {
+            if (res.RoadMeshes is not { } meshes || res.RoadBuffers is not { } buffers) continue;
+            for (var i = 0; i < meshes.Length && i < buffers.Length; i++)
+            {
+                if (meshes[i] == 0 || buffers[i] == 0) continue;
+                yield return (
+                    new SceneDrawRecord(meshes[i], buffers[i], 1),
+                    res.Extent.MinX, res.Extent.MinY);
+            }
         }
     }
 
@@ -973,6 +1092,18 @@ public sealed class BuildingTileLayer : IDisposable
         if (res.Mesh != 0) device.DeleteMesh(res.Mesh);
         if (res.InstanceBuffer != 0) device.DeleteInstanceBuffer(res.InstanceBuffer);
         res.Mesh = 0; res.InstanceBuffer = 0;
+        if (res.RoadMeshes is { } roadMeshes)
+        {
+            for (var i = 0; i < roadMeshes.Length; i++)
+                if (roadMeshes[i] != 0) device.DeleteMesh(roadMeshes[i]);
+            res.RoadMeshes = null;
+        }
+        if (res.RoadBuffers is { } roadBuffers)
+        {
+            for (var i = 0; i < roadBuffers.Length; i++)
+                if (roadBuffers[i] != 0) device.DeleteInstanceBuffer(roadBuffers[i]);
+            res.RoadBuffers = null;
+        }
         if (res.TreeBuffers is { } trees)
         {
             for (var slot = 0; slot < trees.Length; slot++)

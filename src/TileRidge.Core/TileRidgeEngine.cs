@@ -62,6 +62,7 @@ public sealed class TileRidgeEngine : IDisposable
 
     private readonly List<SceneDrawRecord> _moverDraws = new();
     private readonly List<SceneDrawRecord> _buildingDraws = new();
+    private readonly List<SceneDrawRecord> _roadDraws = new();
     private readonly List<SceneInstance> _markerInstances = new();
     private readonly List<SceneDrawRecord> _markerDraws = new();
     private uint _pinMesh, _pinBuffer;
@@ -544,6 +545,14 @@ public sealed class TileRidgeEngine : IDisposable
         // A new set is different meshes, and there may be a different number of them. Density
         // and bushes are not: they change what is planted, not what it is drawn from.
         BuildingTiles.Trees.ModelsReplaced = () => Volatile.Write(ref _treeMeshesStale, true);
+        // Roads are meshed while a tile is decoded, so turning them on cannot reach the tiles
+        // already resident — the same as the trees, and dealt with the same way. Turning them off
+        // only skips the draw, so nothing is dropped and coming back is immediate.
+        BuildingTiles.Roads.Changed = () =>
+        {
+            if (BuildingTiles.Roads.Enabled) BuildingTiles.Clear();
+            InvalidateRequested?.Invoke();
+        };
         Weather.Changed = () => InvalidateRequested?.Invoke();
         // After BuildingTiles, because the handler below reaches into it. Written the other way
         // round the compiler says so, and a colour set during construction would have thrown.
@@ -871,6 +880,35 @@ public sealed class TileRidgeEngine : IDisposable
 
         int drawn = 0;
         var eye = EyeInSceneSpace();
+
+        // Under the buildings, because that is where the ground is. Drawn with no base shading:
+        // that term darkens a surface towards the foot of its own object, and a road is all foot,
+        // so leaving it on paints every road black.
+        if (Roads.Enabled && Camera.Resolution <= Roads.MaxResolution)
+        {
+            foreach (var (draw, anchorX, anchorY) in BuildingTiles.RoadDraws())
+            {
+                _roadDraws.Clear();
+                _roadDraws.Add(draw);
+                var roadFrame = new SceneFrameUniforms(
+                    Camera.GetViewProjection((Camera.CenterX, Camera.CenterY)),
+                    AnchorX: (float)(anchorX - Camera.CenterX),
+                    AnchorY: (float)(anchorY - Camera.CenterY),
+                    UnitsPerMetre: 1f,
+                    GroundUnitsPerMetre: (float)groundUnits,
+                    LightX: lx, LightY: ly, LightZ: lz,
+                    FadeStart: (float)(maxGround * 0.65), FadeEnd: (float)maxGround,
+                    BaseShadeMetres: 0f,
+                    Daylight: Daylight,
+                    StyleColouring: 0f,
+                    EyeX: eye.X, EyeY: eye.Y, EyeZ: eye.Z,
+                    Reflections: 0f,
+                    SkyR: BackgroundColor.R, SkyG: BackgroundColor.G, SkyB: BackgroundColor.B);
+                drawn += DrawSceneWithSky(device, roadFrame,
+                    System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_roadDraws));
+            }
+        }
+
         foreach (var (draw, anchorX, anchorY) in BuildingTiles.Draws())
         {
             _buildingDraws.Clear();
@@ -1749,6 +1787,12 @@ public sealed class TileRidgeEngine : IDisposable
     /// Needs a building source, because the areas come out of the same tiles the footprints do.
     /// </summary>
     public TreeOptions Trees => BuildingTiles.Trees;
+
+    /// <summary>
+    /// Roads drawn as geometry over the basemap, for the close range at which a raster basemap
+    /// cannot draw a kerb or a lane marking. Off by default.
+    /// </summary>
+    public RoadOptions Roads => BuildingTiles.Roads;
 
     /// <summary>How many trees are planted across the resident tiles.</summary>
     public int TreeCount => BuildingTiles.TreeCount;

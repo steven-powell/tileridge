@@ -54,6 +54,47 @@ public readonly record struct TileBuilding(
     float MinHeightMetres);
 
 /// <summary>
+/// What a road is for. The width it is drawn at, whether it carries markings and whether it gets
+/// a pavement all follow from this, because the vector schema has no lanes, width or sidewalk
+/// field to read them from.
+/// </summary>
+public enum RoadClass
+{
+    /// <summary>Not a road this renderer draws.</summary>
+    None = 0,
+    Motorway,
+    Trunk,
+    Primary,
+    Secondary,
+    Tertiary,
+    /// <summary>A residential or unclassified street.</summary>
+    Minor,
+    /// <summary>An alley, a driveway or a parking aisle.</summary>
+    Service,
+    Track,
+    Footway,
+    Cycleway,
+    Steps,
+    /// <summary>A pedestrianised street or square.</summary>
+    Pedestrian,
+}
+
+/// <summary>One road centreline from a vector tile, in tile units.</summary>
+public readonly record struct TileRoad(
+    Vector2[] Line,
+    RoadClass Class,
+    /// <summary>True when traffic runs one way, which is what decides the centre marking.</summary>
+    bool OneWay,
+    /// <summary>A bridge, a tunnel or neither. Tunnels are not drawn on the surface.</summary>
+    bool Bridge,
+    bool Tunnel,
+    /// <summary>The schema's layer tag: which road is on top where two cross.</summary>
+    int Layer);
+
+/// <summary>A paved area rather than a line: a plaza, a pedestrianised square, a bridge deck.</summary>
+public readonly record struct TileRoadArea(Vector2[] Ring, RoadClass Class, int Layer);
+
+/// <summary>
 /// Just enough of the Mapbox Vector Tile format to read building footprints and their heights.
 ///
 /// This is written out rather than taken from a package on purpose. The format needed here is
@@ -450,7 +491,6 @@ public static class VectorTileReader
             }
         }
 
-        const int LineGeometry = 2;
         if (geometryType != LineGeometry || geomStart < 0) return;
 
         var drivable = false;
@@ -471,6 +511,169 @@ public static class VectorTileReader
         foreach (var line in ReadLines(feature.Slice(geomStart, geomLength)))
             if (line.Length >= 2) into.Add(line);
     }
+
+
+    /// <summary>
+    /// The classes this renderer draws on the ground, and what each is drawn as.
+    ///
+    /// Deliberately not the same list as <see cref="DrivableClasses"/>, which answers a different
+    /// question: a service road is a road to draw and a poor road to put traffic on, while a
+    /// railway is neither. Paths are split by their subclass, because the schema puts a flight of
+    /// steps, a cycleway and a pedestrian square in one class.
+    /// </summary>
+    private static RoadClass ClassifyRoad(string? klass, string? subclass) => klass switch
+    {
+        "motorway" => RoadClass.Motorway,
+        "trunk" => RoadClass.Trunk,
+        "primary" => RoadClass.Primary,
+        "secondary" => RoadClass.Secondary,
+        "tertiary" => RoadClass.Tertiary,
+        "minor" or "street" or "residential" or "unclassified" => RoadClass.Minor,
+        "service" => RoadClass.Service,
+        "track" => RoadClass.Track,
+        "path" => subclass switch
+        {
+            "steps" => RoadClass.Steps,
+            "cycleway" => RoadClass.Cycleway,
+            "pedestrian" => RoadClass.Pedestrian,
+            // footway, sidewalk, crossing and a bare path all draw the same narrow ribbon. The
+            // schema has no sidewalk subclass of its own: a separately mapped pavement arrives
+            // here as a footway, and most pavements are not mapped separately at all.
+            "footway" or "sidewalk" or "crossing" or "path" => RoadClass.Footway,
+            _ => RoadClass.None,
+        },
+        // A pedestrianised square arrives as its own class in some builds of the schema.
+        "pedestrian" => RoadClass.Pedestrian,
+        // Rails, ferries, piers, aerialways and anything still being built are left to the
+        // basemap. Drawing a ferry route as tarmac across a harbour is worse than drawing nothing.
+        _ => RoadClass.None,
+    };
+
+    /// <summary>
+    /// Reads the roads from one vector tile: centrelines with enough tags to style them, and
+    /// optionally the paved areas, which arrive as polygons rather than lines.
+    ///
+    /// <para>Features in the tile's buffer are kept rather than claimed by one tile, which is the
+    /// opposite of what <see cref="IsOwnedByTile"/> does for buildings. A road clipped at a seam
+    /// has to be drawn by both tiles or there is a gap; the strip they both draw is identical
+    /// geometry in an identical colour at an identical height, so it costs pixels and shows
+    /// nothing. Buildings cannot do this because their walls differ from either side.</para>
+    /// </summary>
+    /// <param name="extent">The layer's coordinate extent, normally 4096. Set on return.</param>
+    /// <param name="areas">If given, receives the paved polygons. Leave it null to discard them.</param>
+    public static List<TileRoad> ReadRoads(
+        ReadOnlySpan<byte> tile, out int extent, List<TileRoadArea>? areas = null)
+    {
+        extent = 4096;
+        var result = new List<TileRoad>();
+        if (tile.Length == 0) return result;
+
+        var reader = new Protobuf(tile);
+        while (reader.Next(out var field, out var wire))
+        {
+            if (field != 3 || wire != WireType.Bytes) { reader.Skip(wire); continue; }
+            var layer = reader.Bytes();
+            if (!LayerNameIsOneOf(layer, TransportLayers)) continue;
+            ReadRoadLayer(layer, result, areas, ref extent);
+        }
+        return result;
+    }
+
+    private static void ReadRoadLayer(
+        ReadOnlySpan<byte> layer, List<TileRoad> into, List<TileRoadArea>? areas, ref int extent)
+    {
+        var keys = new List<string>();
+        var values = new List<object?>();
+        var featureSpans = new List<(int Start, int Length)>();
+        var localExtent = 4096;
+
+        var reader = new Protobuf(layer);
+        while (reader.Next(out var field, out var wire))
+        {
+            switch (field, wire)
+            {
+                case (3, WireType.Bytes): keys.Add(reader.String()); break;
+                case (4, WireType.Bytes): values.Add(ReadValue(reader.Bytes())); break;
+                case (5, WireType.Varint): localExtent = (int)reader.Varint(); break;
+                case (2, WireType.Bytes):
+                    reader.BytesRange(out var start, out var length);
+                    if (length > 0) featureSpans.Add((start, length));
+                    break;
+                default: reader.Skip(wire); break;
+            }
+        }
+        extent = localExtent;
+        foreach (var (start, length) in featureSpans)
+            ReadRoadFeature(layer.Slice(start, length), keys, values, into, areas);
+    }
+
+    private static void ReadRoadFeature(
+        ReadOnlySpan<byte> feature, List<string> keys, List<object?> values,
+        List<TileRoad> into, List<TileRoadArea>? areas)
+    {
+        var tags = new List<int>();
+        int geometryType = 0, geomStart = -1, geomLength = 0;
+
+        var reader = new Protobuf(feature);
+        while (reader.Next(out var field, out var wire))
+        {
+            switch (field, wire)
+            {
+                case (2, WireType.Bytes):
+                    var packed = new Protobuf(reader.Bytes());
+                    while (packed.HasMore) tags.Add((int)packed.Varint());
+                    break;
+                case (3, WireType.Varint): geometryType = (int)reader.Varint(); break;
+                case (4, WireType.Bytes): reader.BytesRange(out geomStart, out geomLength); break;
+                default: reader.Skip(wire); break;
+            }
+        }
+        if (geomStart < 0) return;
+
+        string? klass = null, subclass = null, brunnel = null;
+        var oneway = false;
+        var layerTag = 0;
+        for (var i = 0; i + 1 < tags.Count; i += 2)
+        {
+            var k = tags[i];
+            var v = tags[i + 1];
+            if (k >= keys.Count || v >= values.Count) continue;
+            switch (keys[k])
+            {
+                case "class": klass = values[v] as string; break;
+                case "subclass": subclass = values[v] as string; break;
+                case "brunnel": brunnel = values[v] as string; break;
+                case "oneway": oneway = values[v] is long l ? l != 0 : values[v] is bool b && b; break;
+                case "layer": layerTag = values[v] is long n ? (int)n : 0; break;
+            }
+        }
+
+        var road = ClassifyRoad(klass, subclass);
+        // A bridge deck has no class of its own in the line layer, but the schema does publish it
+        // as an area. Treated as paving, which is what it looks like from above.
+        if (road == RoadClass.None && klass == "bridge" && geometryType == PolygonGeometry)
+            road = RoadClass.Pedestrian;
+        if (road == RoadClass.None) return;
+
+        var bridge = brunnel == "bridge";
+        var tunnel = brunnel == "tunnel";
+
+        if (geometryType == PolygonGeometry)
+        {
+            if (areas is null || tunnel) return;
+            foreach (var ring in ReadRings(feature.Slice(geomStart, geomLength)))
+                if (ring.Length >= 3) areas.Add(new TileRoadArea(ring, road, layerTag));
+            return;
+        }
+        if (geometryType != LineGeometry) return;
+
+        foreach (var line in ReadLines(feature.Slice(geomStart, geomLength)))
+            if (line.Length >= 2)
+                into.Add(new TileRoad(line, road, oneway, bridge, tunnel, layerTag));
+    }
+
+    private const int LineGeometry = 2;
+    private const int PolygonGeometry = 3;
 
     /// <summary>Decodes the geometry command stream into open lines rather than closed rings.</summary>
     private static List<Vector2[]> ReadLines(ReadOnlySpan<byte> geometry)
