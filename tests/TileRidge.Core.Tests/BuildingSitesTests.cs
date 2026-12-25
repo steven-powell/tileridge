@@ -23,6 +23,22 @@ public class BuildingSitesTests
     private static Vector2[] Box(float x0, float y0, float x1, float y1) =>
         [new(x0, y0), new(x1, y0), new(x1, y1), new(x0, y1)];
 
+    /// <summary>The same rectangle as <see cref="Box"/>, with each side cut into fifty.</summary>
+    private static Vector2[] ManySided(float x0, float y0, float x1, float y1)
+    {
+        const int PerSide = 50;
+        var ring = new Vector2[PerSide * 4];
+        for (var i = 0; i < PerSide; i++)
+        {
+            var t = (float)i / PerSide;
+            ring[i] = new(x0 + (x1 - x0) * t, y0);
+            ring[PerSide + i] = new(x1, y0 + (y1 - y0) * t);
+            ring[PerSide * 2 + i] = new(x1 - (x1 - x0) * t, y1);
+            ring[PerSide * 3 + i] = new(x0, y1 - (y1 - y0) * t);
+        }
+        return ring;
+    }
+
     private static TileBuilding Part(float x0, float y0, float x1, float y1, float h, float min) =>
         new(Box(x0, y0, x1, y1), h, min);
 
@@ -184,7 +200,22 @@ public class BuildingSitesTests
         for (int i = 0; i < 200; i++)
         {
             float x = i % 20 * 200, y = i / 20 * 200;
-            sites.Add(new TileSite(Box(x, y, x + 180, y + 180), 100));
+            // Outlines with a real number of corners, not four.
+            //
+            // The shape is the same square either way, and what changes is only how much a miss
+            // costs when nothing rejects it first: the box test turns an outline away on four
+            // comparisons whatever its outline is made of, while walking it costs a vertex each.
+            // With four-cornered outlines a build with the box test deleted ran about four times
+            // slower than a healthy one, which is too narrow a window for a wall clock to find
+            // on a busy machine - it is why this failed once during an ordinary run with five
+            // other sessions on the box, and why every attempt to steady it by taking the best
+            // of several readings stopped it noticing the deletion at all: repeating the loop
+            // warms it, and the broken version gains more from that than the healthy one does.
+            //
+            // A tile's real outlines have dozens of corners. Giving them that widens the gap to
+            // twenty times, and a threshold in the middle of a gap that wide does not care much
+            // what else the machine is doing.
+            sites.Add(new TileSite(ManySided(x, y, x + 180, y + 180), 100));
         }
         for (int i = 0; i < 4000; i++)
         {
@@ -196,7 +227,10 @@ public class BuildingSitesTests
         var grouped = Group(sites, parts);
         foreach (var p in parts) grouped.SiteOf(p.Ring);
         sw.Stop();
-        Assert.True(sw.Elapsed.TotalMilliseconds < 60,
+        // Two hundred: four times what a healthy run costs and a quarter of what a broken one
+        // does. Measured on a machine with five other sessions on it, healthy came in at 37, 39
+        // and 45 ms and the same code with the box test deleted at 819, 879 and 820.
+        Assert.True(sw.Elapsed.TotalMilliseconds < 200,
             $"grouping 4000 parts under 200 outlines took {sw.Elapsed.TotalMilliseconds:F1} ms");
     }
 }
