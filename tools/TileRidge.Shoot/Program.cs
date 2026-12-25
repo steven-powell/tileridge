@@ -3951,14 +3951,26 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     engine.Camera.Projection = ProjectionMode.Orthographic;
     engine.Roads.MaxResolution = 4.0;
 
+    // Waits for the tiles to stop arriving AND for the rebuilds to stop, because a tile first
+    // meshed before its elevation landed is rebuilt afterwards and the road moves when it is.
+    // Without the second half the same code measured 92,779 asphalt pixels on one run of this
+    // and 53,875 on the next: the shot was being taken while the hill was still settling.
     void SettleRoads()
     {
         Volatile.Write(ref dirty, true);
         SettleFully();
-        for (var i = 0; i < 4000; i++)
+        long built = -1, rebuilt = -1;
+        var quiet = 0;
+        for (var i = 0; i < 8000 && quiet < 120; i++)
         {
             engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
-            if (!engine.BuildingTiles.WorkRemaining && engine.BuildingTiles.InFlight == 0) break;
+            var busy = engine.BuildingTiles.WorkRemaining || engine.BuildingTiles.InFlight > 0
+                       || engine.LastFrame.TilesInFlight > 0;
+            if (!busy && engine.BuildingTiles.BuiltCount == built
+                      && engine.BuildingTiles.RebuildCount == rebuilt) quiet++;
+            else quiet = 0;
+            built = engine.BuildingTiles.BuiltCount;
+            rebuilt = engine.BuildingTiles.RebuildCount;
             Thread.Sleep(5);
         }
         gl.Finish();
@@ -4029,11 +4041,22 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     SettleRoads();
     var steeper = AsphaltPixels(RenderTo("gl-roads-hill-x25"));
 
-    Console.WriteLine($"   Lombard Street: asphalt {flatter} px at x1, {steeper} px at x2.5");
+    // Both ends measured, not one. The first version of these read "more than 20,000 pixels"
+    // and "at least half as many when exaggerated", and the ground channel was then zeroed on
+    // purpose: the whole suite still passed. A road that ignores the terrain is not absent, it
+    // is wrong — it keeps its own flat shape while the hill moves out from under it, so it half
+    // disappears into the hillside and the half still showing grows when the hill is stretched.
+    // Healthy reads 92,779 px and a ratio of 0.97; broken reads 30,624 and 1.46.
+    var ratio = flatter > 0 ? (double)steeper / flatter : 0;
+    Console.WriteLine($"   Lombard Street: asphalt {flatter} px at x1, {steeper} px at x2.5,"
+        + $" ratio {ratio:F2}");
     failures += Check("a road is on the hill at all",
-        flatter > 20_000, $"{flatter} asphalt pixels");
-    failures += Check("and stays on it when the terrain is exaggerated",
-        steeper > flatter * 0.5, $"{flatter} px at x1 against {steeper} px at x2.5");
+        flatter > 60_000, $"{flatter} asphalt pixels");
+    // A road that ignores the ground keeps its own flat shape while the hill moves out from
+    // under it: half of it disappears into the hillside, and the half still showing grows when
+    // the hill is stretched. Zeroing the ground channel reads 30,624 px and a ratio of 1.46.
+    failures += Check("and the hill does not swallow it when the terrain is exaggerated",
+        ratio < 1.30, $"{flatter} px at x1 against {steeper} px at x2.5, ratio {ratio:F2}");
 
     engine.Roads.Enabled = false;
     engine.TerrainOptions.Exaggeration = 1.0;

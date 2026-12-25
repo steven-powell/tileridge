@@ -349,9 +349,10 @@ class App : Application
 
     private async Task LoadPavementAsync(Chase chase)
     {
-        // The same figure the renderer draws the kerb at, for the widest class on this route.
-        // Guessed separately, the crowd walks in the road or on the far side of the pavement.
-        var kerb = RoadOptions.WidthMetres(RoadClass.Secondary) * 0.5;
+        // Asked of the renderer rather than worked out here, for the widest class on this route.
+        // Worked out separately it drifts: this was half the class width, which is the same
+        // number only while the width scale is one.
+        var kerb = _map.Engine.Roads.KerbMetres(RoadClass.Secondary);
         var pavement = await Pavement.ReadAsync(
             chase.Route, chase.LegLengths, chase.RouteLength,
             Places.MetresPerUnit(Latitude), UserAgent, kerb);

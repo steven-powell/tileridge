@@ -162,12 +162,20 @@ public sealed class RoadOptions
         is RoadClass.Primary or RoadClass.Secondary or RoadClass.Tertiary or RoadClass.Minor;
 
     /// <summary>
-    /// Half the carriageway plus the pavement, in metres: how far from the centreline the built
-    /// edge of the street is. The crowd in a sample walks here, so it has to come from the same
-    /// table the road is drawn from or the people walk in the gutter.
+    /// Where the carriageway ends and the pavement begins, in metres from the centreline.
+    ///
+    /// The figure to place anything that stands beside a road at: a pedestrian, a lamp post, a
+    /// parked car. Taken from here rather than guessed, it agrees with the road as drawn;
+    /// guessed separately, the thing stands in the outside lane.
     /// </summary>
-    public double KerbOffsetMetres(RoadClass klass) =>
-        WidthMetres(klass) * 0.5 * _widthScale + (HasPavement(klass) ? PavementWidthMetres : 0);
+    public double KerbMetres(RoadClass klass) => WidthMetres(klass) * 0.5 * _widthScale;
+
+    /// <summary>
+    /// The far edge of the pavement, in metres from the centreline: as far out as this draws
+    /// anything for a road of this class. Where the buildings start, if they start anywhere.
+    /// </summary>
+    public double BuiltEdgeMetres(RoadClass klass) =>
+        KerbMetres(klass) + (HasPavement(klass) ? PavementWidthMetres : 0);
 
     /// <summary>Asks for a redraw without changing anything, after the colours are edited in place.</summary>
     public void Refresh() => Changed?.Invoke();

@@ -57,15 +57,30 @@ public static class RoadMesh
     private const double StepMetres = 6.0;
 
     /// <summary>
-    /// How far a straight piece of road may stray from the ground under it before it is split,
-    /// in metres.
+    /// How far a straight piece of road may rise above the ground under it before it is split.
     ///
-    /// <para>Resampling every road every six metres regardless cost a Manhattan tile 154,000
-    /// triangles and eighteen megabytes, nearly all of it spent following ground that is flat.
-    /// Splitting only where the ground bends gives a hill the same road it had and a city a
-    /// fraction of it. A quarter of a metre is well under the bias the whole surface floats at.</para>
+    /// <para>Loose, because a road floating a little in the bottom of a dip is hard to see at all
+    /// — the surface covers the ground it floats over — and this is where most of the saving
+    /// comes from.</para>
     /// </summary>
-    private const double GroundToleranceMetres = 0.25;
+    private const double FloatToleranceMetres = 0.30;
+
+    /// <summary>
+    /// How far the ground may rise above a straight piece of road before it is split.
+    ///
+    /// <para>Tied to the bias on purpose, because this is the direction that buries the road:
+    /// over a crest the chord passes under the hill, and anything past what the surface is lifted
+    /// by comes out as tarmac with a hummock of terrain through it. These two were separate
+    /// numbers for an afternoon — a quarter-metre tolerance against a five-centimetre lift — and
+    /// nothing caught it, because every close render was of a flat city.</para>
+    /// <para>It bounds the centreline, not the kerb. A pavement sits several metres to the side
+    /// and crosses ground the centreline never passed over, so on rolling terrain the worst
+    /// buried triangle measures about 7 cm against a 6.5 cm lift — flush — while synthetic ground
+    /// that heaves twenty-five metres every sixty reaches half a metre. Probing more finely along
+    /// the centreline does not help, which is how the lateral cause was found: at seven probes a
+    /// piece the figures do not move at all.</para>
+    /// </summary>
+    private const double SinkToleranceMetres = BiasMetres;
 
     /// <summary>The longest straight piece, so a road still has vertices to follow a long slope with.</summary>
     private const double MaxStraightMetres = 120.0;
@@ -106,7 +121,8 @@ public static class RoadMesh
         var scaleY = extent.Height / tileExtent;
         var step = StepMetres * unitsPerMetre;
         var longest = MaxStraightMetres * unitsPerMetre;
-        var tolerance = GroundToleranceMetres;
+        var tolerance = FloatToleranceMetres;
+        var sink = SinkToleranceMetres;
 
         var paving = new MeshBuilder { Style = 0 };
         var pavement = new MeshBuilder { Style = 0 };
@@ -141,7 +157,7 @@ public static class RoadMesh
             var width = RoadOptions.WidthMetres(road.Class);
             if (width <= 0) continue;
 
-            var geometry = Trace(road.Line, extent, scaleX, scaleY, line, step, longest, tolerance,
+            var geometry = Trace(road.Line, extent, scaleX, scaleY, line, step, longest, tolerance, sink,
                                  sample, originX, originY);
             if (geometry is null) continue;
             // How far the road runs, in map units. Not the number of points: the bands below are
@@ -180,7 +196,7 @@ public static class RoadMesh
                 var width = RoadOptions.WidthMetres(road.Class);
                 if (width <= 0) continue;
 
-                var geometry = Trace(road.Line, extent, scaleX, scaleY, line, step, longest, tolerance,
+                var geometry = Trace(road.Line, extent, scaleX, scaleY, line, step, longest, tolerance, sink,
                                      sample, originX, originY);
                 if (geometry is null) continue;
                 if (paved.MostlyCovers(geometry)) continue;
@@ -197,7 +213,7 @@ public static class RoadMesh
             foreach (var area in areas)
             {
                 ToWorld(area.Ring, extent, scaleX, scaleY, ring);
-                FillRing(paving, ring, step, longest, tolerance, sample, originX, originY,
+                FillRing(paving, ring, step, longest, tolerance, sink, sample, originX, originY,
                          (BiasMetres + PavingLift) * unitsPerMetre, Ground);
             }
         }
@@ -221,11 +237,11 @@ public static class RoadMesh
     /// <summary>One centreline taken all the way from tile units to a resampled path, or null if too short.</summary>
     private static Along[]? Trace(
         Vector2[] source, Extent extent, double scaleX, double scaleY, List<Vector2> scratch,
-        double step, double longest, double tolerance, Func<double, double, float?>? sample,
-        double originX, double originY)
+        double step, double longest, double tolerance, double sink,
+        Func<double, double, float?>? sample, double originX, double originY)
     {
         ToWorld(source, extent, scaleX, scaleY, scratch);
-        var dense = Densify(scratch, step, longest, tolerance, sample, originX, originY);
+        var dense = Densify(scratch, step, longest, tolerance, sink, sample, originX, originY);
         return dense.Count < 2 ? null : Resample(dense);
     }
 
@@ -324,7 +340,7 @@ public static class RoadMesh
     /// tells them apart, and it is the difference between eighteen megabytes a tile and one.</para>
     /// </summary>
     private static List<Vector2> Densify(
-        List<Vector2> pts, double step, double longest, double tolerance,
+        List<Vector2> pts, double step, double longest, double tolerance, double sink,
         Func<double, double, float?>? sample, double originX, double originY)
     {
         var result = new List<Vector2>();
@@ -369,7 +385,11 @@ public static class RoadMesh
                 var at = Vector2.Lerp(a, b, t);
                 var g = sample(originX + at.X, originY + at.Y);
                 if (g is null) continue;
-                if (Math.Abs(g.Value - (ga.Value + (gb.Value - ga.Value) * t)) > tolerance) return true;
+                // Signed, and the two directions are not the same question. Ground above the
+                // chord buries the road and is held to the lift; ground below it leaves the road
+                // floating over ground it covers anyway, and is given room.
+                var above = g.Value - (ga.Value + (gb.Value - ga.Value) * t);
+                if (above > sink || -above > tolerance) return true;
             }
             return false;
         }
@@ -543,13 +563,13 @@ public static class RoadMesh
 
     private static void FillRing(
         MeshBuilder mesh, List<Vector2> ring, double step, double longest, double tolerance,
-        Func<double, double, float?>? sample, double originX, double originY, double lift,
+        double sink, Func<double, double, float?>? sample, double originX, double originY, double lift,
         Func<double, double, float> ground)
     {
         if (ring.Count < 3) return;
         var dense = new List<Vector2>(ring);
         if (dense.Count > 2 && dense[0] != dense[^1]) dense.Add(dense[0]);
-        var outline = Densify(dense, step, longest, tolerance, sample, originX, originY);
+        var outline = Densify(dense, step, longest, tolerance, sink, sample, originX, originY);
         if (outline.Count < 3) return;
         if (outline.Count > 2 && outline[0] == outline[^1]) outline.RemoveAt(outline.Count - 1);
         if (outline.Count < 3) return;

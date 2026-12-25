@@ -241,14 +241,28 @@ public class RoadTests
     }
 
     [Fact]
-    public void The_kerb_offset_is_where_the_pavement_actually_is()
+    public void The_kerb_and_the_built_edge_are_where_the_road_actually_puts_them()
     {
-        // A sample walks its crowd along this figure, so it has to be the same number the
-        // pavement is drawn at or the people walk in the gutter.
+        // A sample walks its crowd between these two figures, so they have to be the numbers the
+        // road is drawn at or the people walk in the gutter.
         var options = new RoadOptions { Enabled = true, Markings = false };
         var bands = Build(options, Road(RoadClass.Minor));
-        var outer = Vertices(Band(bands, options.Pavement)).Max(v => Math.Abs(v.Y - 2048));
-        Assert.Equal(options.KerbOffsetMetres(RoadClass.Minor), outer, 0.05);
+        var pavement = Vertices(Band(bands, options.Pavement)).Select(v => Math.Abs(v.Y - 2048)).ToArray();
+        Assert.Equal(options.KerbMetres(RoadClass.Minor), pavement.Min(), 0.05);
+        Assert.Equal(options.BuiltEdgeMetres(RoadClass.Minor), pavement.Max(), 0.05);
+
+        // And the kerb is the carriageway's own edge, which the built edge is not.
+        var carriageway = Vertices(Band(bands, options.Carriageway)).Max(v => Math.Abs(v.Y - 2048));
+        Assert.Equal(options.KerbMetres(RoadClass.Minor), carriageway, 0.05);
+    }
+
+    [Fact]
+    public void Widening_every_road_widens_the_kerb_with_them()
+    {
+        // The scale used to be left out of this, so a sample that widened the roads walked its
+        // crowd down the middle of them.
+        var wide = new RoadOptions { Enabled = true, WidthScale = 2.0 };
+        Assert.Equal(RoadOptions.WidthMetres(RoadClass.Minor), wide.KerbMetres(RoadClass.Minor), 0.001);
     }
 
     [Fact]
@@ -270,6 +284,38 @@ public class RoadTests
         Assert.True(slope < flat * 2, $"an even slope gave {slope} triangles against {flat} flat");
 
         static int Triangles(RoadBand[]? bands) => bands is null ? 0 : bands.Sum(b => b.Indices.Length) / 3;
+    }
+
+    [Fact]
+    public void A_crest_does_not_come_through_the_road_that_crosses_it()
+    {
+        // The direction that matters. A straight piece of road between two vertices passes under
+        // a hill that bulges between them, and past the few centimetres the surface is lifted by
+        // that is tarmac with a hummock of terrain growing through it.
+        //
+        // A triangle's plane is affine, so at its centroid the road's height is exactly the mean
+        // of its three vertices. Comparing that with the ground actually under the centroid
+        // measures the burial with no rendering and no eye involved.
+        var options = new RoadOptions { Enabled = true };
+        float Hill(double x, double y) => (float)(-Math.Pow((x - 2048) / 400.0, 2) * 30);
+        var bands = RoadMesh.Build([Road(RoadClass.Primary)], [], Tile(), 4096, options,
+                                   (x, y) => Hill(x, y), out _)!;
+
+        var worst = 0.0;
+        foreach (var band in bands)
+            for (var i = 0; i + 2 < band.Indices.Length; i += 3)
+            {
+                double cx = 0, cy = 0, cg = 0;
+                for (var k = 0; k < 3; k++)
+                {
+                    var v = (int)band.Indices[i + k] * MeshBuilder.Stride;
+                    cx += band.Vertices[v]; cy += band.Vertices[v + 1]; cg += band.Vertices[v + 6];
+                }
+                worst = Math.Max(worst, Hill(cx / 3, cy / 3) - cg / 3);
+            }
+
+        // Measured at 0.063 m over a crest, against the 0.065 m the carriageway is lifted by.
+        Assert.True(worst < 0.10, $"the ground rises {worst:F3} m above the road that crosses it");
     }
 
     [Fact]
