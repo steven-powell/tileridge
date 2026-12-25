@@ -272,7 +272,7 @@ public static class ModelImport
     /// that comes in back to front is authored the old way, and <see cref="ModelFit.YawDegrees"/>
     /// of 180 turns it round.
     /// </summary>
-    private static Vector3 Upright(Vector3 v, ModelAxis up) => up switch
+    internal static Vector3 Upright(Vector3 v, ModelAxis up) => up switch
     {
         ModelAxis.YUp => new Vector3(-v.X, v.Z, v.Y),
         _ => v,

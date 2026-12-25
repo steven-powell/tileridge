@@ -199,6 +199,35 @@ public sealed class GltfRig
         return matrices;
     }
 
+    /// <summary>
+    /// Poses the hierarchy and hands back where each joint actually is, rather than the matrix
+    /// that skins a vertex to it.
+    ///
+    /// <see cref="JointMatrices"/> folds in the inverse bind matrix, which is what a vertex
+    /// needs and no use at all for reading a skeleton: the translation of one of those is not
+    /// the joint's position. Anything that wants to know where a knee is, or which way a thigh
+    /// points, wants these.
+    /// </summary>
+    public Matrix4x4[] JointGlobals(Skin skin, Clip? clip, double seconds)
+    {
+        System.Array.Copy(_rest, _posed, _rest.Length);
+        if (clip is not null)
+            foreach (var channel in clip.Channels)
+            {
+                if (channel.Node < 0 || channel.Node >= _posed.Length) continue;
+                Apply(ref _posed[channel.Node], channel, seconds);
+            }
+        for (var i = 0; i < _posed.Length; i++) _global[i] = Global(i);
+
+        var globals = new Matrix4x4[skin.JointNodes.Length];
+        for (var j = 0; j < globals.Length; j++)
+        {
+            var node = skin.JointNodes[j];
+            globals[j] = node >= 0 && node < _global.Length ? _global[node] : Matrix4x4.Identity;
+        }
+        return globals;
+    }
+
     private Matrix4x4 Global(int node)
     {
         var m = _posed[node].ToMatrix();

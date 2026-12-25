@@ -48,6 +48,56 @@ public static class ModelAnimation
         return [.. rigged.Rig.Clips.Select((c, i) => c.Name ?? $"clip {i}")];
     }
 
+    /// <summary>
+    /// Lends a walk to a figure that has no skeleton, and bakes the result like any other clip.
+    ///
+    /// <para>Most dressed human figures a model library hands out are a single static mesh with
+    /// nothing in it to pose. This fits a pair of legs to one by measuring it - where its legs
+    /// part, how far apart they stand, which way its toes point - weights its vertices to those
+    /// legs and to its own body, and bends them through a walk read from somewhere else. What
+    /// comes back is an ordinary <see cref="AnimatedModel"/>, so a crowd of these draws exactly
+    /// as a crowd of properly rigged ones does.</para>
+    ///
+    /// <para>It is a fit, not a rig an artist made. The arms go with the body, because a figure
+    /// standing with its arms against its sides offers nothing to tell an arm from a ribcage by,
+    /// and an arm picked out by guesswork is a tear across the chest. What the upper body does
+    /// instead is rise and fall with the hips and turn against the stride. At the size a person
+    /// is on a map that reads as walking; at arm's length it would not.</para>
+    /// </summary>
+    /// <param name="figure">A static figure, already imported at the size it should be.</param>
+    /// <param name="walk">The motion, from <see cref="WalkCycle.FromFile"/>.</param>
+    /// <param name="poses">How many moments through the cycle to bake.</param>
+    /// <exception cref="InvalidDataException">The mesh is not a standing two-legged figure.</exception>
+    public static AnimatedModel Retarget(ModelMesh figure, WalkCycle walk, int poses = 12)
+    {
+        ArgumentNullException.ThrowIfNull(figure);
+        ArgumentNullException.ThrowIfNull(walk);
+        if (poses < 1 || poses > MaxPoses)
+            throw new ArgumentOutOfRangeException(nameof(poses), poses, $"1 to {MaxPoses}.");
+        if (walk.DurationSeconds <= 0)
+            throw new ArgumentException("The walk has no duration to bake through.", nameof(walk));
+
+        var measure = HumanoidWalk.Measure(figure);
+        var baked = new List<ModelMesh>(poses);
+        for (var i = 0; i < poses; i++)
+            baked.Add(HumanoidWalk.Pose(figure, measure, walk, walk.DurationSeconds * i / poses));
+
+        // The donor's credit travels with the motion, because the motion is still the donor's
+        // work even when none of its geometry is left. The figure's own credit is kept too.
+        var credit = string.Join("; ", new[] { figure.Copyright, walk.Copyright }
+            .Where(c => !string.IsNullOrWhiteSpace(c)));
+
+        return new AnimatedModel(baked, walk.DurationSeconds, walk.ClipName,
+                                 credit.Length > 0 ? credit : null);
+    }
+
+    /// <summary>What <see cref="Retarget"/> made of a figure, for a caller that wants to look.</summary>
+    public static HumanoidMeasure MeasureFigure(ModelMesh figure)
+    {
+        ArgumentNullException.ThrowIfNull(figure);
+        return HumanoidWalk.Measure(figure);
+    }
+
     private static AnimatedModel Bake(
         GltfReader.Rigged rigged, ModelFit fit, string? clipName, int poses, string? name)
     {

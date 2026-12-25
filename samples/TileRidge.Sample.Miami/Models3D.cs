@@ -12,6 +12,18 @@ namespace TileRidge.Sample.Miami;
 /// is a better sample: point it at a folder and it uses what it finds, or run it with nothing and
 /// it builds its own.
 /// </summary>
+/// <summary>
+/// One of the dressed figures with a walk fitted to it, and how far one time through that walk
+/// carries it.
+/// </summary>
+/// <param name="Model">The figure, posed through the cycle.</param>
+/// <param name="StrideMetres">
+/// The ground one cycle covers, measured from the donor against this figure's own hip height.
+/// Walk it faster than this and the feet slide forwards; slower and it moonwalks.
+/// </param>
+/// <param name="Name">What the file was called, for the line of credit.</param>
+internal sealed record Walker(AnimatedModel Model, double StrideMetres, string Name);
+
 internal sealed class Models3D
 {
     public required ModelMesh SportsCarA { get; init; }
@@ -24,12 +36,15 @@ internal sealed class Models3D
     public required IReadOnlyList<ModelMesh> People { get; init; }
 
     /// <summary>
-    /// A figure with a skeleton, posed through a walk cycle, or null if the folder has none.
+    /// The dressed figures above, lent a walk, or empty if the folder had nothing to lend one
+    /// from.
     ///
-    /// When there is one the crowd uses it and actually walks. When there is not, the crowd is
-    /// the static figures above, which can only bob and sway.
+    /// <para>None of these models has a skeleton: they are single static meshes, which is what a
+    /// model library hands out and the reason the crowd used to glide. The walk is read out of a
+    /// rigged figure in the same folder and fitted to each of them, so the crowd both walks and
+    /// is dressed, which no one model in the folder manages on its own.</para>
     /// </summary>
-    public AnimatedModel? Walker { get; init; }
+    public required IReadOnlyList<Walker> Walkers { get; init; }
 
     /// <summary>What was used, for the line of credit the sample writes on screen.</summary>
     public required string Source { get; init; }
@@ -83,28 +98,34 @@ internal sealed class Models3D
             Read("police-officer-character.glb", 1.86),
         }.Where(m => m is not null).Select(m => m!).ToList();
 
-        // A rigged walker, if the folder has one.
+
+        // The walk, borrowed.
         //
-        // No texture colours. That reads a model's picture and splits it into flat-coloured
-        // parts, which is right for a figure whose clothes are painted on and wrong for this
-        // one: CesiumMan's texture is the Cesium logo scattered on white, so splitting it gives
-        // six shades of green and blue camouflage and puts somebody's trademark on every person
-        // in the street. The figure comes in plain and the crowd is coloured one by one instead.
-        AnimatedModel? walker = null;
-        var walkerFile = new[] { "walker.glb", "CesiumMan.glb" }
+        // The rigged figure in the folder is the only one with a skeleton and the only one that
+        // does not look like a person - it is a test asset, and it shows. So nothing of it is
+        // drawn: its gait is read out and lent to the three dressed figures above, which have no
+        // skeletons of their own. Each keeps its own height, its own proportions and its own
+        // clothes, and each gets a stride measured from the cycle rather than guessed.
+        var walkers = new List<Walker>();
+        var donorFile = new[] { "walker.glb", "CesiumMan.glb" }
             .Select(f => Path.Combine(folder, f)).FirstOrDefault(File.Exists);
-        if (walkerFile is not null)
+        if (donorFile is not null)
         {
             try
             {
-                walker = ModelAnimation.Load(
-                    walkerFile,
-                    new ModelFit { HeightMetres = 1.8 },
-                    clipName: null, poses: 12);
+                var cycle = WalkCycle.FromFile(donorFile);
+                foreach (var figure in people)
+                {
+                    var measure = ModelAnimation.MeasureFigure(figure);
+                    walkers.Add(new Walker(
+                        ModelAnimation.Retarget(figure, cycle, poses: 12),
+                        cycle.StrideMetres(measure),
+                        figure.Name ?? "figure"));
+                }
             }
             catch (Exception)
             {
-                walker = null;      // a model that will not pose is not a reason not to start
+                walkers.Clear();    // a walk that will not fit is not a reason not to start
             }
         }
 
@@ -117,11 +138,13 @@ internal sealed class Models3D
             SportsCarB = blue ?? built.SportsCarB,
             PoliceCar = police ?? built.PoliceCar,
             People = people.Count > 0 ? people : built.People,
-            Walker = walker,
+            Walkers = walkers,
             Source = (found == wanted ? $"models from {folder}"
                    : found == 0 ? "built-in shapes (no models found)"
                    : $"{found} of {wanted} models from {folder}, the rest built in")
-                   + (walker is not null ? $"; walk cycle {walker.Poses.Count} poses" : "; no walk cycle"),
+                   + (walkers.Count > 0
+                      ? $"; {walkers.Count} dressed figures walking, {walkers[0].Model.Poses.Count} poses each"
+                      : "; no walk cycle"),
         };
     }
 
@@ -134,7 +157,7 @@ internal sealed class Models3D
         People = [Figure(new ShapeColour(0.25f, 0.27f, 0.34f)),
                   Figure(new ShapeColour(0.42f, 0.33f, 0.30f)),
                   Figure(new ShapeColour(0.20f, 0.33f, 0.40f))],
-        Walker = null,
+        Walkers = [],
         Source = source,
     };
 

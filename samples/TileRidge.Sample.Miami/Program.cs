@@ -6,6 +6,7 @@ using TileRidge;
 using TileRidge.Avalonia.Vulkan;
 using TileRidge.Camera;
 using TileRidge.Gl;
+using TileRidge.Scene;
 using TileRidge.Terrain;
 using TileRidge.Tiles;
 
@@ -71,25 +72,24 @@ class App : Application
         TextWrapping = TextWrapping.Wrap,
     };
 
+    /// <summary>
+    /// The credit the tree pack asks for, which CC BY makes a condition of using it at all.
+    /// </summary>
+    private const string TreeCredit =
+        "\"Low Poly Nature\" by vinish.dev (https://vinish.dev/free-3d-models/low-poly-nature/), CC BY 4.0";
+
     private TextBlock? _walkCredit;
+    private string _treeSource = "built-in shapes";
     private Chase? _chase;
     private DispatcherTimer? _clock;
     private DateTime _lastTick = DateTime.UtcNow;
     private double _cameraBearing = double.NaN;
     private string _models = "";
 
-    /// <summary>
-    /// What the chase last wrote into the camera, so a hand on the mouse can be told from the
-    /// chase's own movement.
-    ///
-    /// There is no one event for "the user moved the map" covering dragging, the wheel and the
-    /// keys alike, and comparing against what was written needs none: if the camera is not where
-    /// it was left, something else moved it.
-    /// </summary>
-    private (double X, double Y, double Bearing, double Resolution)? _cameraWeSet;
-
     private bool _following = true;
     private int _ticks;
+    private Button? _lockButton;
+    private Button? _crashButton;
 
     public override void Initialize() => Styles.Add(new global::Avalonia.Themes.Fluent.FluentTheme());
 
@@ -126,9 +126,45 @@ class App : Application
 
         _walkCredit = walkCredit;
 
+        // The buttons.
+        //
+        // In their own panel rather than in the overlay above, which is deliberately transparent
+        // to the mouse so that dragging the map through it works: a button in there would never
+        // be clicked. None of them takes focus, so the map keeps the keyboard and the space bar
+        // does not fire whichever button was pressed last.
+        Button Key(string text, string tip, Action go)
+        {
+            var b = new Button
+            {
+                Content = text,
+                Focusable = false,
+                MinWidth = 104,
+                Margin = new Thickness(0, 0, 8, 0),
+                Padding = new Thickness(10, 5, 10, 5),
+                FontSize = 12,
+            };
+            ToolTip.SetTip(b, tip);
+            b.Click += (_, _) => { go(); _map.FocusMap(); };
+            return b;
+        }
+
+        _lockButton = Key("Camera: locked", "Hold the camera on the car, or let it go so you can look around  (L)", ToggleLock);
+        var next = Key("Next car  (C)", "Put the camera on the next of the four cars  (C)", NextCar);
+        _crashButton = Key("Crash  (X)", "Spin the car out, and send its driver off on foot with the police after him  (X)", CrashOrReset);
+
+        var buttons = new StackPanel
+        {
+            Orientation = global::Avalonia.Layout.Orientation.Horizontal,
+            HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Right,
+            VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Top,
+            Margin = new Thickness(10),
+            Children = { _lockButton, next, _crashButton },
+        };
+
         var root = new Grid();
         root.Children.Add(_map);
         root.Children.Add(overlay);
+        root.Children.Add(buttons);
 
         if (global::Avalonia.Application.Current?.ApplicationLifetime
             is global::Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime desktop)
@@ -141,10 +177,49 @@ class App : Application
                 Background = Brushes.Black,
                 Content = root,
             };
+            // Tunnelled, so the keys work wherever focus has got to - including onto a button,
+            // which would otherwise eat the space bar and the arrows before the window saw them.
+            desktop.MainWindow.AddHandler(global::Avalonia.Input.InputElement.KeyDownEvent, OnKey,
+                global::Avalonia.Interactivity.RoutingStrategies.Tunnel);
             desktop.MainWindow.Opened += (_, _) => Start(desktop.Args ?? []);
             desktop.Exit += (_, _) => _clock?.Stop();
         }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    private void OnKey(object? sender, global::Avalonia.Input.KeyEventArgs e)
+    {
+        switch (e.Key)
+        {
+            case global::Avalonia.Input.Key.L: ToggleLock(); break;
+            case global::Avalonia.Input.Key.C: NextCar(); break;
+            case global::Avalonia.Input.Key.X: CrashOrReset(); break;
+            default: return;
+        }
+        e.Handled = true;
+    }
+
+    private void ToggleLock()
+    {
+        _following = !_following;
+        if (_lockButton is not null)
+            _lockButton.Content = _following ? "Camera: locked" : "Camera: free";
+    }
+
+    private void NextCar()
+    {
+        _chase?.NextCar();
+        // Picking a car to watch is asking to watch it.
+        if (!_following) ToggleLock();
+    }
+
+    private void CrashOrReset()
+    {
+        if (_chase is null) return;
+        if (_chase.Act == Act.Chase) _chase.Crash(); else _chase.Reset();
+        if (!_following) ToggleLock();
+        if (_crashButton is not null)
+            _crashButton.Content = _chase.Act == Act.Chase ? "Crash  (X)" : "Back to the chase  (X)";
     }
 
     private void Start(IReadOnlyList<string> args)
@@ -161,6 +236,24 @@ class App : Application
         engine.HillshadeStrength = 0;
 
         engine.Sky.Enabled = true;
+
+        // Trees. A folder of models if one was given, and the shapes built into the library if
+        // not: the models are somebody else's work under a licence that asks for credit, so they
+        // are not committed with the sample and the sample has to run without them.
+        var trees = args.Count > 1 ? args[1]
+                  : Environment.GetEnvironmentVariable("TILERIDGE_TREES");
+        if (trees is not null && Directory.Exists(trees))
+        {
+            try
+            {
+                engine.Trees.Models = TreeModelSet.FromFiles(trees, attribution: TreeCredit);
+                _treeSource = Path.GetFileName(trees.TrimEnd(Path.DirectorySeparatorChar));
+            }
+            catch (Exception)
+            {
+                // A folder with nothing in it the convention recognises is not a reason to stop.
+            }
+        }
         engine.Trees.Enabled = true;
 
         // A fixed late afternoon rather than the real clock, which would open on a black city
@@ -184,7 +277,7 @@ class App : Application
                    : Environment.GetEnvironmentVariable("TILERIDGE_MODELS");
         var meshes = Models3D.Load(folder);
         _models = meshes.Source;
-        if (_walkCredit is not null) _walkCredit.IsVisible = meshes.Walker is not null;
+        if (_walkCredit is not null) _walkCredit.IsVisible = meshes.Walkers.Count > 0;
 
         // Sized symbols are off: this opens in the street, where a car is a car-sized thing.
         // South Beach is a sandbar a metre or two above the sea, and the whole chase runs on it,
@@ -205,6 +298,14 @@ class App : Application
         _clock.Start();
         _map.FocusMap();
     }
+
+    /// <summary>One line saying what is going on, since a crash is otherwise just a car stopping.</summary>
+    private string Story(string what) => _chase?.Act switch
+    {
+        Act.Crash => "He has lost it \u2014 spinning to a halt, police braking behind",
+        Act.Pursuit => "On foot: the driver away down the pavement, two officers after him",
+        _ => $"Camera on {what}",
+    };
 
     private static async Task LoadBuildingsAsync(TileRidgeEngine engine)
     {
@@ -235,43 +336,57 @@ class App : Application
 
         _chase.Advance(delta);
 
-        var lead = _chase.Lead;
+        var (leadX, leadY, leadHeading, what) = _chase.Focus;
+        var lead = (X: leadX, Y: leadY, Heading: leadHeading);
         var metresPerUnit = Places.MetresPerUnit(Latitude);
 
-        // Let go the moment the map is touched. Following and being dragged at once is a camera
-        // that fights the hand on it.
-        if (_following && _cameraWeSet is { } last
-            && (Math.Abs(_map.Camera.CenterX - last.X) > 1e-6
-             || Math.Abs(_map.Camera.CenterY - last.Y) > 1e-6
-             || Math.Abs(_map.Camera.Bearing - last.Bearing) > 1e-9
-             || Math.Abs(_map.Camera.Resolution - last.Resolution) > 1e-12))
-        {
-            _following = false;
-        }
-
-        // Behind and above it, looking the way it is going. The bearing is eased rather than
-        // taken outright, or every corner snaps the whole view round in one frame.
+        // The camera holds on until it is told to let go.
+        //
+        // It used to let go the moment the map was touched, by noticing that the camera was no
+        // longer where the chase had left it. That is the wrong way round for watching a chase:
+        // a glance at the map with the wheel cost you the car. It would also now be set off by
+        // the sample's own doing, since a crash changes the camera's range as well as its aim.
+        // Lock is a switch, on the panel and on a key.
         var heading = lead.Heading;
         if (double.IsNaN(_cameraBearing)) _cameraBearing = heading;
         var turn = ((heading - _cameraBearing + 540) % 360) - 180;
         _cameraBearing += turn * Math.Min(1, delta * 2.2);
 
         var radians = _cameraBearing * Math.PI / 180;
-        // Ahead of the car, not behind it. The eye is 42 m back from whatever the camera looks
-        // at, so looking at a point 20 m up the road puts the eye about 22 m behind the car:
-        // close enough to chase it, far enough to see it.
-        const double lookAhead = 20;
+        // Ahead of what is being followed, not behind it. The eye sits back from whatever the
+        // camera looks at by (half the frame in pixels x resolution) / tan(half the lens), so
+        // looking at a point up the road puts the eye that far minus this behind the subject.
+        //
+        // Where the camera stands, which is a different shot for each of the three acts.
+        //
+        // The eye sits back from whatever the camera looks at by about 1375 times the
+        // resolution on this window, and above the ground by that times the cosine of the pitch.
+        // So the three numbers are one shot each:
+        //
+        //   chasing   44 m back, 20 of them ahead of the car: 24 m behind it, 14 m up.
+        //   crashing  27 m back, looking at the car itself, and flatter so the spin is seen
+        //             from above rather than end on.
+        //   on foot   25 m back, 2 ahead: 23 m behind the man, with the two officers between
+        //             him and the camera. At 0.0085 the eye was 6 m behind his head and the
+        //             shot was the back of his collar.
+        var (lookAhead, range, wantPitch) = _chase.Act switch
+        {
+            Act.Crash => (0.0, 0.0196, 63.0),
+            Act.Pursuit => (2.0, 0.0182, 68.0),
+            _ => (20.0, 0.032, 72.0),
+        };
         if (_following)
         {
+            var toPitch = Math.Min(1, delta * 1.2);
+            _map.Camera.Pitch += (wantPitch - _map.Camera.Pitch) * toPitch;
             _map.Camera.CenterX = lead.X + Math.Sin(radians) * lookAhead / metresPerUnit;
             _map.Camera.CenterY = lead.Y + Math.Cos(radians) * lookAhead / metresPerUnit;
             // Bearing turns the map clockwise, which is the negative of where the camera looks.
             _map.Camera.Bearing = -_cameraBearing;
-            // Read back rather than stored as written: the camera clamps itself to the map's
-            // bounds, so what it holds is not always what it was handed, and that difference is
-            // not a hand on the mouse.
-            _cameraWeSet = (_map.Camera.CenterX, _map.Camera.CenterY,
-                            _map.Camera.Bearing, _map.Camera.Resolution);
+            // Eased rather than snapped, so the pull-in to the man on foot is a move rather than
+            // a cut.
+            var step = Math.Min(1, delta * 1.5);
+            _map.Camera.Resolution += (range - _map.Camera.Resolution) * step;
         }
 
         var engine = _map.Engine;
@@ -282,7 +397,7 @@ class App : Application
             Console.Error.WriteLine(
                 $"[diag] res {_map.Camera.Resolution:F3} pitch {_map.Camera.Pitch:F0} "
               + $"bearing {_map.Camera.Bearing:F0} | lead at {lead.X:F0},{lead.Y:F0} "
-              + $"({Math.Sqrt(dx * dx + dy * dy):F0} m from the camera) along {lead.Along:F0} m "
+              + $"({Math.Sqrt(dx * dx + dy * dy):F0} m from the camera) act {_chase.Act} "
               + $"heading {lead.Heading:F0} | ground {engine.GroundMetresAt(lead.X, lead.Y)?.ToString("F1") ?? "null"} "
               + $"| models {engine.PlacedModels.Count} waiting {engine.PlacedModels.AwaitingGround}");
         }
@@ -291,7 +406,9 @@ class App : Application
           + $"{engine.Instances.Sets.Sum(set => set.Count)} people in {engine.Instances.Count} blocks  \u2014  {_models}\n"
           + $"msaa {engine.Gpu.Multisampling}x  anisotropy {engine.Gpu.Anisotropy:F0}x  "
           + $"facades {engine.Gpu.BuildingFacades:F1}  glass {engine.Gpu.Reflections:F1}  "
-          + $"ray shadows {engine.Gpu.RayTracedShadows:F1}  —  {engine.TreeCount} trees"
-          + (_following ? "" : "   —  chase camera released; drag to look around");
+          + $"ray shadows {engine.Gpu.RayTracedShadows:F1}  —  {engine.TreeCount} trees ({_treeSource})"
+          + $"\n{Story(what)}"
+          + (_following ? "   —  L free the camera, C next car, X crash"
+                        : "   —  camera free: drag to look around, L to lock back on");
     }
 }

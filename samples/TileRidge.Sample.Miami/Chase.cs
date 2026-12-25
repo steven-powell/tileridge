@@ -65,7 +65,27 @@ internal sealed class Vehicle
     /// <summary>How far to the right of the centre line it drives, so two abreast do not overlap.</summary>
     public double Offset;
 
+    /// <summary>True for the two being chased, false for the two doing the chasing.</summary>
+    public bool Runner { get; init; }
+
+    /// <summary>Degrees it has spun away from the road, which a crash winds up and friction unwinds.</summary>
+    public double Spin;
+
+    /// <summary>Where along the route it is braking to a halt, or null if it is not.</summary>
+    public double? StopAt;
+
     public double X, Y, Heading;
+}
+
+/// <summary>What the sample is in the middle of.</summary>
+internal enum Act
+{
+    /// <summary>Four cars going round the loop.</summary>
+    Chase,
+    /// <summary>One of them spinning to a halt, and the police braking behind it.</summary>
+    Crash,
+    /// <summary>The driver away on foot with the police after him.</summary>
+    Pursuit,
 }
 
 /// <summary>
@@ -92,11 +112,14 @@ internal sealed class Chase
     private readonly List<MapInstance[]> _crowdCopies = [];
     private readonly int[] _crowdOf = [];
 
-    // The walkers, if a rigged figure was found: one set holding every pose of the clip, with
-    // each person sorted into the pose their own stride has reached.
-    private readonly AnimatedInstanceSet? _walkers;
-    private MapInstance[] _walkerCopies = [];
-    private float[] _walkerPhase = [];
+    // The walkers: one set per dressed figure, each holding every pose of the cycle, with each
+    // person sorted into the pose their own stride has reached. One set per figure because a set
+    // is one model drawn many times, and three figures that all walk is three sets - which is
+    // still three uploads a tick rather than seven hundred.
+    private readonly List<AnimatedInstanceSet> _walkerSets = [];
+    private readonly List<MapInstance[]> _walkerCopies = [];
+    private readonly List<float[]> _walkerPhase = [];
+    private readonly double[] _strideOf = [];
     private readonly double[] _crowdPhase;
     private readonly double[] _crowdStep;
     private readonly double[] _crowdPace;
@@ -104,20 +127,56 @@ internal sealed class Chase
     private readonly ShapeColour[] _crowdColour;
     private double _walk;
 
-    /// <summary>
-    /// How far one time through the walk clip carries a person.
-    ///
-    /// Measured from the clip rather than guessed: CesiumMan's cycle is two seconds and covers
-    /// about a metre and a half of ground at an ordinary pace. Too short and the feet skate
-    /// forwards, too long and they skate backwards, and both are obvious once you look for it.
-    /// </summary>
-    private const double StrideMetres = 1.55;
-
     /// <summary>Steps a second. A person walking at an ordinary pace takes about two.</summary>
     private const double StepsPerSecond = 1.0;
     private readonly double[] _crowdAlong;
     private readonly double[] _crowdSide;
     private readonly float _ground;
+
+    // --- the crash and what follows ---
+
+    /// <summary>Which car the camera is on. Cycling this is what the button and the key do.</summary>
+    private int _focus;
+
+    private Act _act = Act.Chase;
+    private double _actSeconds;
+    private Vehicle? _wreck;
+
+    /// <summary>
+    /// The driver and the two officers after him, as slots reserved on the crowd's own sets.
+    ///
+    /// Reserved rather than given sets of their own, which would be tidier to read and would
+    /// upload a second copy of a figure's twelve poses to the card - about six megabytes each,
+    /// for three people. A set draws whatever length of span it is handed, so the crowd fills
+    /// the front of each array and the pursuit fills the tail when there is one.
+    /// </summary>
+    private readonly int _runnerSet = -1, _officerSet = -1;
+    private int _runnerSlot = -1, _officerSlot = -1;
+
+    /// <summary>How far each of the three has run, in metres along the route.</summary>
+    private double _runnerAlong, _officerAlong1, _officerAlong2;
+    private double _runnerSide;
+
+    /// <summary>
+    /// Metres a second on foot. About six is a fit man running, which is what both of these are.
+    ///
+    /// The officers are a shade quicker, so the gap closes rather than opens. It is the more
+    /// interesting of the two and the more watchable: a chase where the distance grows ends with
+    /// the pursuers off the back of the frame and nothing to look at but a man jogging.
+    /// </summary>
+    private const double RunSpeed = 5.6;
+    private const double OfficerSpeed = 5.72;
+
+    /// <summary>
+    /// How much longer a running stride is than a walking one.
+    ///
+    /// The cycle being borrowed is a walk and there is only one of it in the donor, so a run here
+    /// is that walk taking longer steps rather than a different gait: the legs still swing
+    /// through a walk's arc. At a distance it reads as running because the ground goes past at
+    /// running speed. Up close it would not, and an honest fix is a second clip rather than a
+    /// number.
+    /// </summary>
+    private const double RunStride = 1.9;
 
     public Chase(ModelLayer models, InstanceLayer instances, Models3D meshes, float groundMetres, int crowd)
     {
@@ -138,8 +197,8 @@ internal sealed class Chase
         }
 
         // The ones being chased, then the ones doing the chasing, a little way back.
-        _vehicles.Add(new Vehicle { Id = "runner-1", Mesh = meshes.SportsCarA, Speed = 23, Offset = -2.2, Along = 0 });
-        _vehicles.Add(new Vehicle { Id = "runner-2", Mesh = meshes.SportsCarB, Speed = 23, Offset = 2.2, Along = 14 });
+        _vehicles.Add(new Vehicle { Id = "runner-1", Mesh = meshes.SportsCarA, Speed = 23, Offset = -2.2, Along = 0, Runner = true });
+        _vehicles.Add(new Vehicle { Id = "runner-2", Mesh = meshes.SportsCarB, Speed = 23, Offset = 2.2, Along = 14, Runner = true });
         _vehicles.Add(new Vehicle { Id = "police-1", Mesh = meshes.PoliceCar, Speed = 22.4, Offset = -2.2, Along = -38 });
         _vehicles.Add(new Vehicle { Id = "police-2", Mesh = meshes.PoliceCar, Speed = 22.4, Offset = 2.2, Along = -54 });
         foreach (var v in _vehicles)
@@ -176,14 +235,35 @@ internal sealed class Chase
                 shade * (float)(0.75 + rng.NextDouble() * 0.3),
                 shade * (float)(0.75 + rng.NextDouble() * 0.3));
         }
-        if (crowd > 0 && meshes.Walker is { } walking)
+        if (crowd > 0 && meshes.Walkers.Count > 0)
         {
-            // Everybody walks. The static figures are not used at all when there is a rigged one:
-            // a street of people who stride and a street of people who glide do not mix.
-            _walkers = _instances.AddAnimated("crowd", walking);
-            _walkerCopies = new MapInstance[crowd];
-            _walkerPhase = new float[crowd];
+            // Everybody walks. The static figures are not drawn at all when there is a walk to
+            // lend them: a street of people who stride and a street of people who glide do not
+            // mix, and these are the same three figures either way.
+            var walkers = meshes.Walkers;
             _crowdOf = new int[crowd];
+            for (var i = 0; i < crowd; i++) _crowdOf[i] = i % walkers.Count;
+            _strideOf = new double[walkers.Count];
+
+            // Who plays whom. The officers have to be the figure in uniform or the foot chase is
+            // three men in jumpers; the driver is whoever is left, and the first of them will do.
+            _officerSet = walkers.ToList().FindIndex(w =>
+                w.Name.Contains("police", StringComparison.OrdinalIgnoreCase)
+             || w.Name.Contains("officer", StringComparison.OrdinalIgnoreCase));
+            if (_officerSet < 0) _officerSet = walkers.Count - 1;
+            _runnerSet = Enumerable.Range(0, walkers.Count).FirstOrDefault(k => k != _officerSet);
+
+            for (var k = 0; k < walkers.Count; k++)
+            {
+                _walkerSets.Add(_instances.AddAnimated($"crowd-{k}", walkers[k].Model));
+                var n = _crowdOf.Count(v => v == k);
+                var spare = (k == _runnerSet ? 1 : 0) + (k == _officerSet ? 2 : 0);
+                _walkerCopies.Add(new MapInstance[n + spare]);
+                _walkerPhase.Add(new float[n + spare]);
+                _strideOf[k] = walkers[k].StrideMetres;
+            }
+            _runnerSlot = _runnerSet >= 0 ? _crowdOf.Count(v => v == _runnerSet) : -1;
+            _officerSlot = _officerSet >= 0 ? _crowdOf.Count(v => v == _officerSet) : -1;
         }
         else if (crowd > 0)
         {
@@ -200,26 +280,120 @@ internal sealed class Chase
 
     public IReadOnlyList<Vehicle> Vehicles => _vehicles;
 
-    /// <summary>The car the camera follows.</summary>
-    public Vehicle Lead => _vehicles[0];
+    /// <summary>What is going on: a chase, a crash, or a man running away from one.</summary>
+    public Act Act => _act;
+
+    /// <summary>The car the camera is on.</summary>
+    public Vehicle Lead => _vehicles[Math.Clamp(_focus, 0, _vehicles.Count - 1)];
+
+    /// <summary>What the camera should be looking at, which is not always a car.</summary>
+    public (double X, double Y, double Heading, string What) Focus
+    {
+        get
+        {
+            if (_act == Act.Pursuit && _runnerSlot >= 0)
+            {
+                var (x, y, heading) = Follow(_runnerAlong, _runnerSide);
+                return (x, y, heading, "the driver, on foot");
+            }
+            var v = Lead;
+            return (v.X, v.Y, v.Heading, v.Id);
+        }
+    }
+
+    /// <summary>Puts the camera on the next car round.</summary>
+    public void NextCar()
+    {
+        if (_vehicles.Count == 0) return;
+        _focus = (_focus + 1) % _vehicles.Count;
+    }
+
+    /// <summary>
+    /// Wrecks a car and starts the foot chase.
+    ///
+    /// <para>Whichever sports car the camera is on, or the first one if the camera happens to be
+    /// on a police car: a police car crashing and then its own driver running away from itself
+    /// is not the story. The other sports car carries on and is gone round the loop within a few
+    /// seconds, which is what the one that got away would do.</para>
+    /// </summary>
+    public void Crash()
+    {
+        if (_act != Act.Chase) return;
+        var car = Lead.Runner ? Lead : _vehicles.FirstOrDefault(v => v.Runner);
+        if (car is null) return;
+
+        _wreck = car;
+        _act = Act.Crash;
+        _actSeconds = 0;
+        // Off the centre line and into the kerb, which is where a car that has lost it ends up.
+        car.StopAt = car.Along + 34;
+        // Far enough back not to drive through it, close enough that the two who get out are in
+        // the same shot as the man they are chasing. Twelve and twenty metres: at thirty the
+        // officers are a pair of specks behind the camera for the whole chase.
+        var behind = 12.0;
+        foreach (var police in _vehicles.Where(v => !v.Runner))
+        {
+            police.StopAt = car.Along + 34 - behind;
+            behind += 8;
+        }
+        // The camera goes to the car that is about to spin, wherever it was.
+        _focus = _vehicles.IndexOf(car);
+    }
+
+    /// <summary>Puts the cars back on the road and everyone back in them.</summary>
+    public void Reset()
+    {
+        _act = Act.Chase;
+        _actSeconds = 0;
+        _wreck = null;
+        foreach (var v in _vehicles)
+        {
+            v.StopAt = null;
+            v.Spin = 0;
+            v.Speed = v.Runner ? 23 : 22.4;
+        }
+        _focus = 0;
+    }
 
     public void Advance(double seconds)
     {
         if (seconds <= 0) return;
 
+        if (_act != Act.Chase) _actSeconds += seconds;
+
         // One notification for the lot, rather than one per car.
         using (_models.BeginUpdate())
             foreach (var v in _vehicles)
             {
-                v.Along = (v.Along + v.Speed * seconds) % _routeLength;
+                Drive(v, seconds);
                 Place(v);
                 // The ground is handed over rather than looked up: South Beach is flat, and a
                 // terrain lookup per car per tick is the one thing that makes moving them cost
                 // anything worth measuring.
-                _models.MoveTo(v.Id, v.X, v.Y, v.Heading, groundMetres: _ground);
+                _models.MoveTo(v.Id, v.X, v.Y, v.Heading + v.Spin, groundMetres: _ground);
             }
 
-        if (_walkers is not null) { AdvanceWalkers(seconds); return; }
+        // The wreck has stopped turning over: everybody out.
+        if (_act == Act.Crash && _wreck is { } w && w.Speed < 0.4 && _actSeconds > 1.2)
+        {
+            _act = Act.Pursuit;
+            _actSeconds = 0;
+            // Out of the car and straight for the pavement, on the side the car slid towards.
+            _runnerAlong = w.Along + 2;
+            _runnerSide = w.Offset < 0 ? -12 : 12;
+            var police = _vehicles.Where(v => !v.Runner).ToList();
+            _officerAlong1 = police.Count > 0 ? police[0].Along : w.Along - 16;
+            _officerAlong2 = police.Count > 1 ? police[1].Along : w.Along - 27;
+        }
+
+        if (_act == Act.Pursuit)
+        {
+            _runnerAlong += RunSpeed * seconds;
+            _officerAlong1 += OfficerSpeed * seconds;
+            _officerAlong2 += OfficerSpeed * seconds;
+        }
+
+        if (_walkerSets.Count > 0) { AdvanceWalkers(seconds); return; }
         if (_crowdSets.Count == 0) return;
         _walk += seconds;
         Span<int> filled = stackalloc int[_crowdSets.Count];
@@ -261,35 +435,127 @@ internal sealed class Chase
     /// </summary>
     private void AdvanceWalkers(double seconds)
     {
-        if (_walkers is null) return;
-        for (var i = 0; i < _walkerCopies.Length; i++)
+        if (_walkerSets.Count == 0) return;
+        Span<int> filled = stackalloc int[_walkerSets.Count];
+        for (var i = 0; i < _crowdOf.Length; i++)
         {
             // Each at their own pace, and half of them the other way up the street.
             var pace = _crowdPace[i];
             _crowdAlong[i] = (_crowdAlong[i] + pace * seconds + _routeLength) % _routeLength;
             var (x, y, heading) = Follow(_crowdAlong[i], _crowdSide[i]);
+            var which = _crowdOf[i];
+            var at = filled[which]++;
 
-            _walkerCopies[i] = new MapInstance
+            _walkerCopies[which][at] = new MapInstance
             {
                 X = x, Y = y,
                 GroundMetres = _ground,
                 // Facing the way they are going. Someone walking the other way is turned round,
                 // which is what the negative pace means. The figure faces north at a yaw of zero,
-                // measured rather than assumed: its stride runs north-south and its toes point
-                // seven degrees off north.
+                // which the library's own importer guarantees and the walk fitting measures again
+                // off the soles of the feet.
                 YawDegrees = (float)(heading + (pace >= 0 ? 0 : 180)),
                 Scale = _crowdSize[i],
-                // One rigged figure, dressed differently. White would leave every one of them
-                // the model's own plain grey.
-                Colour = _crowdColour[i],
+                // White, which leaves every part its own colour.
+                //
+                // These figures are dressed: their suits and skin and shoes come out of the
+                // model's own texture as a dozen flat-coloured parts, and the instance colour
+                // multiplies into every one of them. A tint here would put the same wash over a
+                // man's face, his shirt and his shoes alike. The crowd is varied by height
+                // instead, and by being three different men rather than one.
+                Colour = new ShapeColour(1f, 1f, 1f),
             };
-            // Distance covered, over the stride one cycle carries them, is where in the clip
+            // Distance covered, over the stride one cycle carries them, is where in the cycle
             // their feet are. Plus an offset so nobody is in step with anybody else.
-            var cycles = Math.Abs(_crowdAlong[i]) / StrideMetres;
-            _walkerPhase[i] = (float)((cycles + _crowdStep[i]) * _walkers.Model.DurationSeconds);
+            var cycles = Math.Abs(_crowdAlong[i]) / _strideOf[which];
+            _walkerPhase[which][at] =
+                (float)((cycles + _crowdStep[i]) * _walkerSets[which].Model.DurationSeconds);
         }
-        _walkers.Set(_walkerCopies, _walkerPhase);
+        // The three on foot, into the slots kept for them at the end of their own sets. Nothing
+        // is uploaded for them when there is no chase on: a set draws the length of span it is
+        // given, and the crowd's own length is all it gets.
+        var used = new int[_walkerSets.Count];
+        for (var k = 0; k < _walkerSets.Count; k++) used[k] = filled[k];
+        if (_act == Act.Pursuit)
+        {
+            if (_runnerSet >= 0)
+                used[_runnerSet] = Afoot(_runnerSet, _runnerSlot, _runnerAlong, _runnerSide, 1.0f);
+            if (_officerSet >= 0)
+            {
+                Afoot(_officerSet, _officerSlot, _officerAlong1, _runnerSide * 0.92, 1.02f);
+                used[_officerSet] = Afoot(_officerSet, _officerSlot + 1, _officerAlong2, _runnerSide * 1.08, 0.99f);
+            }
+        }
+
+        for (var k = 0; k < _walkerSets.Count; k++)
+            _walkerSets[k].Set(
+                _walkerCopies[k].AsSpan(0, used[k]),
+                _walkerPhase[k].AsSpan(0, used[k]));
     }
+
+    /// <summary>
+    /// Puts one of the three on foot into its reserved slot, and says how much of the set is now
+    /// in use.
+    ///
+    /// Running, not walking: the stride is lengthened rather than the cycle hurried, because a
+    /// cycle played fast enough to cover ground at a run turns the legs over about twice as
+    /// often as a person's ever do, which reads as scurrying. Long steps at the right rate is
+    /// the closer of the two wrong answers available from one walk clip.
+    /// </summary>
+    private int Afoot(int set, int slot, double along, double side, float size)
+    {
+        var (x, y, heading) = Follow(along, side);
+        _walkerCopies[set][slot] = new MapInstance
+        {
+            X = x, Y = y,
+            GroundMetres = _ground,
+            YawDegrees = (float)heading,
+            Scale = size,
+            Colour = new ShapeColour(1f, 1f, 1f),
+        };
+        var cycles = Math.Abs(along) / (_strideOf[set] * RunStride);
+        _walkerPhase[set][slot] = (float)(cycles * _walkerSets[set].Model.DurationSeconds);
+        return slot + 1;
+    }
+
+    /// <summary>
+    /// Moves a car along the route, or brings it to a halt where it was told to.
+    ///
+    /// <para>A car that is braking is slowed by how far it has left rather than by the clock, so
+    /// it stops where it was aimed instead of wherever it happened to be when the timer ran out.
+    /// The one that is spinning also keeps turning, with the spin winding down as the speed
+    /// does: a car that has lost traction turns fastest while it is still moving.</para>
+    /// </summary>
+    private void Drive(Vehicle v, double seconds)
+    {
+        if (v.StopAt is { } stop)
+        {
+            var left = stop - v.Along;
+            if (left <= 0.05)
+            {
+                v.Speed = 0;
+                v.Along = stop;
+            }
+            else
+            {
+                // Stopping distance, turned round: the speed that would just reach the mark.
+                var wanted = Math.Sqrt(Math.Max(0, 2 * Decel * left));
+                v.Speed = Math.Min(v.Speed, wanted);
+                v.Along += v.Speed * seconds;
+            }
+            if (v == _wreck)
+            {
+                // Over three quarters of a turn by the time it stops, fastest at the start.
+                var spinning = 420 * (v.Speed / 23.0);
+                v.Spin += spinning * seconds;
+            }
+            return;
+        }
+        v.Along = (v.Along + v.Speed * seconds) % _routeLength;
+    }
+
+    /// <summary>Metres a second a car loses while braking. A hard stop, not an emergency one.</summary>
+    private const double Decel = 6.5;
 
     private void Place(Vehicle v)
     {
