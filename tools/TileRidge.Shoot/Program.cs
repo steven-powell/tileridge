@@ -3769,6 +3769,152 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     SettleFully();
 }
 
+// --- a skeleton, posed ---
+//
+// Skinning is baked at import into a ring of ordinary meshes, so what reaches the card is what
+// always reaches it. What can go wrong is the posing, and the way it goes wrong is a wrong
+// matrix, which does not make a slightly odd figure: it makes a starburst with vertices thrown
+// out across the map. So the checks here are bounded from above as well as below. "The frame
+// changed" is satisfied by an explosion.
+//
+// The rig is built here rather than downloaded: two joints, one above the other, with the lower
+// half of a tall box weighted to the bottom joint and the upper half to the top one, and a clip
+// that swings the top joint over. The arm has to move, the foot has to stay, and the whole thing
+// has to stay about the size of itself.
+{
+    var camWas = (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution,
+        engine.Camera.Pitch, engine.Camera.Bearing);
+    var terrainWas = engine.TerrainOptions.Enabled;
+    engine.TerrainOptions.Enabled = false;
+
+    var where = GeoJson.ToMercator(-80.1300, 25.7880);
+    engine.Camera.CenterX = where.X;
+    engine.Camera.CenterY = where.Y;
+    engine.Camera.Resolution = 0.09;
+    engine.Camera.Pitch = 70;
+    engine.Camera.Bearing = 0;
+
+    var rigged = BenderGlb();
+    var model = ModelAnimation.Load(new MemoryStream(rigged),
+        new ModelFit { HeightMetres = 12, TextureColours = 0 }, poses: 8);
+    Console.WriteLine($"   {model}");
+
+    // Red by dominance rather than by brightness. A tinted surface is drawn at its colour times
+    // the light on it, so a face turned away from the sun is a dark red that an "R over 150"
+    // test does not count: the first version of this reported four of the eight poses missing,
+    // and the four were the ones whose faces happened to be dimly lit. What identifies the
+    // figure is that red beats green and blue, at any brightness above the background.
+    (long Count, double MeanRow, int Lo, int Hi, int Left, int Right) Red(string path)
+    {
+        using var bmp = SKBitmap.Decode(path);
+        long count = 0; double sum = 0;
+        int lo = int.MaxValue, hi = -1, left = int.MaxValue, right = -1;
+        for (var y = 0; y < bmp.Height; y++)
+            for (var x = 0; x < bmp.Width; x++)
+            {
+                var c = bmp.GetPixel(x, y);
+                if (c.Red > 40 && c.Red > c.Green * 2 && c.Red > c.Blue * 2)
+                {
+                    count++; sum += y;
+                    if (y < lo) lo = y;
+                    if (y > hi) hi = y;
+                    if (x < left) left = x;
+                    if (x > right) right = x;
+                }
+            }
+        return (count, count == 0 ? double.NaN : sum / count, lo, hi, left, right);
+    }
+
+    engine.Instances.Clear();
+    engine.PlacedModels.Clear();
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var bare = Red(RenderTo("gl-skin-none"));
+
+    // Every pose of the ring, stood in a row through the bulk layer, which is how a crowd is
+    // drawn: one set per pose, each copy sorted into the pose its own phase has reached.
+    var walkers = engine.Instances.AddAnimated("posed", model);
+    var copies = new MapInstance[model.Poses.Count];
+    var phases = new float[model.Poses.Count];
+    for (var i = 0; i < copies.Length; i++)
+    {
+        copies[i] = new MapInstance
+        {
+            X = where.X + (i - (copies.Length - 1) / 2.0) * 9,
+            Y = where.Y,
+            Colour = new ShapeColour(1f, 0f, 0f),
+        };
+        phases[i] = (float)(model.DurationSeconds * i / copies.Length);
+    }
+    walkers.Set(copies, phases);
+    for (var f = 0; f < 10; f++)
+    { engine.RenderFrame(0, width, height, 1.0, 1.0 / 60); Thread.Sleep(8); }
+    var posedShot = RenderTo("gl-skin-posed");
+    var posed = Red(posedShot);
+
+    // One copy per pose, so no two share a bucket and the set really is drawing all of them.
+    var perPose = walkers.CountsByPose;
+    Console.WriteLine($"   {copies.Length} copies over {perPose.Count} poses: {string.Join(",", perPose)}");
+    failures += Check("every copy lands in its own pose",
+        perPose.Count == copies.Length && perPose.All(n => n == 1),
+        string.Join(",", perPose));
+    failures += Check("a posed figure is drawn at all",
+        posed.Count > bare.Count + 3000, $"{bare.Count} -> {posed.Count} red px");
+
+    // The bound from above. A figure twelve metres tall at 0.05 m/px is a few hundred pixels;
+    // a skin with its matrices the wrong way round throws vertices across the whole frame.
+    // Only meaningful once there is something to measure. Read off an empty frame these spans
+    // are int.MinValue, which is under every upper bound there is: the first version of this
+    // check reported "-2147483648 x -2147483648 px" and passed.
+    var drew = posed.Count > 0;
+    var spanX = drew ? posed.Right - posed.Left : int.MaxValue;
+    var spanY = drew ? posed.Hi - posed.Lo : int.MaxValue;
+    Console.WriteLine($"   the row of figures covers {spanX} x {spanY} px of a {width} x {height} frame");
+    // Bounded on height alone. The row is deliberately as wide as the frame - that is what a row
+    // of eight is - so width says nothing, while a skin whose matrices are wrong throws vertices
+    // up and out and would fill the frame top to bottom.
+    failures += Check("and is a row of figures rather than an explosion",
+        drew && spanY < height * 0.45,
+        drew ? $"{spanY} px tall of {height}" : "nothing was drawn at all");
+
+    // Every pose on its own, to be sure the ring holds different poses rather than one repeated.
+    var rows = new List<double>();
+    var counts = new List<long>();
+    for (var i = 0; i < model.Poses.Count; i++)
+    {
+        engine.Instances.Clear();
+        var one = engine.Instances.Add($"pose{i}", model.Poses[i]);
+        one.Set([new MapInstance { X = where.X, Y = where.Y, Colour = new ShapeColour(1f, 0f, 0f) }]);
+        for (var f = 0; f < 6; f++) engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+        var shot = Red(RenderTo($"gl-skin-pose{i}"));
+        // A pose that drew nothing is a failure, not a size of zero.
+        rows.Add(shot.Count > 200 ? shot.Hi - shot.Lo : -1);
+        counts.Add(shot.Count > 200 ? shot.Count : -1);
+    }
+    var shortest = rows.Min();
+    var tallest = rows.Max();
+    Console.WriteLine($"   one figure, pose by pose: height {shortest} to {tallest} px,"
+        + $" area {counts.Min()} to {counts.Max()} px");
+    failures += Check("every pose in the ring draws something",
+        rows.All(w => w > 0), string.Join(",", rows));
+    // The joint swings the top half over, about an axis that runs east to west, so what changes
+    // as it bends is how tall the thing stands and how much of it faces the camera - not how
+    // wide it is. Measuring the width was measuring the one dimension the bend leaves alone.
+    failures += Check("the poses in the ring are different from one another",
+        shortest > 0 && (tallest > shortest * 1.2 || counts.Max() > counts.Min() * 1.2),
+        $"height {shortest} to {tallest} px, area {counts.Min()} to {counts.Max()} px");
+    failures += Check("and none of them is a wreck",
+        shortest > 0 && tallest < height * 0.5, $"tallest {tallest} px");
+
+    engine.Instances.Clear();
+    engine.PlacedModels.Clear();
+    engine.TerrainOptions.Enabled = terrainWas;
+    (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution,
+        engine.Camera.Pitch, engine.Camera.Bearing) = camWas;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+}
+
 Console.WriteLine(failures == 0 ? "ALL SHOTS OK" : $"{failures} CHECK(S) FAILED");
 return failures == 0 ? 0 : 2;
 
@@ -4401,6 +4547,154 @@ static int DistinctShades(string after, string before)
     // Only buckets with a real area, so an antialiased edge is not counted as its own colour.
     foreach (var (key, n) in counts) if (n > 200) seen.Add(key);
     return seen.Count;
+}
+
+/// <summary>
+/// A glTF binary with two joints and a clip that swings the top one over.
+///
+/// Built here rather than downloaded so the check needs nothing from the network and the answer
+/// is known: the lower half of a tall box hangs from a joint that never moves, the upper half
+/// from one that swings a quarter turn and back.
+///
+/// Marked double-sided on purpose. It carries no normals, so the importer works them out from
+/// the winding, and a box wound by hand is easy to get inconsistent: half its faces then point
+/// inwards and disappear into back-face culling, which looks exactly like a skin that failed to
+/// pose. Drawn from both sides, the winding cannot muddle the thing being checked.
+/// </summary>
+static byte[] BenderGlb()
+{
+    // Six faces, each with its own four corners and an outward normal, wound so the normal the
+    // winding implies is the normal written down. Built rather than typed: a box wound by hand
+    // is easy to get inconsistent, and the first version of this was - half its faces pointed
+    // inwards, so half of it vanished into back-face culling and the poses that leaned read as
+    // a skin that had failed. With normals supplied and the winding checked here, the only
+    // thing left for the check to measure is the posing.
+    var corners = new List<System.Numerics.Vector3>();
+    var normals = new List<System.Numerics.Vector3>();
+    var faces = new List<ushort>();
+
+    void Face(System.Numerics.Vector3 n,
+              System.Numerics.Vector3 a, System.Numerics.Vector3 b,
+              System.Numerics.Vector3 c, System.Numerics.Vector3 d)
+    {
+        // Flip the quad if the winding disagrees with the face it is meant to be.
+        if (System.Numerics.Vector3.Dot(System.Numerics.Vector3.Cross(b - a, c - a), n) < 0)
+            (b, d) = (d, b);
+        var at = (ushort)corners.Count;
+        foreach (var v in new[] { a, b, c, d }) { corners.Add(v); normals.Add(n); }
+        faces.AddRange([at, (ushort)(at + 1), (ushort)(at + 2), at, (ushort)(at + 2), (ushort)(at + 3)]);
+    }
+
+    var x = System.Numerics.Vector3.UnitX;
+    var y = System.Numerics.Vector3.UnitY;
+    var z = System.Numerics.Vector3.UnitZ;
+    System.Numerics.Vector3 P(float px, float py, float pz) => new(px, py, pz);
+    Face(-z, P(-1,0,-1), P(1,0,-1), P(1,4,-1), P(-1,4,-1));
+    Face( z, P(-1,0, 1), P(1,0, 1), P(1,4, 1), P(-1,4, 1));
+    Face(-x, P(-1,0,-1), P(-1,0,1), P(-1,4,1), P(-1,4,-1));
+    Face( x, P( 1,0,-1), P( 1,0,1), P( 1,4,1), P( 1,4,-1));
+    Face(-y, P(-1,0,-1), P(1,0,-1), P(1,0,1), P(-1,0,1));
+    Face( y, P(-1,4,-1), P(1,4,-1), P(1,4,1), P(-1,4,1));
+
+    var positions = new float[corners.Count * 3];
+    var normalData = new float[corners.Count * 3];
+    for (var i = 0; i < corners.Count; i++)
+    {
+        positions[i * 3] = corners[i].X; positions[i * 3 + 1] = corners[i].Y; positions[i * 3 + 2] = corners[i].Z;
+        normalData[i * 3] = normals[i].X; normalData[i * 3 + 1] = normals[i].Y; normalData[i * 3 + 2] = normals[i].Z;
+    }
+
+    // Anything at or below the middle hangs from the joint that never moves; anything above it
+    // from the joint that swings.
+    var joints = new ushort[corners.Count * 4];
+    var weights = new float[corners.Count * 4];
+    for (var i = 0; i < corners.Count; i++)
+    {
+        joints[i * 4] = (ushort)(corners[i].Y <= 2.01f ? 0 : 1);
+        weights[i * 4] = 1f;
+    }
+
+    float[] ibm =
+    [
+        1,0,0,0, 0,1,0,0, 0,0,1,0, 0,0,0,1,
+        1,0,0,0, 0,1,0,0, 0,0,1,0, 0,-2,0,1,
+    ];
+    float[] times = [0f, 0.5f, 1.0f];
+    // About the file's Z, which the importer relabels to the map's east-west. The camera looks
+    // north, so the top half swings broadside and the silhouette really changes. About the
+    // file's X it swings toward and away from the camera instead, and seventy-five degrees of
+    // bend showed up as an eighteen per cent change in area - real, but a thin thing to hang a
+    // check on.
+    var q = System.Numerics.Quaternion.CreateFromAxisAngle(System.Numerics.Vector3.UnitZ, MathF.PI / 2.4f);
+    float[] rotations = [0,0,0,1,  q.X,q.Y,q.Z,q.W,  0,0,0,1];
+
+    var faceArray = faces.ToArray();
+    var blobs = new[]
+    {
+        AsBytes(positions), AsBytes(normalData), JointBytes(joints), AsBytes(weights),
+        JointBytes(faceArray), AsBytes(ibm), AsBytes(times), AsBytes(rotations),
+    };
+    var offsets = new int[blobs.Length];
+    var at2 = 0;
+    for (var i = 0; i < blobs.Length; i++) { offsets[i] = at2; at2 = (at2 + blobs[i].Length + 3) & ~3; }
+    var binary = new byte[at2];
+    for (var i = 0; i < blobs.Length; i++) blobs[i].CopyTo(binary, offsets[i]);
+
+    string V(int i) => $"{{\"buffer\":0,\"byteOffset\":{offsets[i]},\"byteLength\":{blobs[i].Length} }}";
+    var json =
+        "{\"asset\":{\"version\":\"2.0\"},"
+      + $"\"buffers\":[{{\"byteLength\":{binary.Length} }}],"
+      + $"\"bufferViews\":[{V(0)},{V(1)},{V(2)},{V(3)},{V(4)},{V(5)},{V(6)},{V(7)}],"
+      + "\"accessors\":["
+      + $"{{\"bufferView\":0,\"componentType\":5126,\"count\":{corners.Count},\"type\":\"VEC3\",\"min\":[-1,0,-1],\"max\":[1,4,1]}},"
+      + $"{{\"bufferView\":1,\"componentType\":5126,\"count\":{corners.Count},\"type\":\"VEC3\"}},"
+      + $"{{\"bufferView\":2,\"componentType\":5123,\"count\":{corners.Count},\"type\":\"VEC4\"}},"
+      + $"{{\"bufferView\":3,\"componentType\":5126,\"count\":{corners.Count},\"type\":\"VEC4\"}},"
+      + $"{{\"bufferView\":4,\"componentType\":5123,\"count\":{faceArray.Length},\"type\":\"SCALAR\"}},"
+      + "{\"bufferView\":5,\"componentType\":5126,\"count\":2,\"type\":\"MAT4\"},"
+      + "{\"bufferView\":6,\"componentType\":5126,\"count\":3,\"type\":\"SCALAR\",\"min\":[0],\"max\":[1]},"
+      + "{\"bufferView\":7,\"componentType\":5126,\"count\":3,\"type\":\"VEC4\"}],"
+      + "\"materials\":[{\"pbrMetallicRoughness\":{\"baseColorFactor\":[1,1,1,1]} }],"
+      + "\"meshes\":[{\"primitives\":[{\"attributes\":"
+      + "{\"POSITION\":0,\"NORMAL\":1,\"JOINTS_0\":2,\"WEIGHTS_0\":3},\"indices\":4,\"material\":0}]}],"
+      + "\"nodes\":[{\"mesh\":0,\"skin\":0},{\"children\":[2]},{\"translation\":[0,2,0]}],"
+      + "\"scenes\":[{\"nodes\":[0,1]}],\"scene\":0,"
+      + "\"skins\":[{\"joints\":[1,2],\"inverseBindMatrices\":5,\"skeleton\":1}],"
+      + "\"animations\":[{\"name\":\"Bend\",\"samplers\":[{\"input\":6,\"output\":7,\"interpolation\":\"LINEAR\"}],"
+      + "\"channels\":[{\"sampler\":0,\"target\":{\"node\":2,\"path\":\"rotation\"} }]}]}";
+
+    var jsonBytes = Encoding.UTF8.GetBytes(json);
+    var jsonPadded = new byte[(jsonBytes.Length + 3) & ~3];
+    Array.Fill(jsonPadded, (byte)' ');
+    jsonBytes.CopyTo(jsonPadded, 0);
+
+    var size = 12 + 8 + jsonPadded.Length + 8 + binary.Length;
+    var glb = new byte[size];
+    System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(glb.AsSpan(0), 0x46546C67);
+    System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(glb.AsSpan(4), 2);
+    System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(glb.AsSpan(8), (uint)size);
+    System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(glb.AsSpan(12), (uint)jsonPadded.Length);
+    System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(glb.AsSpan(16), 0x4E4F534A);
+    jsonPadded.CopyTo(glb, 20);
+    var tail = 20 + jsonPadded.Length;
+    System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(glb.AsSpan(tail), (uint)binary.Length);
+    System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(glb.AsSpan(tail + 4), 0x004E4942);
+    binary.CopyTo(glb, tail + 8);
+    return glb;
+
+    static byte[] AsBytes(float[] v)
+    {
+        var b = new byte[v.Length * 4];
+        System.Buffer.BlockCopy(v, 0, b, 0, b.Length);
+        return b;
+    }
+    static byte[] JointBytes(ushort[] v)
+    {
+        var b = new byte[v.Length * 2];
+        for (var i = 0; i < v.Length; i++)
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(i * 2), v[i]);
+        return b;
+    }
 }
 
 static double ChangedFraction(string a, string b)

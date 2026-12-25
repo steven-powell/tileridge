@@ -91,9 +91,27 @@ internal sealed class Chase
     private readonly List<InstanceSet> _crowdSets = [];
     private readonly List<MapInstance[]> _crowdCopies = [];
     private readonly int[] _crowdOf = [];
+
+    // The walkers, if a rigged figure was found: one set holding every pose of the clip, with
+    // each person sorted into the pose their own stride has reached.
+    private readonly AnimatedInstanceSet? _walkers;
+    private MapInstance[] _walkerCopies = [];
+    private float[] _walkerPhase = [];
     private readonly double[] _crowdPhase;
     private readonly double[] _crowdStep;
+    private readonly double[] _crowdPace;
+    private readonly float[] _crowdSize;
+    private readonly ShapeColour[] _crowdColour;
     private double _walk;
+
+    /// <summary>
+    /// How far one time through the walk clip carries a person.
+    ///
+    /// Measured from the clip rather than guessed: CesiumMan's cycle is two seconds and covers
+    /// about a metre and a half of ground at an ordinary pace. Too short and the feet skate
+    /// forwards, too long and they skate backwards, and both are obvious once you look for it.
+    /// </summary>
+    private const double StrideMetres = 1.55;
 
     /// <summary>Steps a second. A person walking at an ordinary pace takes about two.</summary>
     private const double StepsPerSecond = 1.0;
@@ -135,6 +153,9 @@ internal sealed class Chase
         // never moves at all reads as scenery rather than as a person.
         _crowdPhase = new double[crowd];
         _crowdStep = new double[crowd];
+        _crowdPace = new double[crowd];
+        _crowdSize = new float[crowd];
+        _crowdColour = new ShapeColour[crowd];
         _crowdAlong = new double[crowd];
         _crowdSide = new double[crowd];
         var rng = new Random(20261224);
@@ -143,9 +164,28 @@ internal sealed class Chase
             _crowdAlong[i] = rng.NextDouble() * _routeLength;
             _crowdSide[i] = (rng.Next(2) == 0 ? -1 : 1) * (11 + rng.NextDouble() * 6);
             _crowdPhase[i] = rng.NextDouble() * Math.Tau;
-            _crowdStep[i] = rng.NextDouble() * Math.Tau;      // nobody in step with anybody else
+            _crowdStep[i] = rng.NextDouble();                 // nobody in step with anybody else
+            // An ordinary walking pace, and half of them going the other way up the street.
+            _crowdPace[i] = (rng.Next(2) == 0 ? 1 : -1) * (1.1 + rng.NextDouble() * 0.5);
+            // People are not all the same height. One rigged figure otherwise reads as an army.
+            _crowdSize[i] = (float)(0.92 + rng.NextDouble() * 0.16);
+            // Beachwear: pale and bright, nothing too dark against the pavement.
+            var shade = (float)(0.55 + rng.NextDouble() * 0.42);
+            _crowdColour[i] = new ShapeColour(
+                shade * (float)(0.75 + rng.NextDouble() * 0.3),
+                shade * (float)(0.75 + rng.NextDouble() * 0.3),
+                shade * (float)(0.75 + rng.NextDouble() * 0.3));
         }
-        if (crowd > 0)
+        if (crowd > 0 && meshes.Walker is { } walking)
+        {
+            // Everybody walks. The static figures are not used at all when there is a rigged one:
+            // a street of people who stride and a street of people who glide do not mix.
+            _walkers = _instances.AddAnimated("crowd", walking);
+            _walkerCopies = new MapInstance[crowd];
+            _walkerPhase = new float[crowd];
+            _crowdOf = new int[crowd];
+        }
+        else if (crowd > 0)
         {
             var people = meshes.People;
             _crowdOf = new int[crowd];
@@ -179,6 +219,7 @@ internal sealed class Chase
                 _models.MoveTo(v.Id, v.X, v.Y, v.Heading, groundMetres: _ground);
             }
 
+        if (_walkers is not null) { AdvanceWalkers(seconds); return; }
         if (_crowdSets.Count == 0) return;
         _walk += seconds;
         Span<int> filled = stackalloc int[_crowdSets.Count];
@@ -208,6 +249,46 @@ internal sealed class Chase
             };
         }
         for (var k = 0; k < _crowdSets.Count; k++) _crowdSets[k].Set(_crowdCopies[k]);
+    }
+
+    /// <summary>
+    /// Moves the walkers and works out which pose each of them is in.
+    ///
+    /// The phase comes from how far the person has walked, not from the clock: a stride is a
+    /// distance, so a figure whose feet are driven by time rather than by ground covered skates
+    /// along with its legs going at the wrong rate. One cycle of the clip carries them one
+    /// stride, and the stride is set from the clip itself.
+    /// </summary>
+    private void AdvanceWalkers(double seconds)
+    {
+        if (_walkers is null) return;
+        for (var i = 0; i < _walkerCopies.Length; i++)
+        {
+            // Each at their own pace, and half of them the other way up the street.
+            var pace = _crowdPace[i];
+            _crowdAlong[i] = (_crowdAlong[i] + pace * seconds + _routeLength) % _routeLength;
+            var (x, y, heading) = Follow(_crowdAlong[i], _crowdSide[i]);
+
+            _walkerCopies[i] = new MapInstance
+            {
+                X = x, Y = y,
+                GroundMetres = _ground,
+                // Facing the way they are going. Someone walking the other way is turned round,
+                // which is what the negative pace means. The figure faces north at a yaw of zero,
+                // measured rather than assumed: its stride runs north-south and its toes point
+                // seven degrees off north.
+                YawDegrees = (float)(heading + (pace >= 0 ? 0 : 180)),
+                Scale = _crowdSize[i],
+                // One rigged figure, dressed differently. White would leave every one of them
+                // the model's own plain grey.
+                Colour = _crowdColour[i],
+            };
+            // Distance covered, over the stride one cycle carries them, is where in the clip
+            // their feet are. Plus an offset so nobody is in step with anybody else.
+            var cycles = Math.Abs(_crowdAlong[i]) / StrideMetres;
+            _walkerPhase[i] = (float)((cycles + _crowdStep[i]) * _walkers.Model.DurationSeconds);
+        }
+        _walkers.Set(_walkerCopies, _walkerPhase);
     }
 
     private void Place(Vehicle v)

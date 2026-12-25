@@ -720,6 +720,9 @@ It costs draws rather than frames: the model becomes a dozen parts instead of on
 still drawn once however many copies are standing on the map. Setting `Tint` on a placement
 overrides all of them with the one colour, which undoes it.
 
+It suits a model whose texture is its paint. A texture that is a sheet of decals or a logo gives
+a dozen meaningless colours instead, and the model is better off plain and tinted.
+
 ### Flying, and things that move
 
 `MetresAboveGround` lifts a model off the ground it stands on. It is a real number of metres and
@@ -770,6 +773,39 @@ tracking display wants.
 
 ```csharp
 engine.PlacedModels.MinimumPixels = 8;      // a car stays a car-shaped symbol at any range
+```
+
+### Walking, and other animation
+
+A model with a skeleton in it is read, skinned and baked into a ring of poses at import.
+
+```csharp
+var walker = ModelAnimation.Load("person.glb",
+    new ModelFit { HeightMetres = 1.8 }, clipName: "Walk", poses: 12);
+
+var crowd = engine.Instances.AddAnimated("crowd", walker);
+crowd.Set(copies, phaseSeconds);      // each person at their own point in the stride
+```
+
+`ModelAnimation.ClipNames` lists what a file holds. Asking for a clip that is not there is an
+error rather than a silent fallback.
+
+The skinning itself — the joint hierarchy, the inverse bind matrices, the weighted sum over four
+joints a vertex — happens on the processor, once, at a fixed number of moments through the clip.
+What comes out is ordinary `ModelMesh`, so nothing downstream learns anything new: the vertex
+layout does not change, no shader changes, and a walking figure costs the same to draw as a
+standing one. A thousand people each at a different point in their stride cost one draw per pose,
+which is the thing a crowd needs.
+
+What you give up is that the poses are discrete and nothing can be posed at run time. Twelve
+poses of a one-second walk is a step every other frame at twenty-four a second, which at the size
+a person is on a map nobody can see, but it is not an animation system: clips cannot be blended
+and a limb cannot be driven by code.
+
+Drive the phase from distance walked rather than from the clock, or the feet skate:
+
+```csharp
+phase[i] = (float)(distanceWalked / strideMetres * walker.DurationSeconds);
 ```
 
 ### Thousands of them

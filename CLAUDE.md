@@ -114,6 +114,24 @@ is nothing but the feature being absent from the control.
 - The horizon enters frame at `90 - FieldOfView/2`, so 67.5 degrees at the default 45 degree lens.
   `MaxPitch` defaults to 60 — below the horizon — and `PitchCeiling` is 85.
 
+## Skinned models
+
+- **glTF matrices multiply the other way round here.** glTF is column-major for column vectors;
+  `System.Numerics.Matrix4x4` is row-major for row vectors, which makes it the transpose. Reading
+  glTF's sixteen floats straight into the constructor gives the right matrix *and* reverses every
+  product, so the specification's `M B` is written `B * M`. Every multiplication in `GltfRig` is
+  backwards from the spec on purpose.
+- **A skinned primitive ignores the transform of the node holding it.** The unskinned path bakes
+  that transform into the vertices; doing it for a skinned one applies it twice, since the joints
+  already carry it.
+- **Skinning is baked at import**, not done on the GPU: `ModelAnimation.Load` poses a clip into a
+  ring of ordinary `ModelMesh`, and `InstanceLayer.AddAnimated` keeps one instance set per pose
+  and sorts copies between them. Nothing about the vertex layout, the shaders or the devices
+  changes, which is why it works on all three backends at once.
+- **Check a skin from above as well as below.** A wrong matrix does not make a slightly odd
+  figure, it throws vertices across the map — and that satisfies any check that merely asks
+  whether the frame changed. Bound the posed silhouette.
+
 ## Conventions
 
 - **Every blob is CRLF** (`.gitattributes`). `sed` and Git Bash's `python3` write LF and turn a

@@ -23,6 +23,14 @@ internal sealed class Models3D
     /// </summary>
     public required IReadOnlyList<ModelMesh> People { get; init; }
 
+    /// <summary>
+    /// A figure with a skeleton, posed through a walk cycle, or null if the folder has none.
+    ///
+    /// When there is one the crowd uses it and actually walks. When there is not, the crowd is
+    /// the static figures above, which can only bob and sway.
+    /// </summary>
+    public AnimatedModel? Walker { get; init; }
+
     /// <summary>What was used, for the line of credit the sample writes on screen.</summary>
     public required string Source { get; init; }
 
@@ -75,6 +83,31 @@ internal sealed class Models3D
             Read("police-officer-character.glb", 1.86),
         }.Where(m => m is not null).Select(m => m!).ToList();
 
+        // A rigged walker, if the folder has one.
+        //
+        // No texture colours. That reads a model's picture and splits it into flat-coloured
+        // parts, which is right for a figure whose clothes are painted on and wrong for this
+        // one: CesiumMan's texture is the Cesium logo scattered on white, so splitting it gives
+        // six shades of green and blue camouflage and puts somebody's trademark on every person
+        // in the street. The figure comes in plain and the crowd is coloured one by one instead.
+        AnimatedModel? walker = null;
+        var walkerFile = new[] { "walker.glb", "CesiumMan.glb" }
+            .Select(f => Path.Combine(folder, f)).FirstOrDefault(File.Exists);
+        if (walkerFile is not null)
+        {
+            try
+            {
+                walker = ModelAnimation.Load(
+                    walkerFile,
+                    new ModelFit { HeightMetres = 1.8 },
+                    clipName: null, poses: 12);
+            }
+            catch (Exception)
+            {
+                walker = null;      // a model that will not pose is not a reason not to start
+            }
+        }
+
         var found = new[] { red, blue, police }.Count(m => m is not null) + people.Count;
         const int wanted = 6;
 
@@ -84,9 +117,11 @@ internal sealed class Models3D
             SportsCarB = blue ?? built.SportsCarB,
             PoliceCar = police ?? built.PoliceCar,
             People = people.Count > 0 ? people : built.People,
-            Source = found == wanted ? $"models from {folder}"
+            Walker = walker,
+            Source = (found == wanted ? $"models from {folder}"
                    : found == 0 ? "built-in shapes (no models found)"
-                   : $"{found} of {wanted} models from {folder}, the rest built in",
+                   : $"{found} of {wanted} models from {folder}, the rest built in")
+                   + (walker is not null ? $"; walk cycle {walker.Poses.Count} poses" : "; no walk cycle"),
         };
     }
 
@@ -99,6 +134,7 @@ internal sealed class Models3D
         People = [Figure(new ShapeColour(0.25f, 0.27f, 0.34f)),
                   Figure(new ShapeColour(0.42f, 0.33f, 0.30f)),
                   Figure(new ShapeColour(0.20f, 0.33f, 0.40f))],
+        Walker = null,
         Source = source,
     };
 

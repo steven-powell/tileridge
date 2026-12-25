@@ -178,6 +178,19 @@ public sealed class InstanceLayer
         return set;
     }
 
+    /// <summary>
+    /// Registers an animated model and returns the set to fill, which keeps one ordinary set per
+    /// pose and sorts its copies between them.
+    /// </summary>
+    public AnimatedInstanceSet AddAnimated(string id, ModelFiles.AnimatedModel model)
+    {
+        ArgumentNullException.ThrowIfNull(id);
+        ArgumentNullException.ThrowIfNull(model);
+        if (model.Poses.Count == 0)
+            throw new ArgumentException("the model has no poses.", nameof(model));
+        return new AnimatedInstanceSet(id, model, this);
+    }
+
     /// <summary>The set with this id, or null.</summary>
     public InstanceSet? Find(string id)
     {

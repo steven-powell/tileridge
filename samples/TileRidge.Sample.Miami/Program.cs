@@ -71,6 +71,7 @@ class App : Application
         TextWrapping = TextWrapping.Wrap,
     };
 
+    private TextBlock? _walkCredit;
     private Chase? _chase;
     private DispatcherTimer? _clock;
     private DateTime _lastTick = DateTime.UtcNow;
@@ -103,6 +104,15 @@ class App : Application
             Text = "Imagery: Esri, Vantor, Earthstar Geographics  |  Elevation: AWS Terrain Tiles  "
                  + "|  Buildings and roads \u00a9 OpenStreetMap contributors, OpenMapTiles, OpenFreeMap",
         };
+        // CC BY asks for credit by name, and the file carries none of its own to pick up.
+        var walkCredit = new TextBlock
+        {
+            Foreground = new SolidColorBrush(Color.FromArgb(190, 255, 255, 255)),
+            FontSize = 10,
+            Margin = new Thickness(10, 0, 10, 8),
+            IsVisible = false,
+            Text = "Walk cycle: CesiumMan \u00a9 Cesium, CC BY 4.0",
+        };
 
         var overlay = new StackPanel
         {
@@ -111,8 +121,10 @@ class App : Application
             HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Stretch,
             Background = new SolidColorBrush(Color.FromArgb(120, 0, 0, 0)),
             IsHitTestVisible = false,
-            Children = { _status, credit },
+            Children = { _status, credit, walkCredit },
         };
+
+        _walkCredit = walkCredit;
 
         var root = new Grid();
         root.Children.Add(_map);
@@ -172,6 +184,7 @@ class App : Application
                    : Environment.GetEnvironmentVariable("TILERIDGE_MODELS");
         var meshes = Models3D.Load(folder);
         _models = meshes.Source;
+        if (_walkCredit is not null) _walkCredit.IsVisible = meshes.Walker is not null;
 
         // Sized symbols are off: this opens in the street, where a car is a car-sized thing.
         // South Beach is a sandbar a metre or two above the sea, and the whole chase runs on it,

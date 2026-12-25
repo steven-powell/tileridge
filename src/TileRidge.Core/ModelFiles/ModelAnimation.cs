@@ -58,6 +58,9 @@ public static class ModelAnimation
         if (rigged.Rig.Clips.Count == 0)
             throw new InvalidDataException($"{name ?? "the model"} has a skeleton but no animation.");
 
+        // Blank counts as unasked. A caller passing an empty string through from a setting or a
+        // command line means "no preference", not "the clip whose name is nothing".
+        if (string.IsNullOrWhiteSpace(clipName)) clipName = null;
         var clip = clipName is null
             ? rigged.Rig.Clips[0]
             : rigged.Rig.Clips.FirstOrDefault(c => string.Equals(c.Name, clipName, StringComparison.OrdinalIgnoreCase))
@@ -78,7 +81,7 @@ public static class ModelAnimation
         for (var p = 0; p < poses; p++)
         {
             var at = duration * p / poses;
-            var parts = PoseAt(rigged, clip, at);
+            var parts = PoseAt(rigged, clip, at, fit.TextureColours);
             foreach (var part in parts)
                 foreach (var v in part.Positions)
                 {
@@ -117,7 +120,7 @@ public static class ModelAnimation
     /// because these matrices multiply row vectors.
     /// </summary>
     private static List<GltfReader.RawPart> PoseAt(
-        GltfReader.Rigged rigged, GltfRig.Clip clip, double seconds)
+        GltfReader.Rigged rigged, GltfRig.Clip clip, double seconds, int colours)
     {
         var parts = new List<GltfReader.RawPart>(rigged.Skinned.Count);
         var matricesPerSkin = new Dictionary<int, Matrix4x4[]>();
@@ -146,7 +149,19 @@ public static class ModelAnimation
                 }
             }
 
-            parts.Add(new GltfReader.RawPart(
+            // The same splitting by texture colour the unskinned path does, and for the same
+            // reason: a figure whose clothes and face live in a picture arrives white without it.
+            // The clustering reads the picture and the texture coordinates, neither of which the
+            // pose changes, so every pose is split the same way into the same parts in the same
+            // order - which is what lets one pose be swapped for another.
+            List<GltfReader.RawPart>? split = null;
+            if (colours >= 2 && primitive.BaseColourImage is { } image && primitive.TexCoords.Count > 0)
+                split = TextureColours.Split(
+                    positions, normals, primitive.Indices, primitive.TexCoords, image,
+                    primitive.Colour, primitive.MaterialName, primitive.DoubleSided, colours);
+
+            if (split is not null) parts.AddRange(split);
+            else parts.Add(new GltfReader.RawPart(
                 positions, normals, primitive.Indices,
                 primitive.Colour, primitive.MaterialName, primitive.DoubleSided));
         }
