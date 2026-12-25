@@ -27,18 +27,26 @@ internal sealed class Pavement
     /// <summary>How close to a wall anyone is allowed, in metres.</summary>
     private const double Clear = 1.2;
 
-    /// <summary>Nobody is pushed closer to the traffic than this.</summary>
-    private const double Kerb = 5.0;
+    /// <summary>
+    /// Nobody is pushed closer to the traffic than this: where the carriageway ends and the
+    /// pavement begins, in metres from the centreline.
+    ///
+    /// Passed in rather than fixed, because the renderer now draws the road itself and the two
+    /// have to agree. Take it from <c>RoadOptions.WidthMetres</c> for the widest class on
+    /// the route and the crowd stands on the pavement; guess it and they stand in the road.
+    /// </summary>
+    private readonly double _kerb;
 
     private readonly double[] _left;        // metres, for a positive offset
     private readonly double[] _right;       // metres, for a negative offset
     private readonly double _routeLength;
 
-    private Pavement(double[] left, double[] right, double routeLength)
+    private Pavement(double[] left, double[] right, double routeLength, double kerb)
     {
         _left = left;
         _right = right;
         _routeLength = routeLength;
+        _kerb = kerb;
     }
 
     /// <summary>How many footprints were read, for the line on screen.</summary>
@@ -65,7 +73,7 @@ internal sealed class Pavement
             var i = Math.Clamp((int)(at / Step), 0, _left.Length - 1);
             room = side >= 0 ? _left[i] : _right[i];
         }
-        return Math.Sign(side) * (Kerb + (room - Kerb) * Math.Clamp(lane, 0, 1));
+        return Math.Sign(side) * (_kerb + (room - _kerb) * Math.Clamp(lane, 0, 1));
     }
 
     /// <summary>
@@ -76,7 +84,7 @@ internal sealed class Pavement
     /// </summary>
     public static async Task<Pavement?> ReadAsync(
         (double X, double Y)[] route, double[] legLengths, double routeLength,
-        double metresPerUnit, string userAgent)
+        double metresPerUnit, string userAgent, double kerb)
     {
         try
         {
@@ -88,7 +96,7 @@ internal sealed class Pavement
             var rings = await ReadRingsAsync(template, route, userAgent).ConfigureAwait(false);
             if (rings.Count == 0) return null;
 
-            return Measure(rings, route, legLengths, routeLength, metresPerUnit);
+            return Measure(rings, route, legLengths, routeLength, metresPerUnit, kerb);
         }
         catch (Exception)
         {
@@ -163,7 +171,8 @@ internal sealed class Pavement
     /// <summary>Walks outwards from the kerb at each sample until it meets something.</summary>
     private static Pavement Measure(
         List<(Vector2[] Ring, float MinX, float MinY, float MaxX, float MaxY)> rings,
-        (double X, double Y)[] route, double[] legLengths, double routeLength, double metresPerUnit)
+        (double X, double Y)[] route, double[] legLengths, double routeLength, double metresPerUnit,
+        double kerb)
     {
         var count = Math.Max(1, (int)Math.Ceiling(routeLength / Step));
         var left = new double[count];
@@ -176,24 +185,24 @@ internal sealed class Pavement
             var (x, y, dx, dy) = At(route, legLengths, along);
             // Right of the direction of travel is (dy, -dx), which is the sign convention the
             // chase already uses for an offset.
-            left[i] = Probe(rings, x, y, dy, -dx, unitsPerMetre);
-            right[i] = Probe(rings, x, y, -dy, dx, unitsPerMetre);
+            left[i] = Probe(rings, x, y, dy, -dx, unitsPerMetre, kerb);
+            right[i] = Probe(rings, x, y, -dy, dx, unitsPerMetre, kerb);
         }
-        return new Pavement(left, right, routeLength) { Footprints = rings.Count };
+        return new Pavement(left, right, routeLength, kerb) { Footprints = rings.Count };
     }
 
     private static double Probe(
         List<(Vector2[] Ring, float MinX, float MinY, float MaxX, float MaxY)> rings,
-        double x, double y, double ux, double uy, double unitsPerMetre)
+        double x, double y, double ux, double uy, double unitsPerMetre, double kerb)
     {
-        for (var metres = Kerb; metres <= Reach; metres += 0.75)
+        for (var metres = kerb; metres <= Reach; metres += 0.75)
         {
             var px = (float)(x + ux * metres * unitsPerMetre);
             var py = (float)(y + uy * metres * unitsPerMetre);
             foreach (var (ring, minX, minY, maxX, maxY) in rings)
             {
                 if (px < minX || px > maxX || py < minY || py > maxY) continue;
-                if (Inside(ring, px, py)) return Math.Max(Kerb, metres - Clear);
+                if (Inside(ring, px, py)) return Math.Max(kerb, metres - Clear);
             }
         }
         return Reach;

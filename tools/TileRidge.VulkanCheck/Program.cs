@@ -83,6 +83,10 @@ var lights = args.Contains("--lights");
 // triangle wound the other way, would show here and nowhere else. It also puts the scattering
 // into the glass on the buildings, where the Vulkan copy of the function is a separate file.
 var sky = args.Contains("--sky");
+// Roads drawn as geometry on the ground. Set on the engine both backends render from, so there
+// is no way to turn it on for one side and compare against a frame that never had it — which is
+// the mistake that reads as a 55% pixel difference and means nothing.
+var roads = args.Contains("--roads");
 // How many textures a frame may upload. The default of eight is there so an arrival burst
 // cannot stall a frame; raising it says how much of a travelling frame that cap is costing,
 // which is the question a dedicated transfer queue would be answering.
@@ -132,6 +136,23 @@ void Configure(TileRidgeEngine engine)
                 manhattan.X + Math.Cos(a) * 400, manhattan.Y + Math.Sin(a) * 400,
                 $"pin{i}", (1f, 0.2f + i * 0.06f, 0.2f)));
         }
+    }
+    if (roads)
+    {
+        // Roads come off the building tiles, so without a source there is nothing to draw and
+        // the comparison would be of two identical empty frames.
+        if (!engine.BuildingTiles.HasSource)
+        {
+            var source = BuildingSources.OpenFreeMapAsync(Ua).GetAwaiter().GetResult();
+            if (source is not null) engine.SetBuildingSource(source.WithDiskCache());
+            engine.Camera.CenterX = manhattan.X;
+            engine.Camera.CenterY = manhattan.Y;
+            engine.Camera.Resolution = 0.4;
+            engine.Camera.Pitch = 60;
+            engine.Camera.Bearing = 25;
+        }
+        engine.Roads.Enabled = true;
+        engine.Roads.MaxResolution = 4.0;
     }
     else
     {

@@ -147,6 +147,20 @@ public static class UiText
     public const string FloodlightAimTip =
         "Which way the floodlight faces, as a compass bearing: 0 north, 90 east.";
 
+    public const string RoadsTip =
+        "Draws the carriageways, pavements and lane markings as real geometry on the ground — not the "
+        + "raster road overlay in Terrain & basemap, which paints them into the basemap. From the "
+        + "same vector tiles the buildings come from. A basemap draws roads already; this is for "
+        + "the range at which it cannot, where one of its texels is several screen pixels across.";
+
+    public const string RoadMarkingsTip =
+        "Centre lines on two-way roads, lane dividers on one-way ones, and edge lines on the fast "
+        + "classes. Paint stops short of a junction.";
+
+    public const string PavementsTip =
+        "A pavement on each side of the classes that usually have one. Not on a motorway, a trunk "
+        + "road or a service lane, which do not.";
+
     public const string FetchCityTip =
         "Asks OpenStreetMap, through Overpass, for the buildings and streets in this view, and "
         + "replaces the baked district with them.\n\n"

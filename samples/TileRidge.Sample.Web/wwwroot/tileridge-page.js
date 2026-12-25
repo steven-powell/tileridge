@@ -278,6 +278,17 @@ export function wireFloodlight() {
   };
 }
 
+export function wireRoads() {
+  const b = document.getElementById('tileridge-roads');
+  if (!b) return;
+  b.onclick = () => {
+    const on = !b.classList.contains('on');
+    const got = exports?.Program.SetRoads(on);
+    b.classList.toggle('on', got === true);
+    b.textContent = got === true ? 'Hide the roads' : 'Draw roads';
+  };
+}
+
 export function wireTrees() {
   const b = document.getElementById('tileridge-trees');
   if (!b) return;

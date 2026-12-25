@@ -611,6 +611,65 @@ public sealed class MapSamplePanel
         panel.Add(worldBuildings);
         panel.Add(worldBuildingsLabel);
 
+        // ---- roads drawn as geometry ---------------------------------------
+        //
+        // Off until asked for, and only drawn close in, so the checkbox on its own looks like it
+        // does nothing from a city-wide view. The label says where to go and what to expect.
+        var roadGeometry = new CheckBox
+        {
+            Content = "Roads and pavements",
+            IsChecked = false,
+            Foreground = Brushes.White,
+        };
+        ToolTip.SetTip(roadGeometry, UiText.RoadsTip);
+        var roadGeometryNote = new TextBlock
+        {
+            Foreground = Brushes.Gray, FontSize = 10, Margin = new Thickness(0, 0, 0, 4),
+            TextWrapping = global::Avalonia.Media.TextWrapping.Wrap,
+            Text = "Needs world buildings on, and a close view \u2014 under 0.8 m a pixel.",
+        };
+        var markingsCheck = new CheckBox
+        {
+            Content = "Lane markings",
+            IsChecked = true,
+            Foreground = Brushes.White,
+            IsEnabled = false,
+        };
+        ToolTip.SetTip(markingsCheck, UiText.RoadMarkingsTip);
+        var pavementsCheck = new CheckBox
+        {
+            Content = "Pavements",
+            IsChecked = true,
+            Foreground = Brushes.White,
+            IsEnabled = false,
+        };
+        ToolTip.SetTip(pavementsCheck, UiText.PavementsTip);
+
+        roadGeometry.IsCheckedChanged += (_, _) =>
+        {
+            var on = roadGeometry.IsChecked == true;
+            _map.Engine.Roads.Enabled = on;
+            markingsCheck.IsEnabled = on;
+            pavementsCheck.IsEnabled = on;
+            _map.FocusMap();
+        };
+        markingsCheck.IsCheckedChanged += (_, _) =>
+        {
+            _map.Engine.Roads.Markings = markingsCheck.IsChecked == true;
+            _map.FocusMap();
+        };
+        pavementsCheck.IsCheckedChanged += (_, _) =>
+        {
+            _map.Engine.Roads.Pavements = pavementsCheck.IsChecked == true;
+            _map.FocusMap();
+        };
+
+        panel.Add(Header("Roads on the ground"));
+        panel.Add(roadGeometry);
+        panel.Add(roadGeometryNote);
+        panel.Add(markingsCheck);
+        panel.Add(pavementsCheck);
+
         // ---- fetch this view from OpenStreetMap ----------------------------
         //
         // Worth a slow query because of what it brings that the streamed tiles cannot: the tiles

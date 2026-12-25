@@ -443,6 +443,18 @@ internal static partial class Program
         return engine.Lights.Count;
     }
 
+    /// <summary>
+    /// Roads drawn as geometry on the ground rather than painted into the basemap. Needs the
+    /// buildings on, since they come off the same vector tiles, and a close view.
+    /// </summary>
+    [JSExport]
+    internal static bool SetRoads(bool on)
+    {
+        if (_view is null) return false;
+        _view.Engine.Roads.Enabled = on;
+        return _view.Engine.Roads.Enabled;
+    }
+
     [JSExport]
     internal static bool SetTrees(bool on)
     {

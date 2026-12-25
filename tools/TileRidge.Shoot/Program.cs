@@ -3915,6 +3915,138 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     SettleFully();
 }
 
+// --- roads drawn as geometry ---
+//
+// A basemap draws roads already, so "the frame changed" proves nothing here: the imagery under
+// these shots is full of roads. What is measured instead is the asphalt this renderer lays down,
+// which is a flat grey nothing in aerial imagery looks like, and then the paint on top of it —
+// by turning the markings off and on with the roads left on, so the only thing that can have
+// moved is the paint. The last of these is the one worth having: every pixel the markings change
+// has to have been asphalt before they were switched on. Paint anywhere else is paint on a
+// building.
+{
+    var camWas = (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution,
+                  engine.Camera.Pitch, engine.Camera.Bearing);
+    var terrainWas = engine.TerrainOptions.Enabled;
+
+    var roadSource = BuildingSources.OpenFreeMapAsync(ua).GetAwaiter().GetResult();
+    if (roadSource is null)
+    {
+        Console.WriteLine("   skipped: no vector source (OpenFreeMap did not resolve)");
+    }
+    else
+    {
+    engine.SetBuildingSource(roadSource.WithDiskCache());
+    engine.SetTileSource(Basemaps.EsriWorldImagery(ua));
+    engine.SetTerrainEnabled(false);
+
+    // Midtown from straight above: a dense grid of one-way avenues, which is what carries the
+    // lane dividers. Plan view so nothing is hidden behind a tower.
+    var midtown = GeoJson.ToMercator(-73.981934, 40.7580);
+    engine.Camera.CenterX = midtown.X;
+    engine.Camera.CenterY = midtown.Y;
+    engine.Camera.Resolution = 0.26;
+    engine.Camera.Pitch = 0;
+    engine.Camera.Bearing = 0;
+    engine.Camera.Projection = ProjectionMode.Orthographic;
+    engine.Roads.MaxResolution = 4.0;
+
+    void SettleRoads()
+    {
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+        for (var i = 0; i < 4000; i++)
+        {
+            engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+            if (!engine.BuildingTiles.WorkRemaining && engine.BuildingTiles.InFlight == 0) break;
+            Thread.Sleep(5);
+        }
+        gl.Finish();
+    }
+
+    engine.Roads.Enabled = false;
+    SettleRoads();
+    var noRoads = RenderTo("gl-roads-off");
+
+    engine.Roads.Enabled = true;
+    engine.Roads.Markings = false;
+    engine.BuildingTiles.Clear();
+    SettleRoads();
+    var bare = RenderTo("gl-roads-nopaint");
+
+    engine.Roads.Markings = true;
+    engine.BuildingTiles.Clear();
+    SettleRoads();
+    var painted = RenderTo("gl-roads-on");
+
+    var asphaltBefore = AsphaltPixels(noRoads);
+    var asphaltAfter = AsphaltPixels(bare);
+    var surfaceChange = ChangedFraction(noRoads, bare);
+    var paintChange = ChangedFraction(bare, painted);
+    var paintOnAsphalt = ChangedOverAsphalt(bare, painted);
+
+    Console.WriteLine($"   Midtown from above: asphalt pixels {asphaltBefore} -> {asphaltAfter},"
+        + $" surfaces change {surfaceChange:P1} of the frame, paint {paintChange:P2}"
+        + $" of which {paintOnAsphalt:P0} lands on asphalt");
+
+    failures += Check("roads lay a surface over the imagery",
+        surfaceChange > 0.10, $"{surfaceChange:P1} of the frame");
+    // Grey, not merely different. A frame that changed because a tile arrived between the two
+    // shots would pass the check above and fail this one.
+    failures += Check("and the surface is asphalt rather than whatever moved",
+        asphaltAfter > asphaltBefore + 40_000, $"{asphaltBefore} -> {asphaltAfter} asphalt pixels");
+    // Markings are thin lines on a wide road, so this is a small number by nature: Midtown from
+    // above reads 0.09% of the frame. What makes it a check rather than noise is the one below,
+    // which says where those pixels are. With the paint off this is 0.000% exactly.
+    failures += Check("markings are painted",
+        paintChange > 0.0004, $"{paintChange:P3} of the frame");
+    failures += Check("and not so much of the frame that they are not markings",
+        paintChange < 0.06, $"{paintChange:P2} of the frame");
+    failures += Check("and every stroke of paint lands on a road",
+        paintOnAsphalt > 0.90, $"{paintOnAsphalt:P0} of the changed pixels were asphalt");
+
+    // --- draped over a hill ---
+    //
+    // The ground travels in its own channel so the terrain exaggeration scales it while leaving
+    // the road's own thickness alone. Fold the ground into the height instead and the road keeps
+    // its true elevation while the hill grows past it: at two and a half times, San Francisco
+    // swallows Lombard Street whole. The count is the test — a buried road draws no asphalt.
+    engine.SetTerrainEnabled(true);
+    var lombard = GeoJson.ToMercator(-122.4190, 37.8020);
+    engine.Camera.CenterX = lombard.X;
+    engine.Camera.CenterY = lombard.Y;
+    engine.Camera.Resolution = 0.34;
+    engine.Camera.Pitch = 66;
+    engine.Camera.Bearing = 90;
+    engine.Camera.Projection = ProjectionMode.Perspective;
+
+    engine.TerrainOptions.Exaggeration = 1.0;
+    engine.BuildingTiles.Clear();
+    SettleRoads();
+    var flatter = AsphaltPixels(RenderTo("gl-roads-hill-x1"));
+
+    engine.TerrainOptions.Exaggeration = 2.5;
+    SettleRoads();
+    var steeper = AsphaltPixels(RenderTo("gl-roads-hill-x25"));
+
+    Console.WriteLine($"   Lombard Street: asphalt {flatter} px at x1, {steeper} px at x2.5");
+    failures += Check("a road is on the hill at all",
+        flatter > 20_000, $"{flatter} asphalt pixels");
+    failures += Check("and stays on it when the terrain is exaggerated",
+        steeper > flatter * 0.5, $"{flatter} px at x1 against {steeper} px at x2.5");
+
+    engine.Roads.Enabled = false;
+    engine.TerrainOptions.Exaggeration = 1.0;
+    engine.SetTileSource(MapsuiInterop.OpenStreetMapSource(ua));
+    }
+    engine.SetTerrainEnabled(terrainWas);
+    (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution,
+        engine.Camera.Pitch, engine.Camera.Bearing) = camWas;
+    engine.Camera.Projection = ProjectionMode.Perspective;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+}
+
 Console.WriteLine(failures == 0 ? "ALL SHOTS OK" : $"{failures} CHECK(S) FAILED");
 return failures == 0 ? 0 : 2;
 
@@ -4695,6 +4827,53 @@ static byte[] BenderGlb()
             System.Buffers.Binary.BinaryPrimitives.WriteUInt16LittleEndian(b.AsSpan(i * 2), v[i]);
         return b;
     }
+}
+
+/// <summary>
+/// Pixels that look like laid asphalt: a flat grey, neither black nor light, with almost no
+/// colour in it. Aerial imagery of a city has very little of this — a road in a photograph
+/// carries markings, shadows, vehicles and tar repairs, and none of it is one even grey.
+/// </summary>
+static long AsphaltPixels(string path)
+{
+    using var bmp = SKBitmap.Decode(path);
+    if (bmp is null) return 0;
+    long n = 0;
+    for (int y = 0; y < bmp.Height; y++)
+        for (int x = 0; x < bmp.Width; x++)
+            if (IsAsphalt(bmp.GetPixel(x, y))) n++;
+    return n;
+}
+
+static bool IsAsphalt(SKColor c)
+{
+    int lo = Math.Min(c.Red, Math.Min(c.Green, c.Blue));
+    int hi = Math.Max(c.Red, Math.Max(c.Green, c.Blue));
+    if (hi - lo > 10) return false;                     // grey, with no colour in it
+    return hi >= 55 && hi <= 125;                       // dark, but not a shadow
+}
+
+/// <summary>
+/// Of the pixels that differ between two shots, the share that were asphalt in the first.
+///
+/// This is what separates "markings were drawn" from "markings were drawn on the roads". Paint
+/// that lands on a building, a roof or the sea changes the frame exactly as convincingly.
+/// </summary>
+static double ChangedOverAsphalt(string before, string after)
+{
+    using var ba = SKBitmap.Decode(before);
+    using var bb = SKBitmap.Decode(after);
+    if (ba is null || bb is null || ba.Width != bb.Width || ba.Height != bb.Height) return 0;
+    long changed = 0, onRoad = 0;
+    for (int y = 0; y < ba.Height; y++)
+        for (int x = 0; x < ba.Width; x++)
+        {
+            var p = ba.GetPixel(x, y); var q = bb.GetPixel(x, y);
+            if (Math.Abs(p.Red - q.Red) + Math.Abs(p.Green - q.Green) + Math.Abs(p.Blue - q.Blue) <= 18) continue;
+            changed++;
+            if (IsAsphalt(p)) onRoad++;
+        }
+    return changed == 0 ? 0 : (double)onRoad / changed;
 }
 
 static double ChangedFraction(string a, string b)

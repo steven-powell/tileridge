@@ -275,6 +275,52 @@ Turning it on after a city has loaded rebuilds its tiles, because a building car
 in its vertices and only gets one while its tile is decoded. Set it before the map loads and
 there is nothing to rebuild. Classifying costs 1 to 12 ms a tile on top of the decode.
 
+## Roads and pavements
+
+![A Manhattan avenue drawn as asphalt with lane dividers and pavements, traffic on it](docs/roads.png)
+
+```csharp
+engine.Roads.Enabled = true;
+engine.Roads.MaxResolution = 0.8;   // drawn when a pixel is under 0.8 projected metres
+```
+
+Carriageways, pavements and lane markings as geometry on the ground, from the same vector tiles
+the buildings come from — so this needs a building source and no second fetch.
+
+A basemap draws roads already. This is for the range at which it cannot. The deepest level a
+public basemap publishes is about 0.3 projected metres a texel, and a camera forty metres from
+the kerb is looking at 0.03 metres a pixel: ten screen pixels to a texel, with a lane marking a
+third of one. Geometry stays sharp however close the camera gets, and drapes over the terrain
+with everything else.
+
+A street gets a pavement on each side; a motorway, a trunk road and a service lane do not.
+Two-way roads above a residential street get a dashed centre line, one-way roads get lane
+dividers instead — which is most of a city centre — and the fast classes get edge lines as well.
+Paint stops short of a junction. Footways, cycleways and steps are drawn where they are mapped,
+except where they run along a street that has a pavement already, which is how most of Manhattan
+publishes its pavements.
+
+| | |
+|---|---|
+| `Roads.MaxResolution` | the coarsest view they are drawn in, in projected metres per pixel |
+| `Roads.Pavements` | a pavement beside the classes that usually have one |
+| `Roads.Markings` | centre lines, lane dividers and edge lines |
+| `Roads.Paths` | footways, cycleways and steps |
+| `Roads.PavedAreas` | plazas and bridge decks, which are polygons rather than lines; off |
+| `Roads.WidthScale` | every width multiplied, for a city wider than the rules assume |
+| `Roads.Carriageway`, `.Pavement`, `.Paving`, `.Marking` | the four colours |
+| `RoadOptions.WidthMetres(class)` | the carriageway width a class is drawn at |
+| `Roads.KerbOffsetMetres(class)` | centre to the far edge of the pavement, for placing your own things beside it |
+
+Widths are rules rather than readings: the schema publishes a class and a one-way flag, and has
+no lanes, width or sidewalk field to read. A secondary road is eleven metres wide here because
+secondary roads usually are. `WidthScale` and the colours are there for when that does not suit
+the city you are looking at.
+
+Bridges and flyovers are draped on the ground like everything else, so an elevated road is drawn
+along the ground beneath it; tunnels are not drawn at all. Turning roads on after a city has
+loaded rebuilds its tiles, as the roofs, the trees and the colouring do.
+
 ## Trees
 
 ![Stanley Park from above the trees, with downtown Vancouver beyond it](docs/trees.png)

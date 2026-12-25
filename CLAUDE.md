@@ -45,6 +45,9 @@ Notes that have each caused a wasted run:
   stops. The libraries and desktop samples build on .NET 9 alone.
 - `dotnet build-server shutdown` before renaming or deleting anything under `bin`/`obj`; the build
   servers hold locks.
+- **`engine.ClearCache()` does not clear the building tiles.** It drops the raster layers and the
+  terrain; `engine.BuildingTiles.Clear()` drops the buildings, trees and roads. A before/after
+  comparison written with only the first measures two identical sets of tiles and reads 0.00%.
 
 ## The one architectural invariant
 
@@ -90,6 +93,27 @@ is nothing but the feature being absent from the control.
   reads as zero turns the map black with no error anywhere.
 - `WebUniformLayoutTests` pins the indices by *searching for a marker value*, never by counting.
   Add a case there for any field you add.
+
+## Drawing something new on the ground
+
+- **The scene shader takes its colour from the instance when the per-vertex style is zero.**
+  `vColor = mix(iColor.rgb, uStylePalette[style], uStyleColouring * step(0.5, float(style)))`.
+  So an arbitrary colour needs no palette entry and no shader change — one mesh per colour, each
+  drawn as a single instance. The palette has eight entries and is for buildings; do not widen it.
+- **Draw it with `BaseShadeMetres: 0`.** That term darkens a surface towards the foot of its own
+  object, and a ground-hugging surface is all foot, so leaving it on paints the thing black. It
+  also, not by accident, keeps the draw out of the ray-traced occluder set: `CollectBuildingOccluder`
+  takes a nonzero base shade as its definition of a building.
+- **`MeshBuilder.AddTriangle` takes the normal from the winding.** Counter-clockwise seen from
+  above is the winding whose normal points at the sky; the other way round is not merely culled by
+  the scene pass, it is lit from underneath.
+- **Ground travels per vertex, in its own channel** — the overload of `AddTriangle` that takes a
+  ground height for each vertex. Folding it into z instead leaves the thing at its true elevation
+  while the exaggeration slider grows the hill past it.
+- **A raster overlay cannot be sharper than the basemap.** Every raster layer is looked up by the
+  basemap's tile keys, so at the deepest published level a texel is about 0.3 projected metres. At
+  a close camera that is ten screen pixels, and nothing finer than a kerb can be drawn as raster.
+  Run that arithmetic before choosing between a `MapsuiVectorSource`-style rasteriser and geometry.
 
 ## Camera conventions, measured not assumed
 

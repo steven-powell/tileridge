@@ -266,6 +266,11 @@ class App : Application
 
         engine.Sky.Enabled = true;
 
+        // Roads drawn as geometry, which is the point of coming this close: at the chase camera's
+        // thirty millimetres a pixel a basemap texel is nine screen pixels across, so the kerb
+        // and the lane dividers under the cars can only be geometry.
+        engine.Roads.Enabled = Environment.GetEnvironmentVariable("TILERIDGE_MIAMI_ROADS") != "0";
+
         // Trees. A folder of models if one was given, and the shapes built into the library if
         // not: the models are somebody else's work under a licence that asks for credit, so they
         // are not committed with the sample and the sample has to run without them.
@@ -344,9 +349,12 @@ class App : Application
 
     private async Task LoadPavementAsync(Chase chase)
     {
+        // The same figure the renderer draws the kerb at, for the widest class on this route.
+        // Guessed separately, the crowd walks in the road or on the far side of the pavement.
+        var kerb = RoadOptions.WidthMetres(RoadClass.Secondary) * 0.5;
         var pavement = await Pavement.ReadAsync(
             chase.Route, chase.LegLengths, chase.RouteLength,
-            Places.MetresPerUnit(Latitude), UserAgent);
+            Places.MetresPerUnit(Latitude), UserAgent, kerb);
         if (pavement is null) return;
         await Dispatcher.UIThread.InvokeAsync(() =>
         {

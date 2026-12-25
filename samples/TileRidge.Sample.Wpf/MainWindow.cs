@@ -667,10 +667,23 @@ public class MainWindow : Window
             plantTrees.Content = $"Plant trees ({treeModels.Variants.Count} models)";
         }
 
+        // Roads as geometry rather than as the raster overlay in the basemap group. Off until
+        // asked for, and only drawn close in, so from a city-wide view the box looks inert.
+        var drawRoads = new CheckBox
+        {
+            Content = "Roads and pavements",
+            Foreground = Brushes.White,
+            Margin = new Thickness(0, 2, 0, 2),
+            ToolTip = UiText.RoadsTip,
+        };
+        drawRoads.Checked += (_, _) => _map.Engine.Roads.Enabled = true;
+        drawRoads.Unchecked += (_, _) => _map.Engine.Roads.Enabled = false;
+
         panel.Group("Buildings", "What the buildings are for, and what shape their tops are.", expanded: false);
         panel.Add(colourByUse);
         panel.Add(pitchedRoofs);
         panel.Add(plantTrees);
+        panel.Add(drawRoads);
 
         panel.Group(UiText.GpuTitle, UiText.GpuTip, expanded: false);
         panel.Add(autoBox);
