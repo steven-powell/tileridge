@@ -251,6 +251,39 @@ public class RoadTests
         Assert.Equal(options.KerbOffsetMetres(RoadClass.Minor), outer, 0.05);
     }
 
+    [Fact]
+    public void A_road_is_split_where_the_ground_bends_and_not_where_it_does_not()
+    {
+        // Splitting every road every few metres regardless cost a Manhattan tile 154,000
+        // triangles and eighteen megabytes, nearly all of it following ground that is flat.
+        var options = new RoadOptions { Enabled = true, Pavements = false, Markings = false };
+        var road = new[] { Road(RoadClass.Primary) };
+
+        var flat = Triangles(RoadMesh.Build(road, [], Tile(), 4096, options, (_, _) => 0f, out _));
+        var slope = Triangles(RoadMesh.Build(road, [], Tile(), 4096, options, (x, _) => (float)(x * 0.3), out _));
+        var broken = Triangles(RoadMesh.Build(road, [], Tile(), 4096, options,
+                                              (x, _) => (float)(Math.Sin(x / 40.0) * 20), out _));
+
+        Assert.True(broken > flat * 3, $"broken ground gave {broken} triangles against {flat} flat");
+        // A constant slope is still a straight line, and a straight road down it needs nothing in
+        // between. This is what makes the whole thing cheap, so it is worth pinning.
+        Assert.True(slope < flat * 2, $"an even slope gave {slope} triangles against {flat} flat");
+
+        static int Triangles(RoadBand[]? bands) => bands is null ? 0 : bands.Sum(b => b.Indices.Length) / 3;
+    }
+
+    [Fact]
+    public void Ground_that_has_not_arrived_does_not_send_a_road_to_the_finest_split()
+    {
+        // Elevation that is missing says nothing about whether the road bends. Treating it as a
+        // bend meshes the whole tile finely and then rebuilds it anyway when the ground lands.
+        var options = new RoadOptions { Enabled = true, Pavements = false, Markings = false };
+        var road = new[] { Road(RoadClass.Primary) };
+        var flat = RoadMesh.Build(road, [], Tile(), 4096, options, (_, _) => 0f, out _)!;
+        var unknown = RoadMesh.Build(road, [], Tile(), 4096, options, (_, _) => null, out _)!;
+        Assert.Equal(flat.Sum(b => b.Indices.Length), unknown.Sum(b => b.Indices.Length));
+    }
+
     // ---- what comes out of a real tile ----
     //
     // South Beach rather than the Whitehorse tile the other readers use: a small town has no

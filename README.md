@@ -287,6 +287,10 @@ engine.Roads.MaxResolution = 0.8;   // drawn when a pixel is under 0.8 projected
 Carriageways, pavements and lane markings as geometry on the ground, from the same vector tiles
 the buildings come from — so this needs a building source and no second fetch.
 
+Best over aerial imagery, where the asphalt covers the photographed road and the cars painted on
+it. A basemap that draws its own roads — OpenStreetMap, say — keeps drawing them underneath, so
+its casing shows outside the geometry and the two read as one road inside another.
+
 A basemap draws roads already. This is for the range at which it cannot. The deepest level a
 public basemap publishes is about 0.3 projected metres a texel, and a camera forty metres from
 the kerb is looking at 0.03 metres a pixel: ten screen pixels to a texel, with a lane marking a
@@ -297,8 +301,8 @@ A street gets a pavement on each side; a motorway, a trunk road and a service la
 Two-way roads above a residential street get a dashed centre line, one-way roads get lane
 dividers instead — which is most of a city centre — and the fast classes get edge lines as well.
 Paint stops short of a junction. Footways, cycleways and steps are drawn where they are mapped,
-except where they run along a street that has a pavement already, which is how most of Manhattan
-publishes its pavements.
+except where they run along a street, which is how most of Manhattan publishes its pavements and
+would otherwise put two grey bands down every avenue.
 
 | | |
 |---|---|
@@ -316,6 +320,12 @@ Widths are rules rather than readings: the schema publishes a class and a one-wa
 no lanes, width or sidewalk field to read. A secondary road is eleven metres wide here because
 secondary roads usually are. `WidthScale` and the colours are there for when that does not suit
 the city you are looking at.
+
+Reading a tile's roads and meshing them costs about 8 ms on top of the decode for a tile of
+South Beach and 20 for one of Manhattan, all of it off the thread that draws, and 1 to 4 MB of
+geometry — four draws a tile, one per colour. A road is split to follow the ground only where
+the ground bends: a straight road down an even slope is a straight road, so a flat city pays
+almost nothing for terrain it does not have, and rough ground roughly doubles the figures above.
 
 Bridges and flyovers are draped on the ground like everything else, so an elevated road is drawn
 along the ground beneath it; tunnels are not drawn at all. Turning roads on after a city has

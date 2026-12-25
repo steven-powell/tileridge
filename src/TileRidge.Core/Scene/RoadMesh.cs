@@ -47,7 +47,7 @@ public static class RoadMesh
     private const double MarkingLift = 0.025;
 
     /// <summary>
-    /// How finely a centreline is resampled so it follows the ground, in metres.
+    /// The finest a centreline is resampled so it follows the ground, in metres.
     ///
     /// <para>Fixed rather than taken from the camera or from whatever elevation level happens to
     /// be cached. A tile is meshed once and kept, so a step chosen while the camera was far away
@@ -55,6 +55,20 @@ public static class RoadMesh
     /// finer than the terrain under it, not finer than the view of it.</para>
     /// </summary>
     private const double StepMetres = 6.0;
+
+    /// <summary>
+    /// How far a straight piece of road may stray from the ground under it before it is split,
+    /// in metres.
+    ///
+    /// <para>Resampling every road every six metres regardless cost a Manhattan tile 154,000
+    /// triangles and eighteen megabytes, nearly all of it spent following ground that is flat.
+    /// Splitting only where the ground bends gives a hill the same road it had and a city a
+    /// fraction of it. A quarter of a metre is well under the bias the whole surface floats at.</para>
+    /// </summary>
+    private const double GroundToleranceMetres = 0.25;
+
+    /// <summary>The longest straight piece, so a road still has vertices to follow a long slope with.</summary>
+    private const double MaxStraightMetres = 120.0;
 
     /// <summary>Marking geometry: a dash, the gap after it, and how far markings stop short of a junction.</summary>
     private const double DashMetres = 3.0;
@@ -91,6 +105,8 @@ public static class RoadMesh
         var scaleX = extent.Width / tileExtent;
         var scaleY = extent.Height / tileExtent;
         var step = StepMetres * unitsPerMetre;
+        var longest = MaxStraightMetres * unitsPerMetre;
+        var tolerance = GroundToleranceMetres;
 
         var paving = new MeshBuilder { Style = 0 };
         var pavement = new MeshBuilder { Style = 0 };
@@ -125,7 +141,8 @@ public static class RoadMesh
             var width = RoadOptions.WidthMetres(road.Class);
             if (width <= 0) continue;
 
-            var geometry = Trace(road.Line, extent, scaleX, scaleY, line, step);
+            var geometry = Trace(road.Line, extent, scaleX, scaleY, line, step, longest, tolerance,
+                                 sample, originX, originY);
             if (geometry is null) continue;
             // How far the road runs, in map units. Not the number of points: the bands below are
             // cut from the line by arc length, and handing them a count draws the first few
@@ -163,7 +180,8 @@ public static class RoadMesh
                 var width = RoadOptions.WidthMetres(road.Class);
                 if (width <= 0) continue;
 
-                var geometry = Trace(road.Line, extent, scaleX, scaleY, line, step);
+                var geometry = Trace(road.Line, extent, scaleX, scaleY, line, step, longest, tolerance,
+                                     sample, originX, originY);
                 if (geometry is null) continue;
                 if (paved.MostlyCovers(geometry)) continue;
 
@@ -179,7 +197,8 @@ public static class RoadMesh
             foreach (var area in areas)
             {
                 ToWorld(area.Ring, extent, scaleX, scaleY, ring);
-                FillRing(paving, ring, step, (BiasMetres + PavingLift) * unitsPerMetre, Ground);
+                FillRing(paving, ring, step, longest, tolerance, sample, originX, originY,
+                         (BiasMetres + PavingLift) * unitsPerMetre, Ground);
             }
         }
 
@@ -201,10 +220,12 @@ public static class RoadMesh
 
     /// <summary>One centreline taken all the way from tile units to a resampled path, or null if too short.</summary>
     private static Along[]? Trace(
-        Vector2[] source, Extent extent, double scaleX, double scaleY, List<Vector2> scratch, double step)
+        Vector2[] source, Extent extent, double scaleX, double scaleY, List<Vector2> scratch,
+        double step, double longest, double tolerance, Func<double, double, float?>? sample,
+        double originX, double originY)
     {
         ToWorld(source, extent, scaleX, scaleY, scratch);
-        var dense = Densify(scratch, step);
+        var dense = Densify(scratch, step, longest, tolerance, sample, originX, originY);
         return dense.Count < 2 ? null : Resample(dense);
     }
 
@@ -295,24 +316,63 @@ public static class RoadMesh
                 (float)(extent.Height - p.Y * scaleY)));
     }
 
-    /// <summary>Splits every segment so no piece is longer than the terrain can describe.</summary>
-    private static List<Vector2> Densify(List<Vector2> pts, double step)
+    /// <summary>
+    /// Splits every segment until a straight piece follows the ground closely enough.
+    ///
+    /// <para>A city block is flat and needs no vertices at all between its corners; a hairpin on
+    /// a hillside needs one every few metres. Asking the ground rather than assuming is what
+    /// tells them apart, and it is the difference between eighteen megabytes a tile and one.</para>
+    /// </summary>
+    private static List<Vector2> Densify(
+        List<Vector2> pts, double step, double longest, double tolerance,
+        Func<double, double, float?>? sample, double originX, double originY)
     {
         var result = new List<Vector2>();
         if (pts.Count == 0) return result;
         result.Add(pts[0]);
-        for (var i = 1; i < pts.Count; i++)
-        {
-            var a = pts[i - 1];
-            var b = pts[i];
-            var span = (b - a).Length();
-            var pieces = step > 0 ? (int)Math.Ceiling(span / step) : 1;
-            pieces = Math.Clamp(pieces, 1, MaxPointsPerLine);
-            for (var k = 1; k <= pieces; k++)
-                result.Add(Vector2.Lerp(a, b, (float)k / pieces));
-            if (result.Count > MaxPointsPerLine * 4) break;
-        }
+        for (var i = 1; i < pts.Count && result.Count < MaxPointsPerLine * 4; i++)
+            Split(result, pts[i - 1], pts[i], 0);
         return result;
+
+        void Split(List<Vector2> into, Vector2 a, Vector2 b, int depth)
+        {
+            var span = (b - a).Length();
+            if (depth < 12 && span > step && result.Count < MaxPointsPerLine * 4)
+            {
+                if (span > longest || Strays(a, b))
+                {
+                    var mid = Vector2.Lerp(a, b, 0.5f);
+                    Split(into, a, mid, depth + 1);
+                    Split(into, mid, b, depth + 1);
+                    return;
+                }
+            }
+            into.Add(b);
+        }
+
+        bool Strays(Vector2 a, Vector2 b)
+        {
+            if (sample is null) return false;           // flat ground: a straight road is straight
+            var ga = sample(originX + a.X, originY + a.Y);
+            var gb = sample(originX + b.X, originY + b.Y);
+            // Elevation that has not arrived says nothing about whether the road bends. Splitting
+            // on it would mesh the whole tile finely and then rebuild it anyway once it lands.
+            if (ga is null || gb is null) return false;
+
+            // Three probes, not one. A straight road down a constant slope needs no vertices in
+            // between, which is what makes this cheap; but a dip and a rise either side of the
+            // middle leave the midpoint exactly where a straight line would put it, and a single
+            // probe there would call the piece flat and drive the road through both.
+            for (var k = 1; k <= 3; k++)
+            {
+                var t = k * 0.25f;
+                var at = Vector2.Lerp(a, b, t);
+                var g = sample(originX + at.X, originY + at.Y);
+                if (g is null) continue;
+                if (Math.Abs(g.Value - (ga.Value + (gb.Value - ga.Value) * t)) > tolerance) return true;
+            }
+            return false;
+        }
     }
 
     /// <summary>
@@ -482,13 +542,14 @@ public static class RoadMesh
     }
 
     private static void FillRing(
-        MeshBuilder mesh, List<Vector2> ring, double step, double lift,
+        MeshBuilder mesh, List<Vector2> ring, double step, double longest, double tolerance,
+        Func<double, double, float?>? sample, double originX, double originY, double lift,
         Func<double, double, float> ground)
     {
         if (ring.Count < 3) return;
         var dense = new List<Vector2>(ring);
         if (dense.Count > 2 && dense[0] != dense[^1]) dense.Add(dense[0]);
-        var outline = Densify(dense, step);
+        var outline = Densify(dense, step, longest, tolerance, sample, originX, originY);
         if (outline.Count < 3) return;
         if (outline.Count > 2 && outline[0] == outline[^1]) outline.RemoveAt(outline.Count - 1);
         if (outline.Count < 3) return;

@@ -145,11 +145,24 @@ void Configure(TileRidgeEngine engine)
         {
             var source = BuildingSources.OpenFreeMapAsync(Ua).GetAwaiter().GetResult();
             if (source is not null) engine.SetBuildingSource(source.WithDiskCache());
-            engine.Camera.CenterX = manhattan.X;
-            engine.Camera.CenterY = manhattan.Y;
-            engine.Camera.Resolution = 0.4;
-            engine.Camera.Pitch = 60;
-            engine.Camera.Bearing = 25;
+        }
+        // Its own camera, and only when --scene has not already set one. Every check in the
+        // scene mode is calibrated against the view that mode sets up — the reflection and the
+        // night comparison both read the glass of particular towers — so moving it breaks them.
+        // Run --roads on its own to see the roads; run it with --scene to prove they do not
+        // disturb anything else.
+        if (!scene)
+        {
+            // South Beach rather than Midtown. Manhattan at this range is roofs and walls with
+            // slivers of ground between them, and a comparison of two frames that contain almost
+            // no road agrees about roads by not having any. Here the street grid is most of the
+            // frame.
+            var southBeach = ToMercator(-80.1300, 25.7850);
+            engine.Camera.CenterX = southBeach.X;
+            engine.Camera.CenterY = southBeach.Y;
+            engine.Camera.Resolution = 0.40;
+            engine.Camera.Pitch = 45;
+            engine.Camera.Bearing = 0;
         }
         engine.Roads.Enabled = true;
         engine.Roads.MaxResolution = 4.0;
@@ -401,6 +414,9 @@ var vkPixels = new byte[Width * Height * 4];
     Console.WriteLine($"vulkan frame: {last}");
     vkDrawn = last.TilesDrawn;
     if (scene) Console.WriteLine($"  buildings {engine.BuildingTiles.BuildingCount} in {engine.BuildingTiles.ResidentTiles} tiles, markers {engine.Markers.Count}");
+    // Proof that there was something to compare: two frames with no roads in them agree
+    // perfectly and say nothing at all.
+    if (roads) Console.WriteLine($"  road surfaces drawn: {engine.BuildingTiles.RoadDraws().Count()}");
     // The optional features, on the backend that implements them natively.
     Console.WriteLine();
     Console.WriteLine("--- graphics-card switches ---");
@@ -552,7 +568,7 @@ var vkPixels = new byte[Width * Height * 4];
     // the light, and a draped one takes the slope of the hill with it. So moving the sun at
     // midnight does change it, which is right for an annotation and makes the midnight check
     // below say something it was not written to say. Measured: 1.6% of the frame.
-    if (context.SupportsRayQuery && !scene && !movers && !shapes)
+    if (context.SupportsRayQuery && !scene && !movers && !shapes && !roads)
     {
         Console.WriteLine();
         Console.WriteLine("--- ray-traced shadows ---");
