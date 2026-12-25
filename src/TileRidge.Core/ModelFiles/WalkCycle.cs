@@ -175,10 +175,17 @@ public sealed class WalkCycle
     /// Picks the two leg chains out of a skeleton by where its joints rest, not by what they
     /// are called.
     ///
-    /// <para>A leg joint is low and off to one side. The spine is as low as the hips but sits on
-    /// the centre line, and the arms are off to the side but are not low, so those two tests
-    /// together are enough and no naming convention is needed. Deepest first gives hip, knee,
-    /// ankle and toe in that order.</para>
+    /// <para>A leg joint is off to one side and is one of the ones nearest the floor. The spine
+    /// is as low as the hips but sits on the centre line, and the arms are off to the side but
+    /// are higher up than any of the legs, so taking the four lowest on each side gives the hip,
+    /// knee, ankle and toe and nothing else. No naming convention is needed.</para>
+    ///
+    /// <para>Taking everything below a fraction of the skeleton's height was tried first and is
+    /// wrong. The fraction has to be above the hip and below the hand, and on a figure with
+    /// ordinary proportions - hip at about half the stature, hand at hip height - there is no
+    /// such fraction. It appeared to work only because CesiumMan is short in the leg: its hips
+    /// sit at 52 per cent of its skeleton against the 58 per cent of a figure built to human
+    /// proportions, which a synthetic one promptly was, and its hips vanished.</para>
     ///
     /// <para>Checked against CesiumMan, whose joints are named helpfully enough to confirm the
     /// answer: this picks leg_joint_L_1, _L_2, _L_3 and _L_5 for the left and the matching four
@@ -196,27 +203,37 @@ public sealed class WalkCycle
         if (span <= 1e-4f)
             throw new InvalidDataException("The donor's skeleton is flat; it cannot be a figure.");
 
-        var lowEnough = floor + span * 0.55f;
         var offCentre = span * 0.02f;
 
-        var legs = Enumerable.Range(0, rest.Length)
-            .Where(i => rest[i].Z < lowEnough && Math.Abs(rest[i].X) > offCentre)
-            .ToList();
-
         // East is positive, and which side is which does not matter: a walk is symmetrical and
-        // the two chains only have to be told apart, not labelled.
-        var a = legs.Where(i => rest[i].X > 0).OrderByDescending(i => rest[i].Z).ToArray();
-        var b = legs.Where(i => rest[i].X < 0).OrderByDescending(i => rest[i].Z).ToArray();
+        // the two chains only have to be told apart, not labelled. Lowest first, because that is
+        // the end the picking is done from.
+        var a = Enumerable.Range(0, rest.Length)
+            .Where(i => rest[i].X > offCentre).OrderBy(i => rest[i].Z).ToArray();
+        var b = Enumerable.Range(0, rest.Length)
+            .Where(i => rest[i].X < -offCentre).OrderBy(i => rest[i].Z).ToArray();
 
         if (a.Length < 3 || b.Length < 3)
             throw new InvalidDataException(
-                $"The donor's skeleton does not have two legs of at least three joints "
+                $"The donor's skeleton does not have two sets of joints off the centre line "
               + $"(found {a.Length} and {b.Length}). Only a walking figure can lend a walk.");
 
         // Four is hip, knee, ankle and toe. More than that is a toe split into segments, and the
         // extra ones are past the end of anything a borrowed leg can use.
         var take = Math.Min(4, Math.Min(a.Length, b.Length));
-        return (a[..take], b[..take]);
+        var left = Enumerable.Reverse(a[..take]).ToArray();      // hip first, toe last
+        var right = Enumerable.Reverse(b[..take]).ToArray();
+
+        // A leg reaches most of the way up a figure. Anything shorter than a quarter of the
+        // skeleton is a foot split into joints, not a leg, and silently walking on it would give
+        // a figure that twitched its toes and stood still.
+        var reach = Math.Max(rest[left[0]].Z - rest[left[^1]].Z, rest[right[0]].Z - rest[right[^1]].Z);
+        if (reach < span * 0.25f)
+            throw new InvalidDataException(
+                $"The lowest joints either side of the donor's skeleton span only "
+              + $"{reach / span:P0} of it, which is a foot rather than a leg.");
+
+        return (left, right);
     }
 
     /// <summary>

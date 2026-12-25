@@ -71,8 +71,15 @@ internal sealed class Vehicle
     /// <summary>Degrees it has spun away from the road, which a crash winds up and friction unwinds.</summary>
     public double Spin;
 
-    /// <summary>Where along the route it is braking to a halt, or null if it is not.</summary>
-    public double? StopAt;
+    /// <summary>
+    /// How much further it has to go before it stops, or null if it is not stopping.
+    ///
+    /// A distance left rather than a place to stop at, because the place would have to be
+    /// compared against a position that wraps round the loop. Written as a position, a police
+    /// car whose target had wrapped past the route's start read a negative distance and was
+    /// teleported onto its mark.
+    /// </summary>
+    public double? StopIn;
 
     public double X, Y, Heading;
 }
@@ -155,7 +162,16 @@ internal sealed class Chase
 
     /// <summary>How far each of the three has run, in metres along the route.</summary>
     private double _runnerAlong, _officerAlong1, _officerAlong2;
-    private double _runnerSide;
+
+    /// <summary>Where each of them got out, and the pavement they are heading for.</summary>
+    private double _fromSide, _toSide, _officerFrom1, _officerFrom2;
+
+    /// <summary>How long it takes them to get from the car door across to the pavement.</summary>
+    private const double OutOfTheCar = 1.5;
+
+    /// <summary>Where someone who got out at <paramref name="from"/> is by now.</summary>
+    private double Sideways(double from) =>
+        from + (_toSide - from) * Math.Clamp(_actSeconds / OutOfTheCar, 0, 1);
 
     /// <summary>
     /// Metres a second on foot. About six is a fit man running, which is what both of these are.
@@ -199,8 +215,12 @@ internal sealed class Chase
         // The ones being chased, then the ones doing the chasing, a little way back.
         _vehicles.Add(new Vehicle { Id = "runner-1", Mesh = meshes.SportsCarA, Speed = 23, Offset = -2.2, Along = 0, Runner = true });
         _vehicles.Add(new Vehicle { Id = "runner-2", Mesh = meshes.SportsCarB, Speed = 23, Offset = 2.2, Along = 14, Runner = true });
-        _vehicles.Add(new Vehicle { Id = "police-1", Mesh = meshes.PoliceCar, Speed = 22.4, Offset = -2.2, Along = -38 });
-        _vehicles.Add(new Vehicle { Id = "police-2", Mesh = meshes.PoliceCar, Speed = 22.4, Offset = 2.2, Along = -54 });
+        // The police keep station rather than trailing off. They used to run half a metre a
+        // second slower, which over two minutes put them seventy metres back - so a crash late
+        // in a session had its officers getting out of cars that were still coming, a long way
+        // behind a man they could never see.
+        _vehicles.Add(new Vehicle { Id = "police-1", Mesh = meshes.PoliceCar, Speed = 23, Offset = -2.2, Along = -38 });
+        _vehicles.Add(new Vehicle { Id = "police-2", Mesh = meshes.PoliceCar, Speed = 23, Offset = 2.2, Along = -54 });
         foreach (var v in _vehicles)
         {
             v.Along = (v.Along + _routeLength) % _routeLength;
@@ -293,7 +313,7 @@ internal sealed class Chase
         {
             if (_act == Act.Pursuit && _runnerSlot >= 0)
             {
-                var (x, y, heading) = Follow(_runnerAlong, _runnerSide);
+                var (x, y, heading) = Follow(_runnerAlong, Sideways(_fromSide));
                 return (x, y, heading, "the driver, on foot");
             }
             var v = Lead;
@@ -325,15 +345,21 @@ internal sealed class Chase
         _wreck = car;
         _act = Act.Crash;
         _actSeconds = 0;
-        // Off the centre line and into the kerb, which is where a car that has lost it ends up.
-        car.StopAt = car.Along + 34;
-        // Far enough back not to drive through it, close enough that the two who get out are in
-        // the same shot as the man they are chasing. Twelve and twenty metres: at thirty the
-        // officers are a pair of specks behind the camera for the whole chase.
+        const double slide = 34;
+        car.StopIn = slide;
+
+        // Where the police pull up. Worked out as the distance each of them still has to run,
+        // measured the way round the loop they are actually going, so pressing the button after
+        // the cars have been round a few times gives the same picture as pressing it at once.
+        //
+        // Twelve and twenty metres back: far enough not to drive through the wreck, close enough
+        // that the two who get out are in the same shot as the man they are chasing. At thirty
+        // they are a pair of specks behind the camera for the whole chase.
         var behind = 12.0;
         foreach (var police in _vehicles.Where(v => !v.Runner))
         {
-            police.StopAt = car.Along + 34 - behind;
+            var ahead = ((car.Along + slide - police.Along) % _routeLength + _routeLength) % _routeLength;
+            police.StopIn = Math.Max(2, ahead - behind);
             behind += 8;
         }
         // The camera goes to the car that is about to spin, wherever it was.
@@ -348,9 +374,9 @@ internal sealed class Chase
         _wreck = null;
         foreach (var v in _vehicles)
         {
-            v.StopAt = null;
+            v.StopIn = null;
             v.Spin = 0;
-            v.Speed = v.Runner ? 23 : 22.4;
+            v.Speed = 23;
         }
         _focus = 0;
     }
@@ -373,17 +399,25 @@ internal sealed class Chase
                 _models.MoveTo(v.Id, v.X, v.Y, v.Heading + v.Spin, groundMetres: _ground);
             }
 
-        // The wreck has stopped turning over: everybody out.
-        if (_act == Act.Crash && _wreck is { } w && w.Speed < 0.4 && _actSeconds > 1.2)
+        // Everybody out - but only once every car has actually stopped. Going on the wreck alone
+        // had the officers stepping out of police cars that were still doing twenty.
+        if (_act == Act.Crash && _wreck is { } w && _runnerSlot >= 0
+            && _vehicles.All(v => v.StopIn is null || v.Speed <= 0.02))
         {
             _act = Act.Pursuit;
             _actSeconds = 0;
-            // Out of the car and straight for the pavement, on the side the car slid towards.
-            _runnerAlong = w.Along + 2;
-            _runnerSide = w.Offset < 0 ? -12 : 12;
             var police = _vehicles.Where(v => !v.Runner).ToList();
-            _officerAlong1 = police.Count > 0 ? police[0].Along : w.Along - 16;
-            _officerAlong2 = police.Count > 1 ? police[1].Along : w.Along - 27;
+
+            // Each of them starts at the door of their own car, and takes a second and a half to
+            // get across to the pavement. Starting them all on the kerb had three men appear out
+            // of thin air twelve metres from the cars they were supposed to be getting out of.
+            _runnerAlong = w.Along;
+            _fromSide = w.Offset;
+            _toSide = w.Offset < 0 ? -12 : 12;
+            _officerAlong1 = police.Count > 0 ? police[0].Along : w.Along - 12;
+            _officerAlong2 = police.Count > 1 ? police[1].Along : w.Along - 20;
+            _officerFrom1 = police.Count > 0 ? police[0].Offset : _toSide;
+            _officerFrom2 = police.Count > 1 ? police[1].Offset : _toSide;
         }
 
         if (_act == Act.Pursuit)
@@ -391,6 +425,9 @@ internal sealed class Chase
             _runnerAlong += RunSpeed * seconds;
             _officerAlong1 += OfficerSpeed * seconds;
             _officerAlong2 += OfficerSpeed * seconds;
+            // Close on him, but do not run through him.
+            _officerAlong1 = Math.Min(_officerAlong1, _runnerAlong - 2.2);
+            _officerAlong2 = Math.Min(_officerAlong2, _runnerAlong - 4.4);
         }
 
         if (_walkerSets.Count > 0) { AdvanceWalkers(seconds); return; }
@@ -479,11 +516,11 @@ internal sealed class Chase
         if (_act == Act.Pursuit)
         {
             if (_runnerSet >= 0)
-                used[_runnerSet] = Afoot(_runnerSet, _runnerSlot, _runnerAlong, _runnerSide, 1.0f);
+                used[_runnerSet] = Afoot(_runnerSet, _runnerSlot, _runnerAlong, Sideways(_fromSide), 1.0f);
             if (_officerSet >= 0)
             {
-                Afoot(_officerSet, _officerSlot, _officerAlong1, _runnerSide * 0.92, 1.02f);
-                used[_officerSet] = Afoot(_officerSet, _officerSlot + 1, _officerAlong2, _runnerSide * 1.08, 0.99f);
+                Afoot(_officerSet, _officerSlot, _officerAlong1, Sideways(_officerFrom1) * 0.92, 1.02f);
+                used[_officerSet] = Afoot(_officerSet, _officerSlot + 1, _officerAlong2, Sideways(_officerFrom2) * 1.08, 0.99f);
             }
         }
 
@@ -528,26 +565,23 @@ internal sealed class Chase
     /// </summary>
     private void Drive(Vehicle v, double seconds)
     {
-        if (v.StopAt is { } stop)
+        if (v.StopIn is { } left)
         {
-            var left = stop - v.Along;
-            if (left <= 0.05)
-            {
-                v.Speed = 0;
-                v.Along = stop;
-            }
+            if (left <= 0.02) v.Speed = 0;
             else
             {
                 // Stopping distance, turned round: the speed that would just reach the mark.
-                var wanted = Math.Sqrt(Math.Max(0, 2 * Decel * left));
+                var wanted = Math.Sqrt(2 * Decel * left);
                 v.Speed = Math.Min(v.Speed, wanted);
-                v.Along += v.Speed * seconds;
+                var step = Math.Min(v.Speed * seconds, left);
+                v.Along = (v.Along + step) % _routeLength;
+                v.StopIn = left - step;
             }
             if (v == _wreck)
             {
-                // Over three quarters of a turn by the time it stops, fastest at the start.
-                var spinning = 420 * (v.Speed / 23.0);
-                v.Spin += spinning * seconds;
+                // Two and a half turns by the time it stops, fastest while it is still moving,
+                // which is when a car that has lost traction does spin fastest.
+                v.Spin += 620 * (v.Speed / 23.0) * seconds;
             }
             return;
         }

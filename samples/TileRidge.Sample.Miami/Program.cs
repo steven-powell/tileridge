@@ -79,6 +79,7 @@ class App : Application
         "\"Low Poly Nature\" by vinish.dev (https://vinish.dev/free-3d-models/low-poly-nature/), CC BY 4.0";
 
     private TextBlock? _walkCredit;
+    private TextBlock? _treeCredit;
     private string _treeSource = "built-in shapes";
     private Chase? _chase;
     private DispatcherTimer? _clock;
@@ -114,6 +115,16 @@ class App : Application
             Text = "Walk cycle: CesiumMan \u00a9 Cesium, CC BY 4.0",
         };
 
+        // The tree pack asks for a credit too, and CC BY makes that a condition of using it.
+        var treeCredit = new TextBlock
+        {
+            Foreground = new SolidColorBrush(Color.FromArgb(190, 255, 255, 255)),
+            FontSize = 10,
+            Margin = new Thickness(10, 0, 10, 8),
+            IsVisible = false,
+            Text = "Trees: " + TreeCredit,
+        };
+
         var overlay = new StackPanel
         {
             Orientation = global::Avalonia.Layout.Orientation.Vertical,
@@ -121,10 +132,11 @@ class App : Application
             HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Stretch,
             Background = new SolidColorBrush(Color.FromArgb(120, 0, 0, 0)),
             IsHitTestVisible = false,
-            Children = { _status, credit, walkCredit },
+            Children = { _status, credit, walkCredit, treeCredit },
         };
 
         _walkCredit = walkCredit;
+        _treeCredit = treeCredit;
 
         // The buttons.
         //
@@ -248,6 +260,7 @@ class App : Application
             {
                 engine.Trees.Models = TreeModelSet.FromFiles(trees, attribution: TreeCredit);
                 _treeSource = Path.GetFileName(trees.TrimEnd(Path.DirectorySeparatorChar));
+                if (_treeCredit is not null) _treeCredit.IsVisible = true;
             }
             catch (Exception)
             {
