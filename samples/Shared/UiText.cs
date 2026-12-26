@@ -161,6 +161,10 @@ public static class UiText
         "A pavement on each side of the classes that usually have one. Not on a motorway, a trunk "
         + "road or a service lane, which do not.";
 
+    public const string StopLinesTip =
+        "A bar painted across each approach to a junction. A junction is a node two different "
+        + "roads share, so a way that merely changes its name mid-block is painted through.";
+
     public const string FetchCityTip =
         "Asks OpenStreetMap, through Overpass, for the buildings and streets in this view, and "
         + "replaces the baked district with them.\n\n"

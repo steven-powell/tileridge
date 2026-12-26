@@ -644,6 +644,14 @@ public sealed class MapSamplePanel
             IsEnabled = false,
         };
         ToolTip.SetTip(pavementsCheck, UiText.PavementsTip);
+        var stopLinesCheck = new CheckBox
+        {
+            Content = "Stop lines at junctions",
+            IsChecked = true,
+            Foreground = Brushes.White,
+            IsEnabled = false,
+        };
+        ToolTip.SetTip(stopLinesCheck, UiText.StopLinesTip);
 
         roadGeometry.IsCheckedChanged += (_, _) =>
         {
@@ -651,6 +659,7 @@ public sealed class MapSamplePanel
             _map.Engine.Roads.Enabled = on;
             markingsCheck.IsEnabled = on;
             pavementsCheck.IsEnabled = on;
+            stopLinesCheck.IsEnabled = on;
             _map.FocusMap();
         };
         markingsCheck.IsCheckedChanged += (_, _) =>
@@ -663,12 +672,18 @@ public sealed class MapSamplePanel
             _map.Engine.Roads.Pavements = pavementsCheck.IsChecked == true;
             _map.FocusMap();
         };
+        stopLinesCheck.IsCheckedChanged += (_, _) =>
+        {
+            _map.Engine.Roads.StopLines = stopLinesCheck.IsChecked == true;
+            _map.FocusMap();
+        };
 
         panel.Add(Header("Roads on the ground"));
         panel.Add(roadGeometry);
         panel.Add(roadGeometryNote);
         panel.Add(markingsCheck);
         panel.Add(pavementsCheck);
+        panel.Add(stopLinesCheck);
 
         // ---- fetch this view from OpenStreetMap ----------------------------
         //

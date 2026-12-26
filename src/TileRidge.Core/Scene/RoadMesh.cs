@@ -295,21 +295,21 @@ public static class RoadMesh
         var path = Resample(dense);
         if (path is null) return null;
 
-        // The height of the whole ribbon at each station: the highest of the centreline and the
-        // two edges of the widest band this road will draw. Highest, not the centre's, because a
-        // road laid across a slope is flat and sits on the hillside rather than cut into it; the
-        // centre's height would bury the uphill kerb by half the width times the cross slope.
+        // The ground at each edge of the ribbon, at each station. Every band of this road then
+        // reads its height off the straight line between those two, so they are all exactly
+        // parallel and the road still lies along the slope it crosses.
+        var edge = Math.Max(edgeUnits, 0);
         for (var i = 0; i < path.Length; i++)
         {
             var at = path[i];
-            var h = ground(at.Point.X, at.Point.Y);
-            if (edgeUnits > 0)
+            var l = edge > 0 ? Offset(at, edge) : at.Point;
+            var r = edge > 0 ? Offset(at, -edge) : at.Point;
+            path[i] = at with
             {
-                var l = Offset(at, edgeUnits);
-                var r = Offset(at, -edgeUnits);
-                h = Math.Max(h, Math.Max(ground(l.X, l.Y), ground(r.X, r.Y)));
-            }
-            path[i] = at with { Ground = h };
+                GroundLeft = ground(l.X, l.Y),
+                GroundRight = ground(r.X, r.Y),
+                Edge = edge,
+            };
         }
         return path;
     }
@@ -538,21 +538,37 @@ public static class RoadMesh
     /// </summary>
     /// <summary>
     /// One station along a road's centreline: where it is, which way is sideways, how far along
-    /// it is, and how high the ground under the whole ribbon is there.
+    /// it is, and how high the ground is at each edge of the whole ribbon there.
     /// </summary>
-    /// <param name="Ground">
-    /// The one height every surface of this road stands on at this station -- asphalt, pavement
-    /// and paint alike -- so that the centimetre each is lifted by is the whole of the difference
-    /// between them.
+    /// <param name="GroundLeft">The ground at <paramref name="Edge"/> to the left.</param>
+    /// <param name="GroundRight">The ground at <paramref name="Edge"/> to the right.</param>
+    /// <param name="Edge">
+    /// How far out those two heights were taken, in map units: as far as this road draws
+    /// anything, so every band of it lands between them.
     ///
-    /// <para>Letting each band sample the terrain at its own corners instead is what buried the
-    /// paint. A band is a chord between stations and the ground is allowed to lie up to
-    /// <see cref="FloatToleranceMetres"/> below it before the line is split; a marking cut from
-    /// the middle of that chord sampled the true ground and came out a quarter of a metre under
-    /// the asphalt it was painted on. Measured at the Miami chase camera, turning the terrain on
-    /// left an eighth of the paint showing.</para>
+    /// <para>Two heights and a straight line between them, rather than a height each band
+    /// samples for itself. A band is a chord between stations, and the ground is allowed to lie
+    /// a third of a metre below it before the line is split, so a marking cut from the middle of
+    /// that chord and sampled against the true ground came out inside the asphalt it was painted
+    /// on: over a 0.28 m dip, 21 strokes in 39. Interpolating from the same two heights makes
+    /// the centimetre each band is lifted by the whole of the difference between them.</para>
+    ///
+    /// <para>The two edges rather than one centre, which was tried and is worse: a road laid
+    /// across a hillside is not level, and holding it level lifts it off the slope. On Lombard
+    /// Street it floated the asphalt two metres clear of the ground it is cut into.</para>
     /// </param>
-    private readonly record struct Along(Vector2 Point, Vector2 Side, double Length, float Ground);
+    private readonly record struct Along(
+        Vector2 Point, Vector2 Side, double Length,
+        float GroundLeft, float GroundRight, double Edge)
+    {
+        /// <summary>The ribbon's height at a sideways offset, across the straight between its edges.</summary>
+        public float GroundAt(double offset)
+        {
+            if (Edge <= 0) return GroundLeft;
+            var t = (float)Math.Clamp((offset + Edge) / (Edge * 2), 0, 1);
+            return GroundRight + (GroundLeft - GroundRight) * t;
+        }
+    }
 
     private static Along[]? Resample(List<Vector2> dense)
     {
@@ -569,7 +585,7 @@ public static class RoadMesh
             if (len < 1e-9f) d = new Vector2(1, 0);
             else d /= len;
             if (i > 0) travelled += (dense[i] - dense[i - 1]).Length();
-            result[i] = new Along(dense[i], new Vector2(-d.Y, d.X), travelled, 0f);
+            result[i] = new Along(dense[i], new Vector2(-d.Y, d.X), travelled, 0f, 0f, 0);
         }
         return result[^1].Length <= 0 ? null : result;
     }
@@ -689,7 +705,9 @@ public static class RoadMesh
         Vector2.Lerp(a.Point, b.Point, t),
         Vector2.Normalize(Vector2.Lerp(a.Side, b.Side, t)) is var s && float.IsFinite(s.X) ? s : a.Side,
         a.Length + (b.Length - a.Length) * t,
-        a.Ground + (b.Ground - a.Ground) * t);
+        a.GroundLeft + (b.GroundLeft - a.GroundLeft) * t,
+        a.GroundRight + (b.GroundRight - a.GroundRight) * t,
+        a.Edge);
 
     private static void Quad(
         MeshBuilder mesh, in Along a, in Along b,
@@ -702,8 +720,14 @@ public static class RoadMesh
 
         // Left, right, right, left along the direction of travel: counter-clockwise seen from
         // above, which is the winding whose cross product points at the sky.
-        Triangle(mesh, al, a.Ground, ar, a.Ground, br, b.Ground, lift);
-        Triangle(mesh, al, a.Ground, br, b.Ground, bl, b.Ground, lift);
+        // Each corner's height read off its own road's straight between its own edges, so the
+        // asphalt, the kerb and the paint all lie on one surface however the ground tilts.
+        var gal = a.GroundAt(offset + half);
+        var gar = a.GroundAt(offset - half);
+        var gbl = b.GroundAt(offset + half);
+        var gbr = b.GroundAt(offset - half);
+        Triangle(mesh, al, gal, ar, gar, br, gbr, lift);
+        Triangle(mesh, al, gal, br, gbr, bl, gbl, lift);
     }
 
     private static Vector2 Offset(in Along a, double by) =>
@@ -822,7 +846,7 @@ public static class RoadMesh
         var l = centre + side * (float)reach;
         var r = centre - side * (float)reach;
         var t = ahead * (float)halfThickness;
-        var g = mid.Ground;
+        var g = mid.GroundAt(centreOffset);
         var z = (float)lift;
         // Counter-clockwise seen from above, the winding whose normal points at the sky.
         var a = l - t; var b = r - t; var c = r + t; var d = l + t;

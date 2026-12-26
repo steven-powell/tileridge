@@ -4008,8 +4008,9 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     failures += Check("and the surface is asphalt rather than whatever moved",
         asphaltAfter > asphaltBefore + 40_000, $"{asphaltBefore} -> {asphaltAfter} asphalt pixels");
     // Markings are thin lines on a wide road, so this is a small number by nature: Midtown from
-    // above reads 0.09% of the frame. What makes it a check rather than noise is the one below,
-    // which says where those pixels are. With the paint off this is 0.000% exactly.
+    // above reads 0.17% of the frame, and read 0.09% before residential streets were painted.
+    // What makes it a check rather than noise is the one below, which says where those pixels
+    // are. With the paint off this is 0.000% exactly.
     failures += Check("markings are painted",
         paintChange > 0.0004, $"{paintChange:P3} of the frame");
     failures += Check("and not so much of the frame that they are not markings",
