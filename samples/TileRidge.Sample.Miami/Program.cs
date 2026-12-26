@@ -87,6 +87,7 @@ class App : Application
     private TextBlock? _treeCredit;
     private string _treeSource = "built-in shapes";
     private string _pavementNote = "pavement not read yet";
+    private float _ground = 2f;
     private Chase? _chase;
     private DispatcherTimer? _clock;
     private DateTime _lastTick = DateTime.UtcNow;
@@ -321,6 +322,11 @@ class App : Application
         var crowd = int.TryParse(Environment.GetEnvironmentVariable("TILERIDGE_MIAMI_CROWD"), out var n)
                   ? Math.Clamp(n, 0, 20_000) : 700;
         _chase = new Chase(engine.PlacedModels, engine.Instances, meshes, ground, crowd);
+        _ground = ground;
+
+        // The light bars on the police cars. Four lights is every one the shaders carry, which
+        // is exactly a red and a blue on each of two cars.
+        engine.Lights.Enabled = true;
 
         // Buildings come from a service whose address has to be asked for, so this is the one
         // thing that cannot be set up before the window opens.
@@ -393,6 +399,7 @@ class App : Application
 
         // The camera goes in so the crowd can be drawn only where it can be seen.
         _chase.Advance(delta, _map.Camera.CenterX, _map.Camera.CenterY);
+        _chase.UpdateLights(_map.Engine.Lights, _ground);
 
         var (leadX, leadY, leadHeading, what) = _chase.Focus;
         var lead = (X: leadX, Y: leadY, Heading: leadHeading);
@@ -467,6 +474,7 @@ class App : Application
           + $"facades {engine.Gpu.BuildingFacades:F1}  glass {engine.Gpu.Reflections:F1}  "
           + $"ray shadows {engine.Gpu.RayTracedShadows:F1}  —  {engine.TreeCount} trees ({_treeSource})"
           + $"  —  {_pavementNote}"
+          + $"\n{_chase.Lead.Id} at {_chase.Lead.Speed * 3.6:F0} km/h  —  {_chase.Driving}"
           + $"\n{Story(what)}"
           + (_following ? "   —  L free the camera, C next car, X crash"
                         : "   —  camera free: drag to look around, L to lock back on");

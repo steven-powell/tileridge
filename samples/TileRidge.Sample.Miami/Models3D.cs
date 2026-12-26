@@ -32,8 +32,15 @@ internal sealed class Models3D
     /// <summary>
     /// The figures the crowd is made of. More than one because a street of seven hundred
     /// identical men in the same suit reads as a mistake rather than as a crowd.
+    ///
+    /// <para>Civilians only. The uniformed figure is held back for the two officers who get out
+    /// of the police cars: a pavement where every third person is a policeman is not a
+    /// pavement.</para>
     /// </summary>
     public required IReadOnlyList<ModelMesh> People { get; init; }
+
+    /// <summary>Which of <see cref="Walkers"/> is in uniform, or -1 if none of them is.</summary>
+    public required int OfficerWalker { get; init; }
 
     /// <summary>
     /// The dressed figures above, lent a walk, or empty if the folder had nothing to lend one
@@ -103,8 +110,14 @@ internal sealed class Models3D
         {
             Read("man-in-business-suit.glb", 1.79, colours: 6),
             Read("realistic-man.glb", 1.83, colours: 6),
-            Read("police-officer-character.glb", 1.86, colours: 6),
         }.Where(m => m is not null).Select(m => m!).ToList();
+
+        // The one in uniform, kept out of the crowd and used only for the officers who get out
+        // of the police cars.
+        var officer = Read("police-officer-character.glb", 1.86, colours: 6);
+        // Every figure that gets a walk: the civilians, then the officer last, so the index of
+        // the uniformed one is known without searching by file name.
+        var figures = officer is null ? people : [.. people, officer];
 
 
         // The walk, borrowed.
@@ -122,7 +135,7 @@ internal sealed class Models3D
             try
             {
                 var cycle = WalkCycle.FromFile(donorFile);
-                foreach (var figure in people)
+                foreach (var figure in figures)
                 {
                     var measure = ModelAnimation.MeasureFigure(figure);
                     walkers.Add(new Walker(
@@ -137,7 +150,7 @@ internal sealed class Models3D
             }
         }
 
-        var found = new[] { red, blue, police }.Count(m => m is not null) + people.Count;
+        var found = new[] { red, blue, police, officer }.Count(m => m is not null) + people.Count;
         const int wanted = 6;
 
         return new Models3D
@@ -146,6 +159,7 @@ internal sealed class Models3D
             SportsCarB = blue ?? built.SportsCarB,
             PoliceCar = police ?? built.PoliceCar,
             People = people.Count > 0 ? people : built.People,
+            OfficerWalker = officer is not null && walkers.Count == figures.Count ? walkers.Count - 1 : -1,
             Walkers = walkers,
             Source = (found == wanted ? $"models from {folder}"
                    : found == 0 ? "built-in shapes (no models found)"
@@ -165,6 +179,7 @@ internal sealed class Models3D
         People = [Figure(new ShapeColour(0.25f, 0.27f, 0.34f)),
                   Figure(new ShapeColour(0.42f, 0.33f, 0.30f)),
                   Figure(new ShapeColour(0.20f, 0.33f, 0.40f))],
+        OfficerWalker = -1,
         Walkers = [],
         Source = source,
     };

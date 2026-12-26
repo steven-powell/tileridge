@@ -44,7 +44,12 @@ internal static class Places
         (-80.13115, 25.78322),
         (-80.13121, 25.78284),
         (-80.13143, 25.78178),
-        (-80.13174, 25.78040),
+        // Tenth Street is not the straight line of latitude it looks like on the imagery: its
+        // centreline drifts about twenty metres north towards the west end, and a straight leg
+        // between its two ends cuts the corner of the block and drives the cars through forty
+        // metres of hotel. These two are read off the centreline itself.
+        (-80.13174, 25.78057),
+        (-80.13120, 25.78048),
     ];
 }
 
@@ -205,6 +210,12 @@ internal sealed class Chase
     /// </summary>
     private const double RunStride = 1.9;
 
+    /// <summary>The fastest anybody goes on the straights, in metres per second. About 80 km/h.</summary>
+    private const double TopSpeed = 23.0;
+
+    /// <summary>What the road allows at each point of it.</summary>
+    private readonly SpeedProfile _speeds;
+
     public Chase(ModelLayer models, InstanceLayer instances, Models3D meshes, float groundMetres, int crowd)
     {
         _models = models;
@@ -222,6 +233,10 @@ internal sealed class Chase
             _legLengths[i] = Math.Sqrt(dx * dx + dy * dy) * metresPerUnit;
             _routeLength += _legLengths[i];
         }
+
+        // What the road allows, corner by corner. Worked out once and shared by every car: the
+        // police brake where the car in front braked because it is the corner that decides.
+        _speeds = new SpeedProfile(s => PointAt(s), _routeLength, metresPerUnit, TopSpeed);
 
         // The ones being chased, then the ones doing the chasing, a little way back.
         _vehicles.Add(new Vehicle { Id = "runner-1", Mesh = meshes.SportsCarA, Speed = 23, Offset = -2.2, Along = 0, Runner = true });
@@ -277,16 +292,21 @@ internal sealed class Chase
             // mix, and these are the same three figures either way.
             var walkers = meshes.Walkers;
             _crowdOf = new int[crowd];
-            for (var i = 0; i < crowd; i++) _crowdOf[i] = i % walkers.Count;
             _strideOf = new double[walkers.Count];
 
             // Who plays whom. The officers have to be the figure in uniform or the foot chase is
             // three men in jumpers; the driver is whoever is left, and the first of them will do.
-            _officerSet = walkers.ToList().FindIndex(w =>
-                w.Name.Contains("police", StringComparison.OrdinalIgnoreCase)
-             || w.Name.Contains("officer", StringComparison.OrdinalIgnoreCase));
-            if (_officerSet < 0) _officerSet = walkers.Count - 1;
+            _officerSet = meshes.OfficerWalker >= 0 && meshes.OfficerWalker < walkers.Count
+                ? meshes.OfficerWalker
+                : walkers.Count - 1;
             _runnerSet = Enumerable.Range(0, walkers.Count).FirstOrDefault(k => k != _officerSet);
+
+            // The crowd is civilians. The uniform is kept back for the two who get out of the
+            // police cars: a pavement where every third person is a policeman is not a pavement,
+            // and once the chase is on foot it is also three officers chasing one of themselves.
+            var civilians = Enumerable.Range(0, walkers.Count).Where(k => k != _officerSet).ToArray();
+            if (civilians.Length == 0) civilians = [.. Enumerable.Range(0, walkers.Count)];
+            for (var i = 0; i < crowd; i++) _crowdOf[i] = civilians[i % civilians.Length];
 
             for (var k = 0; k < walkers.Count; k++)
             {
@@ -314,6 +334,64 @@ internal sealed class Chase
     }
 
     public IReadOnlyList<Vehicle> Vehicles => _vehicles;
+
+    /// <summary>
+    /// The flashing lights on the police cars, as lights on the map.
+    ///
+    /// <para>Four of them, which is every light the shaders have room for: a red and a blue on
+    /// each car. They alternate rather than both burning, because what reads as a police car at
+    /// a distance is not the colours but the beat.</para>
+    ///
+    /// <para>Lamps rather than spots -- the whole 360 degrees -- so the colour falls on the road
+    /// under the car and up the fronts of the buildings either side, which is what a light bar
+    /// does to a street. A spot would paint one wall and leave the rest of it dark.</para>
+    /// </summary>
+    public void UpdateLights(MapLightSet lights, double groundMetres)
+    {
+        var police = _vehicles.Where(v => !v.Runner).Take(2).ToList();
+        var wanted = police.Count * 2;
+        while (lights.Count > wanted) { lights.Clear(); break; }
+        while (lights.Count < wanted) if (!lights.Add(default)) break;
+        if (lights.Count < wanted) return;
+
+        // Two beats a second, the two cars half a beat apart so the street never goes quiet.
+        for (var i = 0; i < police.Count; i++)
+        {
+            var v = police[i];
+            var beat = _lightClock * BeatsPerSecond + i * 0.5;
+            var redOn = (beat % 1.0) < 0.5;
+            // A real bar double-flashes rather than holding each colour for half a beat.
+            var flash = Math.Abs(Math.Sin(beat * Math.Tau * 2));
+            for (var k = 0; k < 2; k++)
+            {
+                var red = k == 0;
+                var lit = red == redOn ? 0.35 + 0.65 * flash : 0.0;
+                lights.Set(i * 2 + k, new MapLight(
+                    v.X, v.Y,
+                    HeightMetres: 1.9,
+                    BearingDegrees: 0,
+                    TiltDegrees: 90,
+                    ConeDegrees: 360,
+                    RangeMetres: 18,
+                    Colour: red ? new ShapeColour(1.0f, 0.10f, 0.12f) : new ShapeColour(0.18f, 0.35f, 1.0f),
+                    // Measured on the sample's own street at its own sun: at this strength the
+                    // colour reaches the road and the first floor of the buildings and changes
+                    // about a third of the frame. At twice it, three quarters of the street is
+                    // tinted and six per cent of it is blown to white.
+                    Intensity: lit * 1.1,
+                    GroundMetres: groundMetres));
+            }
+        }
+    }
+
+    /// <summary>How many times a second each colour comes round.</summary>
+    private const double BeatsPerSecond = 2.0;
+
+    private double _lightClock;
+
+    /// <summary>What the road allows, for the line on screen.</summary>
+    public string Driving =>
+        $"{_speeds.TopSpeed * 3.6:F0} km/h on the straights, {_speeds.Slowest * 3.6:F0} through the tightest corner";
 
     /// <summary>What is going on: a chase, a crash, or a man running away from one.</summary>
     public Act Act => _act;
@@ -391,7 +469,7 @@ internal sealed class Chase
         {
             v.StopIn = null;
             v.Spin = 0;
-            v.Speed = 23;
+            v.Speed = _speeds.At(v.Along);
         }
         _focus = 0;
     }
@@ -409,6 +487,7 @@ internal sealed class Chase
         _camY = camY;
 
         if (_act != Act.Chase) _actSeconds += seconds;
+        _lightClock += seconds;
 
         // One notification for the lot, rather than one per car.
         using (_models.BeginUpdate())
@@ -627,7 +706,31 @@ internal sealed class Chase
             }
             return;
         }
+        // Drive to what the road allows a little way ahead, not to what it allows here: a driver
+        // brakes for the corner he can see, and the profile already guarantees the corner can be
+        // made from this speed. Looking only at the current point makes the braking start inside
+        // the corner, which is what an arcade game does and no driver does.
+        var lookahead = Math.Max(8.0, v.Speed * 1.1);
+        var allowed = Math.Min(_speeds.At(v.Along), _speeds.At(v.Along + lookahead));
+
+        if (allowed > v.Speed)
+            v.Speed = Math.Min(allowed, v.Speed + SpeedProfile.Accelerate * seconds);
+        else
+            v.Speed = Math.Max(allowed, v.Speed - SpeedProfile.Brake * 1.6 * seconds);
+
         v.Along = (v.Along + v.Speed * seconds) % _routeLength;
+    }
+
+    /// <summary>Where a distance along the route is, in map units. For the speed profile.</summary>
+    private (double X, double Y) PointAt(double along)
+    {
+        var s = (along % _routeLength + _routeLength) % _routeLength;
+        var leg = 0;
+        while (leg < _legLengths.Length - 1 && s > _legLengths[leg]) { s -= _legLengths[leg]; leg++; }
+        var a = _route[leg];
+        var b = _route[(leg + 1) % _route.Length];
+        var t = _legLengths[leg] > 0 ? Math.Clamp(s / _legLengths[leg], 0, 1) : 0;
+        return (a.X + (b.X - a.X) * t, a.Y + (b.Y - a.Y) * t);
     }
 
     /// <summary>Metres a second a car loses while braking. A hard stop, not an emergency one.</summary>
