@@ -322,11 +322,12 @@ Widths are rules, not readings — the schema publishes a class and a one-way fl
 width or sidewalk field — so a secondary road is eleven metres because secondary roads usually
 are. `WidthScale` and the colours are there for a city that is not like that.
 
-Every surface of one road stands on one height profile — asphalt, pavement and paint alike — so
-the centimetre each is lifted by is the whole of the difference between them, and paint cannot
-sink into the asphalt it is painted on where the road floats over a dip.
+Every surface of one road reads its height off the straight line between the two edges of that
+road's own ribbon — asphalt, pavement and paint alike — so the centimetre each is lifted by is
+the whole of the difference between them, and paint cannot sink into the asphalt it is painted
+on where the road floats over a dip. The road still lies along whatever slope it crosses.
 
-A tile costs about 26 ms to read and mesh in South Beach, off the thread that draws, for 1 to
+A tile costs about 20 ms to read and mesh in South Beach, off the thread that draws, for 1 to
 4 MB of geometry and four draws. Rough ground adds about a fifth: a road is split to follow the
 terrain only where the terrain bends.
 
