@@ -95,8 +95,15 @@ public static class RoadMesh
     /// <summary>How many of those the coarse walk takes in one stride before narrowing down.</summary>
     private const int CoarseProbes = 6;
 
-    /// <summary>Halvings used to find the kerb once a stride has stepped over it.</summary>
-    private const int BisectSteps = 3;
+    /// <summary>
+    /// Halvings used to find the kerb once a stride has stepped over it.
+    ///
+    /// Five, not three: a stride is six metres, so three halvings leave the pavement up to
+    /// seventy-five centimetres short of the asphalt and a sliver of bare ground showing at the
+    /// corner of every junction. Five bring that under twenty centimetres, for two more distance
+    /// tests at each kerb and nothing at all along the rest of the road.
+    /// </summary>
+    private const int BisectSteps = 5;
 
     /// <summary>How thick a stop line is painted, in metres. Wider than a lane line, as in life.</summary>
     private const double StopLineWidthMetres = 0.5;
