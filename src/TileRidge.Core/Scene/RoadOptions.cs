@@ -109,6 +109,16 @@ public sealed class RoadOptions
     public double PavementWidthMetres { get; set; } = 2.4;
 
     /// <summary>
+    /// Paint a stop line across each approach to a junction. On by default.
+    ///
+    /// <para>What a city grid actually shows from above: lane lines run the length of the
+    /// avenues, and every side street is marked where it meets one. Drawn only where two
+    /// different roads really share a node, so a way that merely changes its name mid-block gets
+    /// nothing.</para>
+    /// </summary>
+    public bool StopLines { get; set; } = true;
+
+    /// <summary>
     /// Worn asphalt. Lighter than asphalt measures, because these surfaces face straight up and a
     /// sun anywhere but overhead barely grazes them: at a true albedo the roads come out black.
     /// </summary>
@@ -160,6 +170,21 @@ public sealed class RoadOptions
     /// </summary>
     public static bool HasPavement(RoadClass klass) => klass
         is RoadClass.Primary or RoadClass.Secondary or RoadClass.Tertiary or RoadClass.Minor;
+
+    /// <summary>
+    /// Whether a class carries painted lane markings.
+    ///
+    /// <para>Everything a car drives on and that is wide enough for two lanes. A residential
+    /// street is in: it was out, and in a city grid where almost every street is one of these
+    /// that left ninety-odd per cent of the roads unpainted and the map looking unfinished.
+    /// Measured on one South Beach tile, the old rule painted 50 of 778 roads.</para>
+    ///
+    /// <para>A service road -- the lane behind the shops, the aisle of a car park -- stays out,
+    /// and so do tracks. Neither is painted in life.</para>
+    /// </summary>
+    public static bool IsMarked(RoadClass klass) => klass
+        is RoadClass.Motorway or RoadClass.Trunk or RoadClass.Primary or RoadClass.Secondary
+        or RoadClass.Tertiary or RoadClass.Minor;
 
     /// <summary>
     /// Where the carriageway ends and the pavement begins, in metres from the centreline.

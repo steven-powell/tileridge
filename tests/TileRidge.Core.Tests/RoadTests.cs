@@ -41,6 +41,17 @@ public class RoadTests
             yield return (band.Vertices[i], band.Vertices[i + 1], band.Vertices[i + 2], band.Vertices[i + 5]);
     }
 
+    /// <summary>
+    /// Each vertex with the height a viewer sees: the vertex's own z plus the ground channel,
+    /// which is what the shader adds before it draws.
+    /// </summary>
+    private static IEnumerable<(float X, float Y, float Surface)> Surfaces(RoadBand band)
+    {
+        for (var i = 0; i + MeshBuilder.Stride <= band.Vertices.Length; i += MeshBuilder.Stride)
+            yield return (band.Vertices[i], band.Vertices[i + 1],
+                          band.Vertices[i + 2] + band.Vertices[i + 6]);
+    }
+
     [Fact]
     public void A_road_is_drawn_as_wide_as_its_class_says()
     {
@@ -133,21 +144,143 @@ public class RoadTests
     }
 
     [Fact]
-    public void A_residential_street_carries_no_paint()
+    public void Paint_stays_on_top_of_the_asphalt_where_the_road_floats_over_a_dip()
     {
+        // The surfaces are stacked a centimetre apart, and that only means anything if they all
+        // stand on the same ground. A road is a chord between its stations and the ground may lie
+        // up to the float tolerance below it before the line is split; letting the paint sample
+        // the true ground instead put it a quarter of a metre inside the asphalt it is painted
+        // on, over every dip shallow enough not to force a split.
+        //
+        // A dip of 0.28 m, just inside that tolerance, centred between the first two stations.
+        const double dipAt = 155.5, dipWidth = 30.0, dipDepth = -0.28;
+        float Ground(double x, double y)
+        {
+            var t = (x - dipAt) / dipWidth;
+            return (float)(dipDepth * Math.Exp(-t * t));
+        }
+
         var options = new RoadOptions { Enabled = true };
-        var bands = Build(options, Road(RoadClass.Minor));
-        Assert.DoesNotContain(bands, b => b.Colour == options.Marking);
+        var bands = RoadMesh.Build([Road(RoadClass.Secondary)], [], Tile(), 4096, options,
+                                   (x, y) => Ground(x, y), out _);
+        Assert.NotNull(bands);
+
+        // Every stroke of paint, against the asphalt directly under that stroke -- not against
+        // the asphalt anywhere else, which over a dip is a different height entirely.
+        var paint = Surfaces(Band(bands!, options.Marking))
+            .Where(v => Math.Abs(v.X - dipAt) < dipWidth).ToArray();
+        Assert.NotEmpty(paint);
+
+        var asphalt = Band(bands!, options.Carriageway);
+        var worst = 0.0f;
+        var buried = 0;
+        foreach (var v in paint)
+        {
+            var under = SurfaceAt(asphalt, v.X, v.Y);
+            if (under is not { } u) continue;
+            if (v.Surface <= u) { buried++; worst = Math.Max(worst, u - v.Surface); }
+        }
+        Assert.True(buried == 0,
+            $"{buried} of {paint.Length} strokes are inside the asphalt, the deepest by {worst:F3} m");
+    }
+
+    /// <summary>The height of a band's surface at a point, or null if the band is not there.</summary>
+    private static float? SurfaceAt(RoadBand band, float x, float y)
+    {
+        var v = band.Vertices;
+        for (var i = 0; i + 2 < band.Indices.Length; i += 3)
+        {
+            var a = (int)band.Indices[i] * MeshBuilder.Stride;
+            var b = (int)band.Indices[i + 1] * MeshBuilder.Stride;
+            var c = (int)band.Indices[i + 2] * MeshBuilder.Stride;
+            var den = (v[b + 1] - v[c + 1]) * (v[a] - v[c]) + (v[c] - v[b]) * (v[a + 1] - v[c + 1]);
+            if (Math.Abs(den) < 1e-9f) continue;
+            var w0 = ((v[b + 1] - v[c + 1]) * (x - v[c]) + (v[c] - v[b]) * (y - v[c + 1])) / den;
+            var w1 = ((v[c + 1] - v[a + 1]) * (x - v[c]) + (v[a] - v[c]) * (y - v[c + 1])) / den;
+            var w2 = 1 - w0 - w1;
+            if (w0 < -1e-4f || w1 < -1e-4f || w2 < -1e-4f) continue;
+            return w0 * (v[a + 2] + v[a + 6]) + w1 * (v[b + 2] + v[b + 6]) + w2 * (v[c + 2] + v[c + 6]);
+        }
+        return null;
     }
 
     [Fact]
-    public void Markings_stop_short_of_the_ends_of_a_way_where_the_junctions_are()
+    public void A_residential_street_carries_paint_and_a_service_road_does_not()
+    {
+        // Residential streets are most of a city grid. Leaving them bare left six roads in a
+        // hundred painted on a real South Beach tile, which is what a user saw and reported as
+        // the lines not showing. The lane behind the shops is still bare, as in life.
+        var options = new RoadOptions { Enabled = true };
+        Assert.Contains(Build(options, Road(RoadClass.Minor)), b => b.Colour == options.Marking);
+        Assert.DoesNotContain(Build(options, Road(RoadClass.Service)), b => b.Colour == options.Marking);
+    }
+
+    [Fact]
+    public void Markings_stop_short_of_a_junction_but_run_through_a_plain_end_of_a_way()
+    {
+        // A way ends at a junction, where no road is painted through, and also where its name
+        // changes, where painting through is exactly right. Only a node two different roads
+        // share is a junction.
+        var options = new RoadOptions { Enabled = true };
+
+        var alone = Build(options, Road(RoadClass.Secondary, x0: 1000, x1: 3000));
+        var free = Vertices(Band(alone, options.Marking)).Select(v => v.X).ToArray();
+        Assert.True(free.Min() < 1003, $"paint starts {free.Min() - 1000:F1} m in from an end no road shares");
+
+        // The same road, now met at x = 3000 by a side street that shares the node.
+        var joined = Build(options,
+            Road(RoadClass.Secondary, x0: 1000, x1: 3000),
+            new TileRoad(Line((3000, 2048), (3000, 3000)), RoadClass.Minor, false, false, false, 0));
+        // The main road's own centre line, which runs along y = 2048; everything else here --
+        // the side street's lane line and both stop bars -- is somewhere else.
+        var xs = Vertices(Band(joined, options.Marking))
+            .Where(v => Math.Abs(v.Y - 2048) < 0.2).Select(v => v.X).ToArray();
+        Assert.True(xs.Max() < 2997, $"paint ends {3000 - xs.Max():F1} m from the junction");
+    }
+
+    [Fact]
+    public void A_stop_line_is_painted_across_the_approach_to_a_junction()
     {
         var options = new RoadOptions { Enabled = true };
-        var bands = Build(options, Road(RoadClass.Secondary, x0: 1000, x1: 3000));
-        var xs = Vertices(Band(bands, options.Marking)).Select(v => v.X).ToArray();
-        Assert.True(xs.Min() > 1003, $"paint starts {xs.Min() - 1000:F1} m from the junction");
-        Assert.True(xs.Max() < 2997, $"paint ends {3000 - xs.Max():F1} m from the junction");
+        var joined = Build(options,
+            Road(RoadClass.Minor, x0: 1000, x1: 3000),
+            new TileRoad(Line((3000, 2048), (3000, 3000)), RoadClass.Secondary, false, false, false, 0));
+        // A bar runs across the road, so its paint spans a range of y at one x. The lane lines
+        // run along it and span one y over a range of x, which is how the two are told apart.
+        var paint = Vertices(Band(joined, options.Marking)).ToArray();
+        var nearJunction = paint.Where(v => v.X > 2990 - 6.6 && v.X < 2990 + 6.6).ToArray();
+        Assert.NotEmpty(nearJunction);
+        var spread = nearJunction.Max(v => v.Y) - nearJunction.Min(v => v.Y);
+        Assert.True(spread > 1.0, $"the paint at the junction spans only {spread:F2} m across the road");
+    }
+
+    [Fact]
+    public void No_stop_line_is_painted_where_a_way_merely_ends()
+    {
+        var options = new RoadOptions { Enabled = true };
+        var bands = Build(options, Road(RoadClass.Minor, x0: 1000, x1: 3000));
+        var paint = Vertices(Band(bands, options.Marking)).ToArray();
+        var nearEnd = paint.Where(v => v.X > 2990 - 6.6 && v.X < 2990 + 6.6).ToArray();
+        var spread = nearEnd.Length == 0 ? 0 : nearEnd.Max(v => v.Y) - nearEnd.Min(v => v.Y);
+        Assert.True(spread < 1.0, $"a bar {spread:F2} m across was painted where no road joins");
+    }
+
+    [Fact]
+    public void A_pavement_is_cut_where_another_road_runs_over_it()
+    {
+        // A way runs through the junctions it meets and so does its pavement, so without this
+        // every side street lays a pavement straight across the avenue it joins. A dual
+        // carriageway gets one down the middle of itself.
+        var options = new RoadOptions { Enabled = true };
+        var crossing = Build(options,
+            Road(RoadClass.Minor, y: 2048, x0: 100, x1: 4000),
+            new TileRoad(Line((2048, 100), (2048, 4000)), RoadClass.Secondary, false, false, false, 0));
+
+        // The minor street's pavements run at y = 2048 +/- (3.5 + 1.2); the secondary's asphalt
+        // covers x = 2048 +/- 5.5. Nothing of either pavement may land inside that.
+        foreach (var v in Vertices(Band(crossing, options.Pavement)))
+            Assert.False(Math.Abs(v.X - 2048) < 5.3 && Math.Abs(v.Y - 2048) > 3.6,
+                $"pavement at ({v.X:F0},{v.Y:F0}) is on the crossing road's asphalt");
     }
 
     [Fact]

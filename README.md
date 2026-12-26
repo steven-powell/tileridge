@@ -291,17 +291,25 @@ pixels at forty metres from the kerb, and geometry stays sharp however close the
 Best over aerial imagery, where the asphalt covers the photographed road; a basemap that draws
 its own roads keeps drawing them underneath.
 
-A street gets a pavement on each side; a motorway, a trunk road and a service lane do not.
-Two-way roads above a residential street get a dashed centre line, one-way roads get lane
-dividers instead — which is most of a city centre — and the fast classes get edge lines as well.
-Paint stops short of a junction. Footways, cycleways and steps are drawn where they are mapped,
-except where they run along a street, which is how most of Manhattan publishes its pavements.
+A street gets a pavement on each side; a motorway, a trunk road and a service lane do not. A
+pavement is cut wherever another road's asphalt runs over it, so a side street's kerb stops at
+the avenue it joins instead of being drawn straight across it.
+
+Everything a car drives on and that is wide enough for two lanes carries paint, residential
+streets included. Two-way roads get a dashed centre line, one-way roads get lane dividers instead
+— which is most of a city centre — and the fast classes get edge lines as well. Paint stops short
+of a junction, and a stop line is painted across each approach to one. A junction is a node two
+different roads share, so a way that merely changes its name mid-block is painted through.
+
+Footways, cycleways and steps are drawn where they are mapped, except where they run along a
+street, which is how most of Manhattan publishes its pavements.
 
 | | |
 |---|---|
 | `Roads.MaxResolution` | the coarsest view they are drawn in, in projected metres per pixel |
 | `Roads.Pavements` | a pavement beside the classes that usually have one |
 | `Roads.Markings` | centre lines, lane dividers and edge lines |
+| `Roads.StopLines` | a bar across each approach to a junction |
 | `Roads.Paths` | footways, cycleways and steps |
 | `Roads.PavedAreas` | plazas and bridge decks, which are polygons rather than lines; off |
 | `Roads.WidthScale` | every width multiplied, for a city wider than the rules assume |
@@ -314,9 +322,13 @@ Widths are rules, not readings — the schema publishes a class and a one-way fl
 width or sidewalk field — so a secondary road is eleven metres because secondary roads usually
 are. `WidthScale` and the colours are there for a city that is not like that.
 
-A tile costs about 8 ms to read and mesh in South Beach and 20 in Manhattan, off the thread that
-draws, for 1 to 4 MB of geometry and four draws. Rough ground roughly doubles it: a road is split
-to follow the terrain only where the terrain bends.
+Every surface of one road stands on one height profile — asphalt, pavement and paint alike — so
+the centimetre each is lifted by is the whole of the difference between them, and paint cannot
+sink into the asphalt it is painted on where the road floats over a dip.
+
+A tile costs about 26 ms to read and mesh in South Beach, off the thread that draws, for 1 to
+4 MB of geometry and four draws. Rough ground adds about a fifth: a road is split to follow the
+terrain only where the terrain bends.
 
 Elevated roads are draped on the ground beneath them and tunnels are not drawn. Turning roads on
 after a city has loaded rebuilds its tiles, as the roofs, the trees and the colouring do.

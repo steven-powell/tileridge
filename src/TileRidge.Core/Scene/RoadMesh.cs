@@ -89,6 +89,26 @@ public static class RoadMesh
     private const double DashMetres = 3.0;
     private const double GapMetres = 6.0;
     private const double TrimMetres = 7.0;
+    /// <summary>How closely a pavement's kerb is found against the asphalt beside it, in metres.</summary>
+    private const double PavementProbeMetres = 1.0;
+
+    /// <summary>How many of those the coarse walk takes in one stride before narrowing down.</summary>
+    private const int CoarseProbes = 6;
+
+    /// <summary>Halvings used to find the kerb once a stride has stepped over it.</summary>
+    private const int BisectSteps = 3;
+
+    /// <summary>How thick a stop line is painted, in metres. Wider than a lane line, as in life.</summary>
+    private const double StopLineWidthMetres = 0.5;
+
+    /// <summary>
+    /// How far back from the junction node the stop line sits, in metres.
+    ///
+    /// The node is the centre of the road being joined, not its kerb, so this has to clear half
+    /// of it. Six metres clears a side street and most of an avenue.
+    /// </summary>
+    private const double StopLineSetbackMetres = 6.0;
+
     private const double MarkingWidthMetres = 0.16;
 
     /// <summary>A traffic lane, for working out how many a one-way road has from its width.</summary>
@@ -120,6 +140,10 @@ public static class RoadMesh
         var scaleX = extent.Width / tileExtent;
         var scaleY = extent.Height / tileExtent;
         var step = StepMetres * unitsPerMetre;
+        // How finely the kerb is looked for where a pavement meets another road's asphalt. A
+        // metre, because this only decides where a run of pavement starts and stops: a hundred
+        // metres of clear pavement is still one run and still two triangles.
+        var probe = PavementProbeMetres * unitsPerMetre;
         var longest = MaxStraightMetres * unitsPerMetre;
         var tolerance = FloatToleranceMetres;
         var sink = SinkToleranceMetres;
@@ -147,7 +171,16 @@ public static class RoadMesh
         // mapped as footways in their own right — most of Manhattan — drawing both puts two grey
         // bands down every avenue with a stripe of bare imagery between them.
         var line = new List<Vector2>();
-        var paved = new PavedMask(extent, unitsPerMetre);
+        var paved = new PavedMask(extent, unitsPerMetre, 3.0);
+        // Where the asphalt is, at kerb width and nothing more, so a pavement can be cut out of
+        // the ground another road already covers. Tested exactly rather than through a grid of
+        // cells: a cell that rounds outwards eats the pavement beside every road, and the
+        // pavement is only a metre or two wider than the cell would be.
+        var asphalt = new AsphaltIndex(unitsPerMetre);
+        var junctions = JunctionNodes(roads, extent, scaleX, scaleY);
+        // Pavements wait for the second pass: a pavement is cut where another road's asphalt
+        // covers it, and the asphalt is not all laid until the first pass is done.
+        var pending = new List<(Along[] Path, double Total, double Half, double Width)>();
         foreach (var road in roads)
         {
             // A tunnel is under the ground this draws on. Drawing it on the surface puts a road
@@ -157,34 +190,49 @@ public static class RoadMesh
             var width = RoadOptions.WidthMetres(road.Class);
             if (width <= 0) continue;
 
+            var halfUnits0 = width * 0.5 * options.WidthScale * unitsPerMetre;
+            var pavementUnits = options.PavementWidthMetres * unitsPerMetre;
+            var builtEdge = halfUnits0
+                + (options.Pavements && RoadOptions.HasPavement(road.Class) ? pavementUnits : 0);
             var geometry = Trace(road.Line, extent, scaleX, scaleY, line, step, longest, tolerance, sink,
-                                 sample, originX, originY);
+                                 sample, originX, originY, builtEdge, Ground);
             if (geometry is null) continue;
             // How far the road runs, in map units. Not the number of points: the bands below are
             // cut from the line by arc length, and handing them a count draws the first few
             // metres of every road and nothing else.
             var total = geometry[^1].Length;
 
-            var halfUnits = width * 0.5 * options.WidthScale * unitsPerMetre;
+            var halfUnits = halfUnits0;
             Emit(carriageway, geometry, 0, total, 0, halfUnits,
-                 (BiasMetres + CarriagewayLift) * unitsPerMetre, Ground);
+                 (BiasMetres + CarriagewayLift) * unitsPerMetre);
 
-            var pw = options.PavementWidthMetres * unitsPerMetre;
+            var pw = pavementUnits;
             var hasPavement = options.Pavements && RoadOptions.HasPavement(road.Class);
-            if (hasPavement)
-            {
-                var centre = halfUnits + pw * 0.5;
-                var lift = (BiasMetres + PavementLift) * unitsPerMetre;
-                Emit(pavement, geometry, 0, total, centre, pw * 0.5, lift, Ground);
-                Emit(pavement, geometry, 0, total, -centre, pw * 0.5, lift, Ground);
-            }
+            if (hasPavement) pending.Add((geometry, total, halfUnits, pw));
+
             // The whole street, kerb to kerb, is spoken for whether or not a pavement was drawn:
             // a footway down the middle of a motorway is a mapping of something else.
             paved.Stamp(geometry, halfUnits + (hasPavement ? pw : 0));
+            asphalt.Add(geometry, halfUnits);
 
             if (options.Markings)
                 AddMarkings(marking, geometry, road, halfUnits, width * options.WidthScale,
-                            unitsPerMetre, extent, Ground);
+                            unitsPerMetre, extent, junctions, options.StopLines);
+        }
+
+        // Pavements, cut where the asphalt of some other road runs over them.
+        //
+        // A pavement is a ribbon down one side of a way, and a way runs through the junctions it
+        // meets, so without this the pavement of every side street is drawn straight across the
+        // avenue it joins, and a dual carriageway gets a pavement down the middle of itself. The
+        // asphalt is only a centimetre higher, which is enough for the depth buffer but not for
+        // two roads whose ribbons sit at slightly different heights.
+        foreach (var (geometry, total, halfUnits, pw) in pending)
+        {
+            var centre = halfUnits + pw * 0.5;
+            var lift = (BiasMetres + PavementLift) * unitsPerMetre;
+            EmitClear(pavement, geometry, total, centre, pw * 0.5, lift, asphalt, probe);
+            EmitClear(pavement, geometry, total, -centre, pw * 0.5, lift, asphalt, probe);
         }
 
         if (options.Paths)
@@ -196,14 +244,14 @@ public static class RoadMesh
                 var width = RoadOptions.WidthMetres(road.Class);
                 if (width <= 0) continue;
 
+                var halfPath = width * 0.5 * options.WidthScale * unitsPerMetre;
                 var geometry = Trace(road.Line, extent, scaleX, scaleY, line, step, longest, tolerance, sink,
-                                     sample, originX, originY);
+                                     sample, originX, originY, halfPath, Ground);
                 if (geometry is null) continue;
                 if (paved.MostlyCovers(geometry)) continue;
 
-                Emit(paving, geometry, 0, geometry[^1].Length, 0,
-                     width * 0.5 * options.WidthScale * unitsPerMetre,
-                     (BiasMetres + PavingLift) * unitsPerMetre, Ground);
+                Emit(paving, geometry, 0, geometry[^1].Length, 0, halfPath,
+                     (BiasMetres + PavingLift) * unitsPerMetre);
             }
         }
 
@@ -238,11 +286,32 @@ public static class RoadMesh
     private static Along[]? Trace(
         Vector2[] source, Extent extent, double scaleX, double scaleY, List<Vector2> scratch,
         double step, double longest, double tolerance, double sink,
-        Func<double, double, float?>? sample, double originX, double originY)
+        Func<double, double, float?>? sample, double originX, double originY,
+        double edgeUnits, Func<double, double, float> ground)
     {
         ToWorld(source, extent, scaleX, scaleY, scratch);
         var dense = Densify(scratch, step, longest, tolerance, sink, sample, originX, originY);
-        return dense.Count < 2 ? null : Resample(dense);
+        if (dense.Count < 2) return null;
+        var path = Resample(dense);
+        if (path is null) return null;
+
+        // The height of the whole ribbon at each station: the highest of the centreline and the
+        // two edges of the widest band this road will draw. Highest, not the centre's, because a
+        // road laid across a slope is flat and sits on the hillside rather than cut into it; the
+        // centre's height would bury the uphill kerb by half the width times the cross slope.
+        for (var i = 0; i < path.Length; i++)
+        {
+            var at = path[i];
+            var h = ground(at.Point.X, at.Point.Y);
+            if (edgeUnits > 0)
+            {
+                var l = Offset(at, edgeUnits);
+                var r = Offset(at, -edgeUnits);
+                h = Math.Max(h, Math.Max(ground(l.X, l.Y), ground(r.X, r.Y)));
+            }
+            path[i] = at with { Ground = h };
+        }
+        return path;
     }
 
     /// <summary>
@@ -252,18 +321,75 @@ public static class RoadMesh
     /// been paved already", several thousand times a tile, and a grid answers that in a lookup
     /// where testing against every nearby ribbon would not.
     /// </summary>
+    /// <summary>
+    /// Every carriageway in the tile, as segments with their own half widths, answering whether a
+    /// point is on asphalt.
+    ///
+    /// <para>Exact, not a raster: a grid rounds a road outwards by a cell, and the pavement this
+    /// is used to cut is itself only a couple of metres wide, so rounding outwards erases it. The
+    /// grid here is only an index -- it decides which segments are worth testing, not the
+    /// answer.</para>
+    ///
+    /// <para>A road's own asphalt can never reach its own pavement, because the pavement starts
+    /// at the kerb and the test is strict, so nothing has to remember which road laid what.</para>
+    /// </summary>
+    private sealed class AsphaltIndex
+    {
+        private readonly double _cell;
+        private readonly Dictionary<long, List<(Vector2 A, Vector2 B, double Half)>> _cells = [];
+
+                /// <param name="unitsPerMetre">The Mercator stretch here, so the cell is a real size.</param>
+        public AsphaltIndex(double unitsPerMetre) => _cell = Math.Max(20.0 * unitsPerMetre, 1.0);
+
+        public void Add(Along[] path, double half)
+        {
+            if (half <= 0) return;
+            for (var i = 0; i + 1 < path.Length; i++)
+            {
+                var a = path[i].Point;
+                var b = path[i + 1].Point;
+                var minX = Math.Min(a.X, b.X) - half; var maxX = Math.Max(a.X, b.X) + half;
+                var minY = Math.Min(a.Y, b.Y) - half; var maxY = Math.Max(a.Y, b.Y) + half;
+                for (var cy = (int)Math.Floor(minY / _cell); cy <= (int)Math.Floor(maxY / _cell); cy++)
+                    for (var cx = (int)Math.Floor(minX / _cell); cx <= (int)Math.Floor(maxX / _cell); cx++)
+                    {
+                        var key = ((long)cx << 32) ^ (uint)cy;
+                        if (!_cells.TryGetValue(key, out var list)) _cells[key] = list = [];
+                        list.Add((a, b, half));
+                    }
+            }
+        }
+
+        public bool Covers(Vector2 p)
+        {
+            var key = ((long)(int)Math.Floor(p.X / _cell) << 32) ^ (uint)(int)Math.Floor(p.Y / _cell);
+            if (!_cells.TryGetValue(key, out var list)) return false;
+            foreach (var (a, b, half) in list)
+                if (DistanceTo(p, a, b) < half) return true;
+            return false;
+        }
+
+        private static double DistanceTo(Vector2 p, Vector2 a, Vector2 b)
+        {
+            var ab = b - a;
+            var len2 = ab.LengthSquared();
+            if (len2 < 1e-12f) return (p - a).Length();
+            var t = Math.Clamp(Vector2.Dot(p - a, ab) / len2, 0f, 1f);
+            return (p - (a + ab * t)).Length();
+        }
+    }
+
     private sealed class PavedMask
     {
-        private const int MaxCells = 512;
+        private const int MaxCells = 2048;
         private readonly bool[] _cells;
         private readonly int _nx, _ny;
         private readonly double _cellX, _cellY;
 
-        public PavedMask(Extent extent, double unitsPerMetre)
+        public PavedMask(Extent extent, double unitsPerMetre, double cellMetres)
         {
-            // About three metres a cell, which is the width of the thing being asked about, and
-            // never so many cells that a tile pays for the array more than for the roads.
-            var want = 3.0 * unitsPerMetre;
+            // Never so many cells that a tile pays for the array more than for the roads.
+            var want = cellMetres * unitsPerMetre;
             _nx = Math.Clamp((int)Math.Ceiling(extent.Width / want), 1, MaxCells);
             _ny = Math.Clamp((int)Math.Ceiling(extent.Height / want), 1, MaxCells);
             _cellX = extent.Width / _nx;
@@ -300,6 +426,15 @@ public static class RoadMesh
             for (var y = Math.Max(y0, 0); y <= Math.Min(y1, _ny - 1); y++)
                 for (var x = Math.Max(x0, 0); x <= Math.Min(x1, _nx - 1); x++)
                     _cells[y * _nx + x] = true;
+        }
+
+        /// <summary>Whether a single point lies on ground already marked.</summary>
+        public bool Covers(Vector2 p)
+        {
+            var x = (int)Math.Floor(p.X / _cellX);
+            var y = (int)Math.Floor(p.Y / _cellY);
+            if (x < 0 || y < 0 || x >= _nx || y >= _ny) return false;
+            return _cells[y * _nx + x];
         }
 
         /// <summary>
@@ -401,7 +536,23 @@ public static class RoadMesh
     /// Everything a road draws is a band at some sideways offset over some run of the length, so
     /// working this out once serves the carriageway, both pavements and every dash.
     /// </summary>
-    private readonly record struct Along(Vector2 Point, Vector2 Side, double Length);
+    /// <summary>
+    /// One station along a road's centreline: where it is, which way is sideways, how far along
+    /// it is, and how high the ground under the whole ribbon is there.
+    /// </summary>
+    /// <param name="Ground">
+    /// The one height every surface of this road stands on at this station -- asphalt, pavement
+    /// and paint alike -- so that the centimetre each is lifted by is the whole of the difference
+    /// between them.
+    ///
+    /// <para>Letting each band sample the terrain at its own corners instead is what buried the
+    /// paint. A band is a chord between stations and the ground is allowed to lie up to
+    /// <see cref="FloatToleranceMetres"/> below it before the line is split; a marking cut from
+    /// the middle of that chord sampled the true ground and came out a quarter of a metre under
+    /// the asphalt it was painted on. Measured at the Miami chase camera, turning the terrain on
+    /// left an eighth of the paint showing.</para>
+    /// </param>
+    private readonly record struct Along(Vector2 Point, Vector2 Side, double Length, float Ground);
 
     private static Along[]? Resample(List<Vector2> dense)
     {
@@ -418,7 +569,7 @@ public static class RoadMesh
             if (len < 1e-9f) d = new Vector2(1, 0);
             else d /= len;
             if (i > 0) travelled += (dense[i] - dense[i - 1]).Length();
-            result[i] = new Along(dense[i], new Vector2(-d.Y, d.X), travelled);
+            result[i] = new Along(dense[i], new Vector2(-d.Y, d.X), travelled, 0f);
         }
         return result[^1].Length <= 0 ? null : result;
     }
@@ -431,7 +582,7 @@ public static class RoadMesh
     /// </summary>
     private static void Emit(
         MeshBuilder mesh, Along[] path, double from, double to,
-        double offset, double half, double lift, Func<double, double, float> ground,
+        double offset, double half, double lift,
         Box? clip = null)
     {
         if (to <= from || half <= 0) return;
@@ -448,18 +599,101 @@ public static class RoadMesh
             var a = Lerp(path[i], path[i + 1], t0);
             var b = Lerp(path[i], path[i + 1], t1);
             if (clip is { } box && !box.Holds(Vector2.Lerp(a.Point, b.Point, 0.5f))) continue;
-            Quad(mesh, a, b, offset, half, lift, ground);
+            Quad(mesh, a, b, offset, half, lift);
         }
     }
+
+    /// <summary>
+    /// The points where two different carriageways meet.
+    ///
+    /// <para>A vector tile hands out ways, not a graph, but two ways that meet share a vertex
+    /// exactly: the coordinates are integers in tile space, so a node is the same number in both.
+    /// A vertex used by more than one road is therefore a junction, and a way that merely changes
+    /// its name mid-block -- which also ends a way -- is not.</para>
+    /// </summary>
+    private static HashSet<long> JunctionNodes(
+        IReadOnlyList<TileRoad> roads, Extent extent, double scaleX, double scaleY)
+    {
+        var owner = new Dictionary<long, int>();
+        var shared = new HashSet<long>();
+        for (var r = 0; r < roads.Count; r++)
+        {
+            if (roads[r].Tunnel || !RoadOptions.IsCarriageway(roads[r].Class)) continue;
+            foreach (var p in roads[r].Line)
+            {
+                var key = NodeKey(p);
+                if (!owner.TryAdd(key, r) && owner[key] != r) shared.Add(key);
+            }
+        }
+        return shared;
+    }
+
+    /// <summary>A tile-space vertex as one number, so two ways that share it agree.</summary>
+    private static long NodeKey(Vector2 tileSpace) =>
+        ((long)Math.Round(tileSpace.X) << 20) ^ (long)Math.Round(tileSpace.Y);
+
+    /// <summary>
+    /// A band laid along a whole way, skipping wherever the mask says another road's asphalt is
+    /// already there.
+    ///
+    /// <para>The cut is found by probing and then drawn as whole runs, not as one quad per probe:
+    /// a pavement that is clear for a hundred metres is still two triangles.</para>
+    /// </summary>
+    private static void EmitClear(
+        MeshBuilder mesh, Along[] path, double total, double offset, double half, double lift,
+        AsphaltIndex blocked, double probeStep)
+    {
+        // Strides along at the resampling step and narrows down only where the answer changes,
+        // rather than testing every metre of every pavement in the tile. A kerb is one place on a
+        // long ribbon, so the coarse walk is nearly all of the work and the bisection is paid for
+        // only at junctions. Testing every metre outright cost a South Beach tile 44 ms.
+        var stride = Math.Max(probeStep * CoarseProbes, 1e-3);
+        bool Clear(double at) => !blocked.Covers(PointAt(path, at, offset));
+
+        double Edge(double clear, double covered)
+        {
+            for (var k = 0; k < BisectSteps; k++)
+            {
+                var mid = (clear + covered) * 0.5;
+                if (Clear(mid)) clear = mid; else covered = mid;
+            }
+            return clear;
+        }
+
+        var start = -1.0;
+        var was = 0.0;
+        var wasClear = false;
+        for (var i = 0; ; i++)
+        {
+            var at = Math.Min(i * stride, total);
+            var clear = Clear(at);
+            if (i > 0 && clear != wasClear)
+            {
+                // The kerb is between the last probe and this one.
+                var edge = clear ? Edge(at, was) : Edge(was, at);
+                if (clear) start = edge;
+                else { if (edge > start && start >= 0) Emit(mesh, path, start, edge, offset, half, lift); start = -1; }
+            }
+            else if (clear && start < 0) start = at;
+            was = at; wasClear = clear;
+            if (at >= total) break;
+        }
+        if (start >= 0 && wasClear && total > start) Emit(mesh, path, start, total, offset, half, lift);
+    }
+
+    /// <summary>Where a given arc position and sideways offset lands.</summary>
+    private static Vector2 PointAt(Along[] path, double s, double offset) =>
+        Offset(StationAt(path, s), offset);
 
     private static Along Lerp(in Along a, in Along b, float t) => new(
         Vector2.Lerp(a.Point, b.Point, t),
         Vector2.Normalize(Vector2.Lerp(a.Side, b.Side, t)) is var s && float.IsFinite(s.X) ? s : a.Side,
-        a.Length + (b.Length - a.Length) * t);
+        a.Length + (b.Length - a.Length) * t,
+        a.Ground + (b.Ground - a.Ground) * t);
 
     private static void Quad(
         MeshBuilder mesh, in Along a, in Along b,
-        double offset, double half, double lift, Func<double, double, float> ground)
+        double offset, double half, double lift)
     {
         var al = Offset(a, offset + half);
         var ar = Offset(a, offset - half);
@@ -468,43 +702,45 @@ public static class RoadMesh
 
         // Left, right, right, left along the direction of travel: counter-clockwise seen from
         // above, which is the winding whose cross product points at the sky.
-        Triangle(mesh, al, ar, br, lift, ground);
-        Triangle(mesh, al, br, bl, lift, ground);
+        Triangle(mesh, al, a.Ground, ar, a.Ground, br, b.Ground, lift);
+        Triangle(mesh, al, a.Ground, br, b.Ground, bl, b.Ground, lift);
     }
 
     private static Vector2 Offset(in Along a, double by) =>
         new((float)(a.Point.X + a.Side.X * by), (float)(a.Point.Y + a.Side.Y * by));
 
     private static void Triangle(
-        MeshBuilder mesh, Vector2 a, Vector2 b, Vector2 c,
-        double lift, Func<double, double, float> ground)
+        MeshBuilder mesh, Vector2 a, float ga, Vector2 b, float gb, Vector2 c, float gc, double lift)
     {
         var z = (float)lift;
         mesh.AddTriangle(
-            new Vector3(a.X, a.Y, z), ground(a.X, a.Y),
-            new Vector3(b.X, b.Y, z), ground(b.X, b.Y),
-            new Vector3(c.X, c.Y, z), ground(c.X, c.Y));
+            new Vector3(a.X, a.Y, z), ga,
+            new Vector3(b.X, b.Y, z), gb,
+            new Vector3(c.X, c.Y, z), gc);
     }
 
     private static void AddMarkings(
         MeshBuilder mesh, Along[] path, in TileRoad road,
         double halfUnits, double widthMetres, double unitsPerMetre,
-        Extent extent, Func<double, double, float> ground)
+        Extent extent, HashSet<long> junctions, bool stopLines)
     {
-        // Nothing is painted on a lane and a half. Below a tertiary road a street is marked at
-        // its junctions and nowhere else, which is not something this draws.
-        if (road.Class is not (RoadClass.Motorway or RoadClass.Trunk or RoadClass.Primary
-            or RoadClass.Secondary or RoadClass.Tertiary)) return;
+        // A lane and a half carries nothing. Everything wider than that does, residential streets
+        // included: in a city grid almost every street is one, and leaving them bare left the map
+        // looking unfinished at exactly the range this feature exists for.
+        if (!RoadOptions.IsMarked(road.Class)) return;
 
         var total = path[^1].Length;
         var trim = TrimMetres * unitsPerMetre;
-        // Markings stop short of each end of the way, which is where the junctions are: a line
-        // painted straight through a crossroads is the one thing no road has. But only where the
-        // way really ends — a way also ends wherever the tile cut it, and trimming there would
-        // leave a gap in the paint at every tile seam on the map.
-        var from = Ends(path[0].Point, extent) ? trim : 0;
-        var to = total - (Ends(path[^1].Point, extent) ? trim : 0);
-        if (to <= from) return;
+        // Markings stop short of a junction, which is the one place no road is painted through.
+        // A way also ends where its name changes and where the tile cut it, and neither is a
+        // junction: trimming at a name change leaves a bare patch mid-block, and trimming at a
+        // tile cut leaves a gap in the paint at every seam on the map.
+        var startsAtJunction = road.Line.Length > 0
+            && junctions.Contains(NodeKey(road.Line[0])) && Ends(path[0].Point, extent);
+        var endsAtJunction = road.Line.Length > 0
+            && junctions.Contains(NodeKey(road.Line[^1])) && Ends(path[^1].Point, extent);
+        var from = startsAtJunction ? trim : 0;
+        var to = total - (endsAtJunction ? trim : 0);
 
         var lift = (BiasMetres + MarkingLift) * unitsPerMetre;
         var half = MarkingWidthMetres * 0.5 * unitsPerMetre;
@@ -516,10 +752,29 @@ public static class RoadMesh
         // its own copy of the way and the two patterns land out of step.
         var clip = new Box(extent.Width, extent.Height);
 
+        // The stop line goes in whether or not there is room for lane markings between the
+        // junctions: a short block is exactly where it shows.
+        if (stopLines)
+        {
+            var bar = StopLineWidthMetres * 0.5 * unitsPerMetre;
+            var back = StopLineSetbackMetres * unitsPerMetre;
+            // Across the lanes the stopping traffic uses. On a two-way street that is its own
+            // half; on a one-way street the whole width, and only at the end it runs towards.
+            // Side is the left normal, so the right-hand half is the negative offset.
+            var lane = road.OneWay ? 0 : -halfUnits * 0.5;
+            var reach = road.OneWay ? halfUnits : halfUnits * 0.5;
+            if (endsAtJunction && total > back + bar * 2)
+                StopLine(mesh, path, total - back, lane, reach, bar, lift, clip);
+            if (startsAtJunction && !road.OneWay && total > back + bar * 2)
+                StopLine(mesh, path, back, halfUnits * 0.5, halfUnits * 0.5, bar, lift, clip);
+        }
+
+        if (to <= from) return;
+
         void Dashed(double offset)
         {
             for (var s = from; s < to; s += dash + gap)
-                Emit(mesh, path, s, Math.Min(s + dash, to), offset, half, lift, ground, clip);
+                Emit(mesh, path, s, Math.Min(s + dash, to), offset, half, lift, clip);
         }
 
         if (!road.OneWay)
@@ -542,10 +797,59 @@ public static class RoadMesh
             var inset = halfUnits - EdgeInsetMetres * unitsPerMetre;
             if (inset > half)
             {
-                Emit(mesh, path, from, to, inset, half, lift, ground, clip);
-                Emit(mesh, path, from, to, -inset, half, lift, ground, clip);
+                Emit(mesh, path, from, to, inset, half, lift, clip);
+                Emit(mesh, path, from, to, -inset, half, lift, clip);
             }
         }
+    }
+
+    /// <summary>
+    /// A bar painted across the road at one arc position: the line traffic stops at.
+    ///
+    /// Drawn as a short band running sideways, which the band code cannot do because it runs
+    /// along the way, so the quad is laid out here from the station's own axes.
+    /// </summary>
+    private static void StopLine(
+        MeshBuilder mesh, Along[] path, double at, double centreOffset, double reach,
+        double halfThickness, double lift, Box clip)
+    {
+        var mid = StationAt(path, at);
+        var side = mid.Side;
+        var ahead = new Vector2(side.Y, -side.X);     // along the way, from the sideways normal
+        var centre = Offset(mid, centreOffset);
+        if (!clip.Holds(centre)) return;
+
+        var l = centre + side * (float)reach;
+        var r = centre - side * (float)reach;
+        var t = ahead * (float)halfThickness;
+        var g = mid.Ground;
+        var z = (float)lift;
+        // Counter-clockwise seen from above, the winding whose normal points at the sky.
+        var a = l - t; var b = r - t; var c = r + t; var d = l + t;
+        mesh.AddTriangle(new Vector3(a.X, a.Y, z), g, new Vector3(b.X, b.Y, z), g, new Vector3(c.X, c.Y, z), g);
+        mesh.AddTriangle(new Vector3(a.X, a.Y, z), g, new Vector3(c.X, c.Y, z), g, new Vector3(d.X, d.Y, z), g);
+    }
+
+    /// <summary>
+    /// The station at an arc position, interpolated.
+    ///
+    /// Found by halving rather than by walking from the start: the kerb search asks this hundreds
+    /// of times for one road, and walking made the whole thing quadratic in the number of
+    /// stations. A South Beach tile took 38 ms that way and 20 ms this way.
+    /// </summary>
+    private static Along StationAt(Along[] path, double s)
+    {
+        var lo = 0;
+        var hi = path.Length - 1;
+        while (hi - lo > 1)
+        {
+            var mid = (lo + hi) / 2;
+            if (path[mid].Length <= s) lo = mid; else hi = mid;
+        }
+        var s0 = path[lo].Length;
+        var s1 = path[hi].Length;
+        if (hi <= lo || s1 <= s0) return path[^1];
+        return Lerp(path[lo], path[hi], (float)Math.Clamp((s - s0) / (s1 - s0), 0, 1));
     }
 
     /// <summary>
@@ -576,6 +880,6 @@ public static class RoadMesh
         // Wound the way the mesh builder wants before triangulating, so every face faces the sky.
         if (MeshBuilder.SignedArea(outline) < 0) outline.Reverse();
         foreach (var (a, b, c) in MeshBuilder.Triangulate(outline))
-            Triangle(mesh, a, b, c, lift, ground);
+            Triangle(mesh, a, ground(a.X, a.Y), b, ground(b.X, b.Y), c, ground(c.X, c.Y), lift);
     }
 }
