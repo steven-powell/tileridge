@@ -4051,13 +4051,23 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     var ratio = flatter > 0 ? (double)steeper / flatter : 0;
     Console.WriteLine($"   Lombard Street: asphalt {flatter} px at x1, {steeper} px at x2.5,"
         + $" ratio {ratio:F2}");
+    // Sixty thousand while the road floated over this hill, which is not the same question. On
+    // the hill itself two settled runs of the same build read 68,696 and 58,922 - the count
+    // depends on how much of the road has been cut into the slope by the time the view settles -
+    // against 30,624 with the ground channel zeroed. Forty-five thousand sits between the two
+    // with room on both sides; tighter than that measures the weather and not the road.
     failures += Check("a road is on the hill at all",
-        flatter > 60_000, $"{flatter} asphalt pixels");
-    // A road that ignores the ground keeps its own flat shape while the hill moves out from
-    // under it: half of it disappears into the hillside, and the half still showing grows when
-    // the hill is stretched. Zeroing the ground channel reads 30,624 px and a ratio of 1.46.
-    failures += Check("and the hill does not swallow it when the terrain is exaggerated",
-        ratio < 1.30, $"{flatter} px at x1 against {steeper} px at x2.5, ratio {ratio:F2}");
+        flatter > 45_000, $"{flatter} asphalt pixels");
+    // There was a second check here on the ratio of those two counts, and it has been replaced
+    // by the direct measurement below rather than retuned. It read "under 1.30" against a
+    // healthy 0.97 and a ground-channel-zeroed 1.46 - but every one of those numbers was taken
+    // while the road floated above this hill by its elevation times the Mercator stretch less
+    // one, about 24 m at x1 and 60 m at x2.5. A road that high is never buried, which is what
+    // made the ratio look stable. On the hill where it belongs the same pair reads 68,696 px
+    // and 105,934, a ratio of 1.54: a road draped on a slope that steepens turns its face
+    // towards a camera at this pitch and covers more of the frame, not less. Against a zeroed
+    // ground channel at 1.46 the ratio no longer tells the two apart, while the count above
+    // still does - 68,696 against 30,624 - so the count stays and the ratio goes.
 
     // --- on the ground, not over it, away from the sea ---
     //
@@ -4098,10 +4108,41 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
         return w.Z / w.W;
     }
 
-    foreach (var (place, lon, lat) in new[]
+    // Which pixels the roads changed the colour of: the visible road, whether or not it also
+    // moved the depth. Taken by colour because a surface lying flush with the ground can change
+    // the picture without changing the depth to float precision.
+    bool[] RoadMask(byte[] off, byte[] on)
+    {
+        var m = new bool[width * height];
+        for (var i = 0; i < m.Length; i++)
+        {
+            var q = i * 4;
+            m[i] = Math.Abs(on[q] - off[q]) + Math.Abs(on[q + 1] - off[q + 1])
+                 + Math.Abs(on[q + 2] - off[q + 2]) > 12;
+        }
+        return m;
+    }
+
+    byte[] Colours()
+    {
+        engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+        gl.Finish();
+        var c = new byte[width * height * 4];
+        unsafe
+        {
+            gl.PixelStore(PixelStoreParameter.PackAlignment, 1);
+            fixed (byte* q = c)
+                gl.ReadPixels(0, 0, (uint)width, (uint)height, PixelFormat.Rgba, PixelType.UnsignedByte, q);
+        }
+        return c;
+    }
+
+    foreach (var (place, lon, lat, exaggerations, footprintToo) in new[]
              {
-                 ("Oshawa", -78.86580, 43.89710),      // about 107 m up at 43.9 degrees north
-                 ("Calgary", -114.06310, 51.04470),    // about 1,049 m up at 51.0 degrees north
+                 // Oshawa gets the full treatment: 107 m up at 43.9 degrees north, which is
+                 // where the user who found this lives.
+                 ("Oshawa", -78.86580, 43.89710, new[] { 1.0, 2.5 }, true),
+                 ("Calgary", -114.06310, 51.04470, new[] { 1.0 }, false),
              })
     {
         var at = GeoJson.ToMercator(lon, lat);
@@ -4111,50 +4152,109 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
         engine.Camera.Pitch = 0;
         engine.Camera.Bearing = 0;
         engine.Camera.Projection = ProjectionMode.Orthographic;
-        engine.TerrainOptions.Exaggeration = 1.0;
 
-        engine.Roads.Enabled = false;
-        engine.BuildingTiles.Clear();
-        SettleRoads();
-        var vp = engine.Camera.GetViewProjection((engine.Camera.CenterX, engine.Camera.CenterY));
-        var groundOnly = DepthBuffer();
-
-        engine.Roads.Enabled = true;
-        SettleRoads();
-        var withRoads = DepthBuffer();
-        RenderTo($"gl-roads-on-the-ground-{place.ToLowerInvariant()}");
-
-        var stretch = MercatorElevation.UnitsPerMetre(engine.Camera.CenterY);
-        var elevation = engine.GroundMetresAt(at.X, at.Y);
-        var gaps = new List<double>();
-        for (var i = 0; i < withRoads.Length; i++)
+        // The road's own footprint, taken with the terrain switched off. The ground term then
+        // vanishes from the road and the terrain alike, both are flat, and the whole road is
+        // visible - and because this is a plan orthographic view a vertex's screen position
+        // depends on x and y alone, so the footprint is the same shape with the terrain on.
+        // Anything missing then lost the depth test; it did not move.
+        bool[]? footprint = null;
+        if (footprintToo)
         {
-            // Only where the roads changed the depth, and only where both arms hit something:
-            // the sky is at 1 in both and would read as a gap of nothing at all.
-            if (groundOnly[i] >= 0.9999f || withRoads[i] >= 0.9999f) continue;
-            if (Math.Abs(withRoads[i] - groundOnly[i]) < 1e-7f) continue;
-            var hOn = HeightUnits(vp, i % width, i / width, withRoads[i]);
-            var hOff = HeightUnits(vp, i % width, i / width, groundOnly[i]);
-            if (double.IsNaN(hOn) || double.IsNaN(hOff)) continue;
-            gaps.Add((hOn - hOff) / stretch);
+            engine.SetTerrainEnabled(false);
+            engine.Roads.Enabled = false;
+            engine.BuildingTiles.Clear();
+            SettleRoads();
+            var flatOff = Colours();
+            engine.Roads.Enabled = true;
+            engine.BuildingTiles.Clear();
+            SettleRoads();
+            footprint = RoadMask(flatOff, Colours());
+            engine.SetTerrainEnabled(true);
         }
-        gaps.Sort();
-        var median = gaps.Count > 0 ? gaps[gaps.Count / 2] : double.NaN;
 
-        Console.WriteLine($"   {place}: {elevation?.ToString("F0") ?? "no"} m up, stretch {stretch:F4},"
-            + $" {gaps.Count} road pixels, road sits {median:F2} m over the drawn ground");
+        foreach (var exaggeration in exaggerations)
+        {
+            engine.TerrainOptions.Exaggeration = exaggeration;
+            engine.Roads.Enabled = false;
+            engine.BuildingTiles.Clear();
+            SettleRoads();
+            var vp = engine.Camera.GetViewProjection((engine.Camera.CenterX, engine.Camera.CenterY));
+            var groundOnly = DepthBuffer();
+            var cOff = Colours();
 
-        // A check that passes on an empty frame is worthless, and both of these would: with no
-        // roads drawn there are no changed pixels and no gap to measure.
-        failures += Check($"there is a road to measure at {place}",
-            gaps.Count > 20_000, $"{gaps.Count} pixels changed depth");
-        failures += Check($"and it is on the hillside rather than over it at {place}",
-            // The road is lifted about 6.5 cm clear of the ground on purpose, and the bound is
-            // wide enough for that, for the depth buffer's own slop, and for the mesh sitting a
-            // little proud of the sampler between its posts. The fault this replaces read
-            // 41.38 m here and 619.68 m at Calgary, so the bound has three orders of magnitude
-            // to play with and does not need to be tight.
-            median is > -0.05 and < 0.35, $"{median:F2} m above the drawn ground");
+            engine.Roads.Enabled = true;
+            engine.BuildingTiles.Clear();
+            SettleRoads();
+            var withRoads = DepthBuffer();
+            var cOn = Colours();
+            RenderTo($"gl-roads-on-the-ground-{place.ToLowerInvariant()}-x{exaggeration:0.#}");
+
+            var stretch = MercatorElevation.UnitsPerMetre(engine.Camera.CenterY);
+            var elevation = engine.GroundMetresAt(at.X, at.Y);
+            var gaps = new List<double>();
+            for (var i = 0; i < withRoads.Length; i++)
+            {
+                // Only where the roads changed the depth, and only where both arms hit
+                // something: the sky is at 1 in both and would read as no gap at all.
+                if (groundOnly[i] >= 0.9999f || withRoads[i] >= 0.9999f) continue;
+                if (Math.Abs(withRoads[i] - groundOnly[i]) < 1e-7f) continue;
+                var hOn = HeightUnits(vp, i % width, i / width, withRoads[i]);
+                var hOff = HeightUnits(vp, i % width, i / width, groundOnly[i]);
+                if (double.IsNaN(hOn) || double.IsNaN(hOff)) continue;
+                gaps.Add((hOn - hOff) / stretch);
+            }
+            gaps.Sort();
+            var median = gaps.Count > 0 ? gaps[gaps.Count / 2] : double.NaN;
+            var label = $"{place} at x{exaggeration:0.#}";
+
+            Console.WriteLine($"   {label}: {elevation?.ToString("F0") ?? "no"} m up,"
+                + $" stretch {stretch:F4}, {gaps.Count} road pixels,"
+                + $" road sits {median:F2} m over the drawn ground");
+
+            // A check that passes on an empty frame is worthless, and both of these would: with
+            // no roads drawn there are no changed pixels and no gap to measure.
+            failures += Check($"there is a road to measure at {label}",
+                gaps.Count > 20_000, $"{gaps.Count} pixels changed depth");
+            failures += Check($"and it is on the hillside rather than over it at {label}",
+                // The road is lifted about 6.5 cm clear of the ground on purpose, and the bound
+                // is wide enough for that and for the depth buffer's own slop. The fault this
+                // replaces read 41.38 m at Oshawa and 619.68 m at Calgary, and twice that at
+                // x2.5, so the bound has three orders of magnitude to play with.
+                median is > -0.05 and < 0.35, $"{median:F2} m above the drawn ground");
+
+            if (footprint is not null)
+            {
+                var drawn = RoadMask(cOff, cOn);
+                int foot = 0, shown = 0;
+                for (var i = 0; i < footprint.Length; i++)
+                {
+                    if (footprint[i]) foot++;
+                    if (footprint[i] && drawn[i]) shown++;
+                }
+                var survives = foot > 0 ? (double)shown / foot : 0;
+                Console.WriteLine($"   {label}: {shown} of {foot} footprint pixels survive"
+                    + $" the depth test ({survives:P1})");
+                // Not all of it does, and this records how much rather than claiming it is
+                // fine. A road is draped on the ground sampled at its own stations and edges
+                // and is flat between them, while the terrain curves; where the ground bulges
+                // inside one of the road's six-metre quads by more than the 6.5 cm the surface
+                // is lifted, that part of the road is cut into the hill. Measured at 81.7% here,
+                // and in a 640-pixel probe 86% at Oshawa, 86% at Calgary, 90% at Miami - in
+                // patches well inside the carriageway, not a fringe along its edge. Raising the
+                // bias to a quarter of a metre and halving the station spacing reads 91/97/100%,
+                // at the cost of a quarter metre of every wheel and shoe buried in the tarmac,
+                // so it is a trade and not a fix.
+                //
+                // Asserted at x1 only. The ground's curvature scales with the exaggeration and
+                // the lift does not, so the sag does too: x2.5 reads 65.6% and would read worse
+                // still further up. Printing that is useful, holding the code to it is not.
+                if (exaggeration <= 1.0)
+                    failures += Check($"and most of the road survives the depth test at {label}",
+                        survives > 0.70, $"{survives:P1} of {foot} footprint pixels");
+            }
+        }
+        engine.TerrainOptions.Exaggeration = 1.0;
     }
 
     engine.Roads.Enabled = false;
