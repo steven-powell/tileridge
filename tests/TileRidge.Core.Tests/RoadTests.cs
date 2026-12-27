@@ -42,8 +42,12 @@ public class RoadTests
     }
 
     /// <summary>
-    /// Each vertex with the height a viewer sees: the vertex's own z plus the ground channel,
-    /// which is what the shader adds before it draws.
+    /// Each vertex with the height a viewer sees: the vertex's own z plus the ground channel.
+    ///
+    /// The shader scales the two separately - z by the scene's units per metre, which is one for
+    /// a road, and the ground by the stretch and the exaggeration - so adding them is only the
+    /// drawn height on the equator, where these tiles sit. What it reads correctly anywhere is
+    /// the difference between two of this tile's own surfaces, which is what burial asks about.
     /// </summary>
     private static IEnumerable<(float X, float Y, float Surface)> Surfaces(RoadBand band)
     {
@@ -363,6 +367,40 @@ public class RoadTests
         for (var i = 0; i + MeshBuilder.Stride <= band.Vertices.Length; i += MeshBuilder.Stride)
             grounds.Add(band.Vertices[i + 6]);
         Assert.True(grounds.Max() - grounds.Min() > 300, "the road did not climb with the ground under it");
+    }
+
+    /// <summary>
+    /// A tile at Oshawa's latitude, where one metre is 1.3878 map units.
+    ///
+    /// Every other tile here sits on the equator, where the Mercator stretch is one and a height
+    /// in metres and the same height in map units are the same number. That is exactly what hid
+    /// this: the road's ground was converted to map units and then multiplied by the shader's
+    /// uGroundUnitsPerMetre as well, so the surface was drawn at the elevation times the stretch
+    /// squared. Thirty-two tests on the equator could not see it, Miami's two metres of elevation
+    /// made it two centimetres, and Oshawa's hundred metres made it forty-one.
+    /// </summary>
+    [Fact]
+    public void The_ground_channel_carries_metres_wherever_the_tile_is()
+    {
+        const double oshawaY = 5443000;   // Mercator northing at about 43.9 degrees
+        var tile = new Extent(0, oshawaY, 4096, oshawaY + 4096);
+        var stretch = TileRidge.Terrain.MercatorElevation.UnitsPerMetre(tile.CenterY);
+        Assert.True(stretch > 1.38, $"the fixture is not far enough north to show this: {stretch:F4}");
+
+        var options = new RoadOptions { Enabled = true, Pavements = false, Markings = false };
+        var bands = RoadMesh.Build([Road(RoadClass.Primary)], [], tile, 4096, options,
+                                   (_, _) => 100f, out var missing);
+        Assert.False(missing);
+        var band = Band(bands!, options.Carriageway);
+
+        for (var i = 0; i + MeshBuilder.Stride <= band.Vertices.Length; i += MeshBuilder.Stride)
+        {
+            var ground = band.Vertices[i + 6];
+            Assert.True(Math.Abs(ground - 100f) < 0.01f,
+                $"the ground channel reads {ground:F2} where the elevation is 100 m. The shader "
+                + $"multiplies it by the stretch again, so this draws the road "
+                + $"{ground - 100f:F1} m over its own hillside.");
+        }
     }
 
     [Fact]

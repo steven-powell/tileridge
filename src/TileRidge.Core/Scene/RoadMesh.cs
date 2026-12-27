@@ -166,11 +166,18 @@ public static class RoadMesh
         // for the elevation near the equator off the west coast of Africa, which is the sea.
         var originX = extent.MinX;
         var originY = extent.MinY;
+        //
+        // Answered in metres, not map units. The scene shader multiplies the ground channel by
+        // uGroundUnitsPerMetre, which already carries the Mercator stretch and the exaggeration,
+        // so converting here applied the stretch twice and drew the road at ground * units
+        // squared. That is nothing on the equator and nothing at the coast, and the whole road
+        // network of Oshawa floating 41 m over its own hillside: the error is the elevation times
+        // units minus one, so it grows with both latitude and height.
         float Ground(double localX, double localY)
         {
             var g = sample?.Invoke(originX + localX, originY + localY);
             if (g is null) missing = true;
-            return (float)((g ?? 0) * unitsPerMetre);
+            return g ?? 0;
         }
 
         // Carriageways first, and the paths afterwards, because a path has to know whether the

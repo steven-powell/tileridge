@@ -4059,6 +4059,104 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     failures += Check("and the hill does not swallow it when the terrain is exaggerated",
         ratio < 1.30, $"{flatter} px at x1 against {steeper} px at x2.5, ratio {ratio:F2}");
 
+    // --- on the ground, not over it, away from the sea ---
+    //
+    // Every check above counts pixels, and a road floating uniformly above its own hillside
+    // draws the same pixels from above as one lying on it. So this one compares the two heights
+    // that were really rasterised: the depth buffer with the roads off is the terrain, the same
+    // buffer with them on is the road, and unprojecting both gives the gap in metres.
+    //
+    // It is asked away from the coast because the fault it exists to catch scales with both
+    // latitude and elevation. The road's ground was once converted to map units and then scaled
+    // by the shader's uGroundUnitsPerMetre as well, which draws it at the elevation times the
+    // Mercator stretch squared: two centimetres over Miami, 41 m over Oshawa, 620 m over Calgary.
+    // Nothing else in the suite is both high and far north.
+    float[] DepthBuffer()
+    {
+        engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+        gl.Finish();
+        var buf = new float[width * height];
+        unsafe
+        {
+            fixed (float* q = buf)
+                gl.ReadPixels(0, 0, (uint)width, (uint)height, PixelFormat.DepthComponent,
+                              PixelType.Float, q);
+        }
+        return buf;
+    }
+
+    // Plan view and orthographic, so depth is a straight function of height and the road sits
+    // over the ground it was built from rather than over something further down the hill.
+    double HeightUnits(System.Numerics.Matrix4x4 vp, int px, int py, float depth)
+    {
+        if (!System.Numerics.Matrix4x4.Invert(vp, out var inv)) return double.NaN;
+        var ndc = new System.Numerics.Vector4(
+            (float)(2.0 * (px + 0.5) / width - 1.0),
+            (float)(2.0 * (py + 0.5) / height - 1.0),
+            depth * 2f - 1f, 1f);
+        var w = System.Numerics.Vector4.Transform(ndc, inv);
+        return w.Z / w.W;
+    }
+
+    foreach (var (place, lon, lat) in new[]
+             {
+                 ("Oshawa", -78.86580, 43.89710),      // about 107 m up at 43.9 degrees north
+                 ("Calgary", -114.06310, 51.04470),    // about 1,049 m up at 51.0 degrees north
+             })
+    {
+        var at = GeoJson.ToMercator(lon, lat);
+        engine.Camera.CenterX = at.X;
+        engine.Camera.CenterY = at.Y;
+        engine.Camera.Resolution = 0.30;
+        engine.Camera.Pitch = 0;
+        engine.Camera.Bearing = 0;
+        engine.Camera.Projection = ProjectionMode.Orthographic;
+        engine.TerrainOptions.Exaggeration = 1.0;
+
+        engine.Roads.Enabled = false;
+        engine.BuildingTiles.Clear();
+        SettleRoads();
+        var vp = engine.Camera.GetViewProjection((engine.Camera.CenterX, engine.Camera.CenterY));
+        var groundOnly = DepthBuffer();
+
+        engine.Roads.Enabled = true;
+        SettleRoads();
+        var withRoads = DepthBuffer();
+        RenderTo($"gl-roads-on-the-ground-{place.ToLowerInvariant()}");
+
+        var stretch = MercatorElevation.UnitsPerMetre(engine.Camera.CenterY);
+        var elevation = engine.GroundMetresAt(at.X, at.Y);
+        var gaps = new List<double>();
+        for (var i = 0; i < withRoads.Length; i++)
+        {
+            // Only where the roads changed the depth, and only where both arms hit something:
+            // the sky is at 1 in both and would read as a gap of nothing at all.
+            if (groundOnly[i] >= 0.9999f || withRoads[i] >= 0.9999f) continue;
+            if (Math.Abs(withRoads[i] - groundOnly[i]) < 1e-7f) continue;
+            var hOn = HeightUnits(vp, i % width, i / width, withRoads[i]);
+            var hOff = HeightUnits(vp, i % width, i / width, groundOnly[i]);
+            if (double.IsNaN(hOn) || double.IsNaN(hOff)) continue;
+            gaps.Add((hOn - hOff) / stretch);
+        }
+        gaps.Sort();
+        var median = gaps.Count > 0 ? gaps[gaps.Count / 2] : double.NaN;
+
+        Console.WriteLine($"   {place}: {elevation?.ToString("F0") ?? "no"} m up, stretch {stretch:F4},"
+            + $" {gaps.Count} road pixels, road sits {median:F2} m over the drawn ground");
+
+        // A check that passes on an empty frame is worthless, and both of these would: with no
+        // roads drawn there are no changed pixels and no gap to measure.
+        failures += Check($"there is a road to measure at {place}",
+            gaps.Count > 20_000, $"{gaps.Count} pixels changed depth");
+        failures += Check($"and it is on the hillside rather than over it at {place}",
+            // The road is lifted about 6.5 cm clear of the ground on purpose, and the bound is
+            // wide enough for that, for the depth buffer's own slop, and for the mesh sitting a
+            // little proud of the sampler between its posts. The fault this replaces read
+            // 41.38 m here and 619.68 m at Calgary, so the bound has three orders of magnitude
+            // to play with and does not need to be tight.
+            median is > -0.05 and < 0.35, $"{median:F2} m above the drawn ground");
+    }
+
     engine.Roads.Enabled = false;
     engine.TerrainOptions.Exaggeration = 1.0;
     engine.SetTileSource(MapsuiInterop.OpenStreetMapSource(ua));

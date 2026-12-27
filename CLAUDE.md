@@ -110,6 +110,24 @@ is nothing but the feature being absent from the control.
 - **Ground travels per vertex, in its own channel** — the overload of `AddTriangle` that takes a
   ground height for each vertex. Folding it into z instead leaves the thing at its true elevation
   while the exaggeration slider grows the hill past it.
+- **x, y and z are map units; what the ground channel holds depends on the draw.** Every ground
+  draw passes `UnitsPerMetre: 1`, so the shader leaves the position alone — `world = uAnchor +
+  iPos.xy`, `r.z * 1` — and widths, thicknesses and lifts all need `* unitsPerMetre`. The ground
+  term is the one that varies, because `GroundUnitsPerMetre` is not the same thing in every
+  block of `RenderFrame`:
+
+  | draw | `GroundUnitsPerMetre` | so the ground channel is |
+  |---|---|---|
+  | buildings, trees, roads | `UnitsPerMetre(lat) * exaggeration` | **metres** |
+  | shapes, markers | `exaggeration` alone | **map units** |
+
+  Both are self-consistent; there is no "right" one to standardise on without touching a shader.
+  What is fatal is mixing them. `RoadMesh` pre-multiplied the stretch like a shape and was drawn
+  like a building, which puts the road at `elevation * stretch²`: two centimetres over Miami,
+  41 m over Oshawa, 620 m over Calgary. **Check which block draws your geometry before you write
+  the ground value**, and note that every road unit test sits on a tile at the equator, where
+  `unitsPerMetre` is 1.00000005 and the error is exactly nothing — so **any test of an elevation
+  needs a high-latitude fixture**, or it cannot see this class of fault at all.
 - **A raster overlay cannot be sharper than the basemap.** Every raster layer is looked up by the
   basemap's tile keys, so at the deepest published level a texel is about 0.3 projected metres. At
   a close camera that is ten screen pixels, and nothing finer than a kerb can be drawn as raster.
@@ -188,6 +206,10 @@ more than once:
   during a rebuild.
 - A tree check asserted "no trees near Rainier" and read 23,248 — which turned out to be genuine
   forest on the lower slopes. The check was wrong, not the code.
+- All seven road render checks counted pixels, and a road floating uniformly over its own
+  hillside draws the same pixels from above as one lying on it. None of them compared a *drawn*
+  road with the *drawn* terrain, which is what finally caught it: read the depth buffer with the
+  feature off and on, unproject both, and the gap is in metres.
 
 So: measure the narrowest band that can only change for the reason you claim; assert that the
 thing you are measuring against is actually on screen (a check that passes on a blank frame is
