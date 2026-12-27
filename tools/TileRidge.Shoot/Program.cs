@@ -4251,23 +4251,21 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
                 var survives = foot > 0 ? (double)shown / foot : 0;
                 Console.WriteLine($"   {label}: {shown} of {foot} footprint pixels survive"
                     + $" the depth test ({survives:P1})");
-                // Not all of it does, and this records how much rather than claiming it is
-                // fine. A road is draped on the ground sampled at its own stations and edges
-                // and is flat between them, while the terrain curves; where the ground bulges
-                // inside one of the road's six-metre quads by more than the 6.5 cm the surface
-                // is lifted, that part of the road is cut into the hill. Measured at 81.7% here,
-                // and in a 640-pixel probe 86% at Oshawa, 86% at Calgary, 90% at Miami - in
-                // patches well inside the carriageway, not a fringe along its edge. Raising the
-                // bias to a quarter of a metre and halving the station spacing reads 91/97/100%,
-                // at the cost of a quarter metre of every wheel and shoe buried in the tarmac,
-                // so it is a trade and not a fix.
+                // Nearly all of it should. A road is draped on ground sampled at its own
+                // stations and edges and is flat between them, so ground that bulges inside one
+                // of its pieces used to come through the asphalt: this read 81.7% at x1 and
+                // 65.6% at x2.5 before each piece was probed inside and lifted until it
+                // cleared, in patches well inside the carriageway rather than a fringe along
+                // its edge. With the lift it reads 97.4% and 94.9%, and the ninety per cent
+                // below is a floor under both rather than a target. Zeroing the ground channel
+                // reads 0.0%.
                 //
-                // Asserted at x1 only. The ground's curvature scales with the exaggeration and
-                // the lift does not, so the sag does too: x2.5 reads 65.6% and would read worse
-                // still further up. Printing that is useful, holding the code to it is not.
-                if (exaggeration <= 1.0)
-                    failures += Check($"and most of the road survives the depth test at {label}",
-                        survives > 0.70, $"{survives:P1} of {foot} footprint pixels");
+                // It does not reach a hundred: the lift probes three offsets across the width
+                // and the middle of each piece along the road, so a bulge that misses all four
+                // is still missed. What is left is small enough to be invisible at any view the
+                // samples use.
+                failures += Check($"and most of the road survives the depth test at {label}",
+                    survives > 0.90, $"{survives:P1} of {foot} footprint pixels");
             }
         }
         engine.TerrainOptions.Exaggeration = 1.0;
