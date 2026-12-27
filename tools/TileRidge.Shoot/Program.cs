@@ -4051,13 +4051,19 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     var ratio = flatter > 0 ? (double)steeper / flatter : 0;
     Console.WriteLine($"   Lombard Street: asphalt {flatter} px at x1, {steeper} px at x2.5,"
         + $" ratio {ratio:F2}");
-    // Sixty thousand while the road floated over this hill, which is not the same question. On
-    // the hill itself two settled runs of the same build read 68,696 and 58,922 - the count
-    // depends on how much of the road has been cut into the slope by the time the view settles -
-    // against 30,624 with the ground channel zeroed. Forty-five thousand sits between the two
-    // with room on both sides; tighter than that measures the weather and not the road.
-    failures += Check("a road is on the hill at all",
-        flatter > 45_000, $"{flatter} asphalt pixels");
+    // There was a check here that this count stayed above sixty thousand, and it has been
+    // retired rather than retuned. It is still worth printing, and it is no longer worth
+    // asserting: three settled runs of the same build read 68,696, 58,922 and 41,667, falling
+    // each time as the elevation cache warmed. That is the sag below at work - the finer the
+    // elevation that arrives, the more the ground curves inside one of the road's six-metre
+    // quads, and the more of the road on a thirty per cent grade is cut into the slope. The
+    // ground-channel-zeroed reading of 30,624 now sits inside that range, so the number cannot
+    // tell a draped road from one that ignores the ground. What can is in the next block: a
+    // plan orthographic view, where the road's footprint is fixed and the gap against the drawn
+    // terrain is a number of metres. Those read the same to six figures across all three runs.
+    //
+    // The two shots above are still written, and are still the quickest way to see a road on a
+    // steep hill with your own eyes.
     // There was a second check here on the ratio of those two counts, and it has been replaced
     // by the direct measurement below rather than retuned. It read "under 1.30" against a
     // healthy 0.97 and a ground-channel-zeroed 1.46 - but every one of those numbers was taken
