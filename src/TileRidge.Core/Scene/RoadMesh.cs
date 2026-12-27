@@ -325,8 +325,69 @@ public static class RoadMesh
                 Edge = edge,
             };
         }
+
+        // The ribbon so far hangs from two samples a station - the ground at its left edge and
+        // the ground at its right - and is a straight line everywhere between them, across the
+        // road and along it alike. The ground is not. A crowned carriageway, a bank the road
+        // runs across, or simply the creases where the heightfield's own cells meet will stand
+        // above that straight line, and wherever it stands higher than the few centimetres the
+        // surface is lifted by, the road is cut into the ground: lens-shaped patches down the
+        // middle of the carriageway with the basemap's own road showing through them.
+        //
+        // So ask the ground instead of assuming it. Probe inside each piece, and where the
+        // ground is above the surface, lift that piece's stations until it is not. A station
+        // carries one height for both of its edges, so lifting it leaves the cross slope and
+        // the slope along the road exactly as they were - only the height moves, only upwards,
+        // and only by what the ground under that piece actually demands. Over flat ground
+        // nothing moves at all, which matters: a car, a pedestrian and a tree are all placed at
+        // the ground this same sampler returns, so every centimetre lifted here is a centimetre
+        // of wheel buried in the tarmac, and a lift large enough to clear the worst ground
+        // anywhere would bury every wheel everywhere.
+        //
+        // One pass, forwards. Raising a station can only help the piece behind it, which has
+        // already been cleared, and the piece in front reads the raised value when its turn
+        // comes.
+        if (edge > 0 && path.Length > 1)
+        {
+            for (var i = 0; i < path.Length; i++)
+            {
+                var lift = Excess(path[i], edge, ground);
+                if (lift > 0) path[i] = Raise(path[i], lift);
+            }
+            for (var i = 0; i + 1 < path.Length; i++)
+            {
+                var lift = Excess(Lerp(path[i], path[i + 1], 0.5f), edge, ground);
+                if (lift <= 0) continue;
+                path[i] = Raise(path[i], lift);
+                path[i + 1] = Raise(path[i + 1], lift);
+            }
+        }
         return path;
     }
+
+    /// <summary>
+    /// How far the ground stands above this station's own straight cross section, in metres.
+    ///
+    /// Three offsets, at the middle and half way out to each edge. The edges themselves are
+    /// where the surface was read from and are clear by construction, and a road is a few
+    /// metres across - enough to catch a crown or a crease without turning the build into a
+    /// sampling exercise.
+    /// </summary>
+    private static float Excess(in Along at, double edge, Func<double, double, float> ground)
+    {
+        var worst = 0f;
+        for (var k = -1; k <= 1; k++)
+        {
+            var offset = k * edge * 0.5;
+            var p = Offset(at, offset);
+            worst = Math.Max(worst, ground(p.X, p.Y) - at.GroundAt(offset));
+        }
+        return worst;
+    }
+
+    /// <summary>The same station, higher. Both edges by the same amount, so the tilt is kept.</summary>
+    private static Along Raise(in Along at, float by)
+        => at with { GroundLeft = at.GroundLeft + by, GroundRight = at.GroundRight + by };
 
     /// <summary>
     /// A coarse record of which ground a street already covers, kerb to kerb.

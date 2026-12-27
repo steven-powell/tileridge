@@ -327,9 +327,16 @@ road's own ribbon — asphalt, pavement and paint alike — so the centimetre ea
 the whole of the difference between them, and paint cannot sink into the asphalt it is painted
 on where the road floats over a dip. The road still lies along whatever slope it crosses.
 
+That ribbon is also lifted to clear the ground it spans. A road reads the elevation at its own
+edges and is flat between them, and ground that bulges in between — a crowned carriageway, a
+bank the road runs across, the creases where the heightfield's own cells meet — would otherwise
+come through the asphalt in lens-shaped patches. So each piece is probed inside and raised until
+it clears, by that much and no more: over flat ground nothing moves, because every centimetre of
+lift is a centimetre of wheel buried in the tarmac.
+
 A tile costs about 20 ms to read and mesh in South Beach, off the thread that draws, for 1 to
 4 MB of geometry and four draws. Rough ground adds about a fifth: a road is split to follow the
-terrain only where the terrain bends.
+terrain only where the terrain bends. Probing for the lift adds about a twelfth.
 
 Elevated roads are draped on the ground beneath them and tunnels are not drawn. Turning roads on
 after a city has loaded rebuilds its tiles, as the roofs, the trees and the colouring do.

@@ -403,6 +403,60 @@ public class RoadTests
         }
     }
 
+    /// <summary>
+    /// A ridge running down the middle of the road, a metre tall and a few metres across - the
+    /// shape of a crowned carriageway, or of the crease where two of the heightfield's own cells
+    /// meet.
+    ///
+    /// The road reads the ground at its two edges and is a straight line between them, so this
+    /// is invisible to it: the edges both read about nothing and the surface is laid flat across
+    /// a metre of ground. On a map that is a lens-shaped hole down the middle of the carriageway
+    /// with the basemap's own road showing through it, which is what it looked like over
+    /// Thickson Road in Whitby.
+    /// </summary>
+    [Fact]
+    public void A_ridge_down_the_middle_of_the_road_does_not_come_through_it()
+    {
+        const float peak = 1.0f;
+        static float Ridge(double _, double y)
+        {
+            var d = (y - 2048) / 4.0;
+            return (float)(peak * Math.Exp(-d * d));
+        }
+
+        var options = new RoadOptions { Enabled = true, Pavements = false, Markings = false };
+        var bands = RoadMesh.Build([Road(RoadClass.Primary)], [], Tile(), 4096, options,
+                                   (x, y) => Ridge(x, y), out var missing);
+        Assert.False(missing);
+        var asphalt = Band(bands!, options.Carriageway);
+
+        // Across the width at several points along the road, including the crest itself.
+        var buried = 0;
+        var deepest = 0f;
+        var tested = 0;
+        for (var x = 400f; x <= 3600f; x += 200f)
+            for (var dy = -5f; dy <= 5f; dy += 1f)
+            {
+                var y = 2048f + dy;
+                var surface = SurfaceAt(asphalt, x, y);
+                if (surface is null) continue;
+                tested++;
+                var under = Ridge(x, y);
+                // The surface is lifted clear of the ground on purpose; anything below the
+                // ground at all is the road cut into it.
+                if (surface.Value < under)
+                {
+                    buried++;
+                    deepest = Math.Max(deepest, under - surface.Value);
+                }
+            }
+
+        Assert.True(tested > 100, $"only {tested} points of the road were sampled");
+        Assert.True(buried == 0,
+            $"{buried} of {tested} points of the carriageway are under the ground it is drawn on, "
+            + $"the deepest by {deepest:F2} m against a ridge {peak:F2} m tall");
+    }
+
     [Fact]
     public void Ground_that_has_not_arrived_is_reported_rather_than_taken_as_sea_level()
     {
