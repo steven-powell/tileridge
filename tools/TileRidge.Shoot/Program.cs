@@ -4053,14 +4053,24 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
         + $" ratio {ratio:F2}");
     // There was a check here that this count stayed above sixty thousand, and it has been
     // retired rather than retuned. It is still worth printing, and it is no longer worth
-    // asserting: three settled runs of the same build read 68,696, 58,922 and 41,667, falling
-    // each time as the elevation cache warmed. That is the sag below at work - the finer the
-    // elevation that arrives, the more the ground curves inside one of the road's six-metre
-    // quads, and the more of the road on a thirty per cent grade is cut into the slope. The
-    // ground-channel-zeroed reading of 30,624 now sits inside that range, so the number cannot
-    // tell a draped road from one that ignores the ground. What can is in the next block: a
-    // plan orthographic view, where the road's footprint is fixed and the gap against the drawn
-    // terrain is a number of metres. Those read the same to six figures across all three runs.
+    // asserting: three settled runs of the same build read 68,696, 58,922 and 41,667.
+    //
+    // That spread is not noise and it is not the cache warming. It is when the road happened to
+    // be baked. A tile is re-baked only if one of its ground samples came back null and more of
+    // them have since landed; ProbeGround counts how many points have elevation, never at what
+    // level - so a road built on a coarse elevation tile is never built again when a finer one
+    // arrives, while the terrain mesh under it does upgrade, because _heights.HasAtLeast
+    // compares levels. Measured on this hill: arriving with terrain and roads switched on
+    // together draws 132,593 road pixels, and the identical view with the building tiles
+    // dropped and rebuilt draws 66,004 - half as much. The coarse bake is the one that looks
+    // better, because a road that has not got the hill in it floats clear of the hill. At
+    // Oshawa, where the elevation lands before the roads are built, the two arms are identical
+    // to the pixel.
+    //
+    // So this count measures the race, and the ground-channel-zeroed reading of 30,624 sits
+    // inside its range besides. What does not race is in the next block: a plan orthographic
+    // view, where the road's footprint is fixed and the gap against the drawn terrain is a
+    // number of metres. Those read the same to six figures across every run.
     //
     // The two shots above are still written, and are still the quickest way to see a road on a
     // steep hill with your own eyes.

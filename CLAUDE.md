@@ -128,6 +128,16 @@ is nothing but the feature being absent from the control.
   the ground value**, and note that every road unit test sits on a tile at the equator, where
   `unitsPerMetre` is 1.00000005 and the error is exactly nothing — so **any test of an elevation
   needs a high-latitude fixture**, or it cannot see this class of fault at all.
+- **A ground tile is baked once against whatever elevation was resident, and not again.**
+  `BuildingTileLayer` re-bakes a tile only when one of its ground samples came back null and
+  more of them have since landed — `ProbeGround` counts how many points *have* elevation, never
+  at what *level*. The terrain mesh does upgrade, because `_heights.HasAtLeast` compares levels.
+  So a road, a tree or a building baked on a coarse elevation tile keeps that shape under a
+  terrain that has since got finer. Measured over Lombard Street: arriving with terrain and
+  roads switched on together draws 132,593 road pixels; the identical view with the building
+  tiles dropped and rebuilt draws 66,004. At Oshawa, where the elevation lands before the roads
+  are built, the two are identical to the pixel — so this shows up as a *race*, and any check
+  that counts pixels on steep ground is measuring it.
 - **A raster overlay cannot be sharper than the basemap.** Every raster layer is looked up by the
   basemap's tile keys, so at the deepest published level a texel is about 0.3 projected metres. At
   a close camera that is ten screen pixels, and nothing finer than a kerb can be drawn as raster.

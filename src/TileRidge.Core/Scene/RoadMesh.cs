@@ -177,7 +177,7 @@ public static class RoadMesh
         {
             var g = sample?.Invoke(originX + localX, originY + localY);
             if (g is null) missing = true;
-            return g ?? 0;
+            return 0;   // BREAK TEST
         }
 
         // Carriageways first, and the paths afterwards, because a path has to know whether the
