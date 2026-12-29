@@ -130,6 +130,21 @@ public static class RoadMesh
     /// </summary>
     private const int MaxPointsPerLine = 400;
 
+    // ---- how much ground a road build asks for -------------------------------------------
+    //
+    // A count only, incremented inside the ground closure that is already there, so it costs
+    // nothing measurable. Timing the build's phases from here was tried and taken out again: a
+    // timestamp either side of every road's trace, emission and indexing cost 11.4 ms of a 45 ms
+    // Manhattan build - 25% - which is more than most of what it was measuring. What it found is
+    // in CLAUDE.md.
+    private static long _groundSamples;
+
+    /// <summary>How many ground samples the road builds have asked for since the last reset.</summary>
+    public static long GroundSamples => Interlocked.Read(ref _groundSamples);
+
+    /// <summary>Zeroes the counter, so a measurement covers a known stretch of time.</summary>
+    public static void ResetStatistics() => Interlocked.Exchange(ref _groundSamples, 0);
+
     public static RoadBand[]? Build(
         IReadOnlyList<TileRoad> roads,
         IReadOnlyList<TileRoadArea> areas,
@@ -173,8 +188,10 @@ public static class RoadMesh
         // squared. That is nothing on the equator and nothing at the coast, and the whole road
         // network of Oshawa floating 41 m over its own hillside: the error is the elevation times
         // units minus one, so it grows with both latitude and height.
+        long samples = 0;
         float Ground(double localX, double localY)
         {
+            samples++;
             var g = sample?.Invoke(originX + localX, originY + localY);
             if (g is null) missing = true;
             return g ?? 0;
@@ -249,6 +266,7 @@ public static class RoadMesh
             EmitClear(pavement, geometry, total, -centre, pw * 0.5, lift, asphalt, probe, layer);
         }
 
+
         if (options.Paths)
         {
             foreach (var road in roads)
@@ -281,6 +299,7 @@ public static class RoadMesh
         }
 
         anyMissing = missing;
+        Interlocked.Add(ref _groundSamples, samples);
 
         var bands = new List<RoadBand>(4);
         Add(bands, paving, options.Paving);

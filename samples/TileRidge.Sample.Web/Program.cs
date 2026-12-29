@@ -94,6 +94,13 @@ internal static partial class Program
     [JSExport]
     internal static void ClearMarkers() => _view?.Engine.Markers.Clear();
 
+    /// <summary>
+    /// Zeroes the tile-build counters, so a measurement covers a known stretch of time rather than
+    /// everything since the page loaded. The figures appear at the end of the status line.
+    /// </summary>
+    [JSExport]
+    internal static void ResetBuildStats() => _view?.Engine.BuildingTiles.ResetBuildStatistics();
+
     // ---- optional graphics-card features ---------------------------------------
     //
     // Exported rather than wired to fixed buttons, because this is also the pattern an ASP.NET

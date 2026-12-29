@@ -238,6 +238,46 @@ public sealed class BuildingTileLayer : IDisposable
     private IGlDevice? _device;
     private Func<double, double, float?>? _sampleGround;
 
+    // Where the build time goes. A build runs off the frame, so none of it shows in FramePhases,
+    // and in the browser that is exactly the time the map is frozen for. See BuildStats.
+    private readonly BuildCounters _counters = new();
+
+
+    /// <summary>
+    /// What the tile builds have cost since <see cref="ResetBuildStatistics"/>. Accumulated across
+    /// every build, on whatever thread ran it.
+    /// </summary>
+    public BuildStats BuildStatistics
+    {
+        get
+        {
+            const double Ms = (double)TimeSpan.TicksPerMillisecond;
+            return new BuildStats(
+                (int)Interlocked.Read(ref _counters.Builds),
+                Interlocked.Read(ref _counters.BuildingTicks) / Ms,
+                Interlocked.Read(ref _counters.TreeTicks) / Ms,
+                Interlocked.Read(ref _counters.RoadTicks) / Ms,
+                Interlocked.Read(ref _counters.WaterTicks) / Ms,
+                Interlocked.Read(ref _counters.TotalTicks) / Ms,
+                Interlocked.Read(ref _counters.WorstTicks) / Ms,
+                RoadMesh.GroundSamples,
+                (int)Interlocked.Read(ref _rebuildCount));
+        }
+    }
+
+    /// <summary>Zeroes the build counters, so a measurement can cover a known stretch of time.</summary>
+    public void ResetBuildStatistics()
+    {
+        Interlocked.Exchange(ref _counters.Builds, 0);
+        Interlocked.Exchange(ref _counters.BuildingTicks, 0);
+        Interlocked.Exchange(ref _counters.TreeTicks, 0);
+        Interlocked.Exchange(ref _counters.RoadTicks, 0);
+        Interlocked.Exchange(ref _counters.WaterTicks, 0);
+        Interlocked.Exchange(ref _counters.TotalTicks, 0);
+        Interlocked.Exchange(ref _counters.WorstTicks, 0);
+        RoadMesh.ResetStatistics();
+    }
+
     public BuildingTileLayer(Action onReady) => _onReady = onReady;
 
     /// <summary>
@@ -509,6 +549,28 @@ public sealed class BuildingTileLayer : IDisposable
         return result;
     }
 
+    /// <summary>
+    /// Files one build's phase times. Called before the early return for an empty tile, because a
+    /// tile that produced nothing still cost whatever it cost to find that out.
+    /// </summary>
+    private void Record(long started, long afterBuildings, long afterTrees, long afterRoads,
+                        long afterWater)
+    {
+        // Stopwatch ticks are not TimeSpan ticks on every platform, so convert once here and
+        // keep the counters in TimeSpan ticks, which is what BuildStatistics divides down.
+        static long Ticks(long from, long to) =>
+            (long)((to - from) * (TimeSpan.TicksPerSecond / (double)System.Diagnostics.Stopwatch.Frequency));
+
+        var total = Ticks(started, afterWater);
+        Interlocked.Increment(ref _counters.Builds);
+        Interlocked.Add(ref _counters.BuildingTicks, Ticks(started, afterBuildings));
+        Interlocked.Add(ref _counters.TreeTicks, Ticks(afterBuildings, afterTrees));
+        Interlocked.Add(ref _counters.RoadTicks, Ticks(afterTrees, afterRoads));
+        Interlocked.Add(ref _counters.WaterTicks, Ticks(afterRoads, afterWater));
+        Interlocked.Add(ref _counters.TotalTicks, total);
+        _counters.Worst(total);
+    }
+
     private Decoded? Build(TileKey key, Extent extent, List<TileBuilding> buildings, int tileExtent,
                            BuildingSites sites,
                            List<Mapsui.MPoint[]>? streets = null, BuildingStyle[]? styles = null,
@@ -517,6 +579,7 @@ public sealed class BuildingTileLayer : IDisposable
                            int roadTileExtent = 0,
                            List<TileWater>? waterBodies = null, int waterTileExtent = 0)
     {
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
         var mesh = new MeshBuilder();
         var picking = new BuildingPickBuilder();
         var sample = _sampleGround;
@@ -615,6 +678,8 @@ public sealed class BuildingTileLayer : IDisposable
             kept++;
         }
 
+        var afterBuildings = System.Diagnostics.Stopwatch.GetTimestamp();
+
         // Trees resolve their ground through the instance rather than the mesh: one canopy mesh
         // serves every tree in the world, and the instance's z is the elevation it stands on.
         // That also means the terrain exaggeration moves them without anything being rebuilt.
@@ -639,6 +704,8 @@ public sealed class BuildingTileLayer : IDisposable
             treeCount = plants.Count;
         }
 
+        var afterTrees = System.Diagnostics.Stopwatch.GetTimestamp();
+
         RoadBand[]? roadBands = null;
         var roadGroundMissing = false;
         if (Roads.Enabled && roadLines is not null && roadTileExtent > 0)
@@ -648,6 +715,8 @@ public sealed class BuildingTileLayer : IDisposable
                 extent, roadTileExtent, Roads, sample, out roadGroundMissing);
         }
 
+        var afterRoads = System.Diagnostics.Stopwatch.GetTimestamp();
+
         RoadBand[]? waterBands = null;
         var waterGroundMissing = false;
         if (Water.Enabled && waterBodies is not null && waterTileExtent > 0)
@@ -655,6 +724,9 @@ public sealed class BuildingTileLayer : IDisposable
             waterBands = WaterMesh.Build(
                 waterBodies, extent, waterTileExtent, Water, sample, out waterGroundMissing);
         }
+
+        var afterWater = System.Diagnostics.Stopwatch.GetTimestamp();
+        Record(started, afterBuildings, afterTrees, afterRoads, afterWater);
 
         if ((kept == 0 || mesh.TriangleCount == 0) && streets is null && treeCount == 0
             && roadBands is null && waterBands is null) return null;

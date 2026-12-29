@@ -188,8 +188,13 @@ public sealed partial class TileRidgeView : IDisposable
         var stats = v._engine.RenderFrame(0, pixelWidth, pixelHeight, Host.DevicePixelRatio(), deltaSeconds);
         var b = v._engine.BaseLayer;
         var o = v._engine.OverlayLayer;
+        // The build line matters more here than on the desktop: a tile is built off the frame, so
+        // none of its cost reaches FramePhases, and with one browser thread that is precisely the
+        // time the map is frozen for.
+        var builds = v._engine.BuildingTiles.BuildStatistics;
+        var buildLine = builds.Builds > 0 ? $"  |  {builds} over {v._engine.BuildingTiles.ResidentTiles} tiles" : "";
         Host.SetStatus($"{stats}  |  {stats.Phases}  |  queued {b.PendingDecoded}/{o.PendingDecoded}  " +
-                       $"requested {b.RequestCount}/{o.RequestCount}");
+                       $"requested {b.RequestCount}/{o.RequestCount}{buildLine}");
     }
 
     /// <param name="packed">
