@@ -4190,15 +4190,24 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
                  // elevation tiles the loader happened to finish - which is what made a pixel
                  // count useless here and a depth reading decisive.
                  //
-                 // At x1 only. The same place at x2.5 drew no road geometry at all in this
-                 // suite - the shot came out as bare imagery - while the identical pair of
-                 // arms run on their own, four times over, came back with four road draws
-                 // every time. So the arm was dropped as unreliable rather than kept as
-                 // evidence of anything: a check that produces no roads is not a measurement
-                 // of where the roads are. What causes it in this sequence and not alone is
-                 // not known, and is written down here rather than left as a mystery in the
-                 // history.
-                 ("Lombard arriving", -122.4190, 37.8020, new[] { 1.0 }, false, true),
+                 // Lombard Street was here too, with its roads built while the elevation was
+                 // still arriving, and it has been taken out rather than retuned. The gap it
+                 // measured was healthy every time it measured anything - 0.18 m on one run and
+                 // 0.10 m on the next - but how much road there was to measure was not: 133,683
+                 // pixels on the first run and 4,118 on the second, from the same code, and the
+                 // x2.5 arm drew no road geometry at all while the identical pair run on their
+                 // own came back with four road draws four times out of four.
+                 //
+                 // How much of a road on a hill that steep survives the depth test depends on
+                 // which elevation tiles the loader happened to finish, and on this hill that is
+                 // the difference between a road and nothing. A check that cannot tell "the
+                 // roads are wrong" from "the roads are not here yet" is not a check.
+                 //
+                 // What covers the re-bake instead: GroundLevelTests, which pin that the level
+                 // an elevation answer came from is reported and that a finer one changes both
+                 // the height and the level, and which were seen to fail with the level stubbed
+                 // to a constant; and the two blocks here, which measure a road against the
+                 // terrain it is drawn on wherever the elevation has settled.
              })
     {
         var at = GeoJson.ToMercator(lon, lat);

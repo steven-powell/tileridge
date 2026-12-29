@@ -87,6 +87,30 @@ var sky = args.Contains("--sky");
 // is no way to turn it on for one side and compare against a frame that never had it — which is
 // the mistake that reads as a 55% pixel difference and means nothing.
 var roads = args.Contains("--roads");
+// Water as a surface, which is the one thing drawn on the ground that is translucent and that
+// reflects - so it exercises the reflection path with no facade pass behind it, which is what
+// the sixth facade variant exists for. Same rule as the roads: set on the engine both backends
+// render from, never on one side.
+//
+// KNOWN TO FAIL, and left in because the numbers are worth having. The two backends agree over
+// the land and disagree over the water: 23.14% of the frame differs by more than 8, against
+// 0.70% for the identical camera with the surface switched off, which is the control that says
+// it is the water and not the view. Ruled out by bisection, each with both backends changed
+// together and the SPIR-V recompiled:
+//
+//   the ripple        - switched off entirely: 23.14%, unchanged to three decimals
+//   the sky function  - replaced by a constant for water: 22.51%
+//   vVariant          - the two vertex shaders compute it identically
+//   vWorld and vFade  - likewise, and water fades per pixel on both
+//
+// Forcing water to flat opaque red in both leaves 3.13%, so about a seventh of it is which
+// pixels the sheets cover and the rest is how they are shaded. The most likely remaining cause
+// is draw order: water is translucent and does not write depth, VulkanCheck runs two engines
+// with their own tile dictionaries, and tiles arrive in whatever order they arrive - so the
+// sheets are painted in different orders and overlapping ones blend differently. That is a
+// property of translucent geometry rather than of this shader, but it is a guess, and it is
+// written down as a guess.
+var water = args.Contains("--water");
 // How many textures a frame may upload. The default of eight is there so an arrival burst
 // cannot stall a frame; raising it says how much of a travelling frame that cap is costing,
 // which is the question a dedicated transfer queue would be answering.
@@ -137,6 +161,28 @@ void Configure(TileRidgeEngine engine)
                 $"pin{i}", (1f, 0.2f + i * 0.06f, 0.2f)));
         }
     }
+    if (water)
+    {
+        // Water comes off the same vector tiles, so it needs the same source.
+        if (!engine.BuildingTiles.HasSource)
+        {
+            var source = BuildingSources.OpenFreeMapAsync(Ua).GetAwaiter().GetResult();
+            if (source is not null) engine.SetBuildingSource(source.WithDiskCache());
+        }
+        if (!scene && !roads)
+        {
+            // Miami Beach looking out over the Atlantic, at a grazing angle, which is where the
+            // surface is most of a mirror and most of what there is to disagree about.
+            var atlantic = ToMercator(-80.1300, 25.7907);
+            engine.Camera.CenterX = atlantic.X;
+            engine.Camera.CenterY = atlantic.Y;
+            engine.Camera.Resolution = 2.2;
+            engine.Camera.Pitch = 72;
+            engine.Camera.Bearing = 270;            // bearing turns the map: the view faces east
+        }
+        engine.Water.Enabled = true;
+        engine.Water.MaxResolution = 24.0;
+    }
     if (roads)
     {
         // Roads come off the building tiles, so without a source there is nothing to draw and
@@ -151,7 +197,7 @@ void Configure(TileRidgeEngine engine)
         // night comparison both read the glass of particular towers — so moving it breaks them.
         // Run --roads on its own to see the roads; run it with --scene to prove they do not
         // disturb anything else.
-        if (!scene)
+        if (!scene && !water)
         {
             // South Beach rather than Midtown. Manhattan at this range is roofs and walls with
             // slivers of ground between them, and a comparison of two frames that contain almost
@@ -167,8 +213,12 @@ void Configure(TileRidgeEngine engine)
         engine.Roads.Enabled = true;
         engine.Roads.MaxResolution = 4.0;
     }
-    else
+    else if (!water)
     {
+        // Not when water is on: this else belongs to the roads block, and without the guard it
+        // put the camera back on Mount Rainier after the water block had aimed it at the
+        // Atlantic - so the comparison was of two frames with no sea in them, which agree about
+        // water perfectly and say nothing. It reported "water surfaces drawn: 0" and passed.
         engine.Camera.CenterX = rainier.X;
         engine.Camera.CenterY = rainier.Y;
         engine.Camera.Resolution = 24.0;
@@ -417,6 +467,8 @@ var vkPixels = new byte[Width * Height * 4];
     // Proof that there was something to compare: two frames with no roads in them agree
     // perfectly and say nothing at all.
     if (roads) Console.WriteLine($"  road surfaces drawn: {engine.BuildingTiles.RoadDraws().Count()}");
+    // The same proof for water: two frames with no water in them agree about water perfectly.
+    if (water) Console.WriteLine($"  water surfaces drawn: {engine.BuildingTiles.WaterDraws().Count()}");
     // The optional features, on the backend that implements them natively.
     Console.WriteLine();
     Console.WriteLine("--- graphics-card switches ---");
@@ -568,7 +620,7 @@ var vkPixels = new byte[Width * Height * 4];
     // the light, and a draped one takes the slope of the hill with it. So moving the sun at
     // midnight does change it, which is right for an annotation and makes the midnight check
     // below say something it was not written to say. Measured: 1.6% of the frame.
-    if (context.SupportsRayQuery && !scene && !movers && !shapes && !roads)
+    if (context.SupportsRayQuery && !scene && !movers && !shapes && !roads && !water)
     {
         Console.WriteLine();
         Console.WriteLine("--- ray-traced shadows ---");

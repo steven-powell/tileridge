@@ -366,12 +366,19 @@ without either knowing about the other. Everything else is sampled across its ow
 one height.
 
 ```csharp
-engine.Water.Colour = new ShapeColour(0.04f, 0.09f, 0.12f, 0.30f);   // the default
+engine.Water.Colour = new ShapeColour(0.05f, 0.11f, 0.15f, 0.12f);   // the default
+engine.Water.Chop = 0.45;                                           // 0 a smooth swell, 1 choppy
 ```
 
-The colour is deliberately dark, and its alpha is how much of it shows at the steepest angle.
-Water is not blue because water is blue — it is dark and it reflects the sky, and a surface
-painted the blue people expect comes out looking like paint.
+The colour is deliberately dark and deliberately faint, and its alpha is how much of it shows at
+the steepest angle. Water is not blue because water is blue — it is dark and it reflects the sky,
+and a surface painted the blue people expect comes out looking like paint. At a third of that
+alpha the same bay came out as a dark slab laid over a turquoise sea.
+
+`Chop` is how finely and steeply the surface is rippled. Nothing moves and the sheet stays
+geometrically flat; what changes is the normal the reflection is taken about, which is the whole
+difference between a sheet of glass and a sheet of water. It is read when a tile is built, so
+changing it takes effect as tiles are rebuilt rather than at once.
 
 Trees keep out of it whether or not the surface is drawn, which is a separate thing from drawing
 it: a wood with a lake in it is a wood with a lake in it either way.

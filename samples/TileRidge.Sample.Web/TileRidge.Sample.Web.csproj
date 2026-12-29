@@ -8,6 +8,13 @@
     <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
     <!-- Skia's native build has to be linked in for tile decoding to work in the browser. -->
     <WasmBuildNative>true</WasmBuildNative>
+    <!-- Honoured by `dotnet publish` and silently ignored by `dotnet build`, which is worth
+         knowing because the dev-server launcher builds: the sample has therefore always run
+         under the WebAssembly interpreter. Measured over New York with the world buildings on,
+         spinning: 15.9 ms a frame interpreted against 4.6 ms compiled, with drawing at 0.2 ms
+         either way - the browser head waits for C#, not for the graphics card. The cost is the
+         download, 4.6 MB of brotli against 7.9 MB. See Demo\tileridge_web_fast.cmd. -->
+    <RunAOTCompilation>true</RunAOTCompilation>
   </PropertyGroup>
 
   <ItemGroup>
