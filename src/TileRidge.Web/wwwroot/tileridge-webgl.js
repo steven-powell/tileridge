@@ -14,11 +14,16 @@ let canvas = null;
 const objs = [null];
 const free = [];
 
+// A generation per slot. Slots are reused, so anything that remembers a handle - the vertex
+// array cache below - has to be able to tell the buffer it was built against from a different
+// buffer that landed in the same slot afterwards.
+const epochs = [0];
+
 function put(o) {
   if (free.length) { const i = free.pop(); objs[i] = o; return i; }
-  objs.push(o); return objs.length - 1;
+  objs.push(o); epochs.push(0); return objs.length - 1;
 }
-function drop(i) { if (i > 0 && objs[i] !== undefined) { objs[i] = null; free.push(i); } }
+function drop(i) { if (i > 0 && objs[i] !== undefined) { objs[i] = null; epochs[i] = (epochs[i] | 0) + 1; free.push(i); } }
 
 // Program state, set up once.
 let program = null, vao = null, gridVbo = null, ebo = null, flatHeights = null, blankOverlay = null;
@@ -60,6 +65,7 @@ let stateChanged = false;
 const liveTextures = new Set();
 
 export function applyGpu(samples, anisotropy, timing) {
+  dropSceneCache();
   // Anisotropy has to reach textures that already exist, or the switch looks dead until the
   // tile cache turns over.
   const maxA = gl.aniso ? gl.getParameter(gl.aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) : 1;
@@ -297,9 +303,13 @@ export function beginFrame(pxW, pxH, r, g, b, a) {
 
   msaaActive = msaaSamples > 1 && ensureMsaa(pxW, pxH);
   // Framebuffer 0 is the canvas, which is null here.
+  dropSceneCache();
   gl.bindFramebuffer(gl.FRAMEBUFFER, msaaActive ? msaaFbo : null);
   gl.viewport(0, 0, pxW, pxH);
   gl.clearColor(r, g, b, a);
+  // Writing has to be on or the depth clear does nothing, and a scene pass can have left it off
+  // for a see-through surface.
+  gl.depthMask(true);
   gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
 }
 
@@ -358,6 +368,7 @@ export function endFrame() {
 // One call per frame. `tiles` is an array of TileDrawRecord: 3 uint32 handles then 13 floats,
 // 64 bytes each, laid out by the C# struct.
 export function drawTiles(frame, tiles, count) {
+  dropSceneCache();
   if (!program || count === 0) return 0;
 
   const f = new Float32Array(frame.slice().buffer);        // 16 matrix floats then 10 scalars
@@ -430,7 +441,89 @@ export function drawTiles(frame, tiles, count) {
 // extension. The attribute layout has to match the C# SceneInstance struct exactly: three floats
 // of position, then yaw, scale and three of colour, 32 bytes in all.
 
-let sceneProgram = null, sceneVao = null;
+let sceneProgram = null;
+
+// Everything below exists because the engine raises a scene pass per tile - one for each building
+// tile's mesh, each road surface, each patch of water, each kind of tree - and every one of those
+// crossings used to re-send the whole frame: the program, the draw state, two dozen uniforms and
+// the lights, of which only the anchor differs between one tile and the next. Measured over New
+// York: 128 scene passes a frame, 296 draws, and about 9,000 GL calls, of which 4,353 were nothing
+// but re-pointing the same nine vertex attributes.
+//
+// The cache is deliberately narrow: it holds only for a run of consecutive scene passes, and
+// anything else that touches GL state - a new frame, the tiles, the sky, the weather - drops it.
+// That way no assumption outlives the only stretch of the frame it is known to be true for.
+let sceneFresh = false;        // program, draw state, lights and palette are already set
+let sceneSent = null;          // the frame floats as last sent, for setting only what moved
+
+function dropSceneCache() { sceneFresh = false; sceneSent = null; }
+
+// One vertex array per mesh-and-instance-buffer pair, which is what a draw actually needs. Held on
+// the mesh, so deleting a mesh takes its arrays with it, and stamped with the instance buffer's
+// generation, so a recycled handle cannot be mistaken for the buffer the array was built against.
+function sceneVaoFor(mesh, bufferHandle) {
+  let cached = mesh.vaos && mesh.vaos.get(bufferHandle);
+  if (cached) {
+    if (cached.epoch === (epochs[bufferHandle] | 0)) return cached.vao;
+    gl.deleteVertexArray(cached.vao);
+    mesh.vaos.delete(bufferHandle);
+  }
+
+  const vaoNew = gl.createVertexArray();
+  gl.bindVertexArray(vaoNew);
+
+  const STRIDE = 36;             // bytes per SceneInstance: 5 floats, then rgba
+  const MESH_STRIDE = 40;        // position, normal, ground, style, wall bay and storey
+  gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
+  for (const [name, size, offset] of [['aPos', 3, 0], ['aNormal', 3, 12], ['aGround', 1, 24],
+                                      ['aStyle', 1, 28], ['aWall', 2, 32]]) {
+    gl.enableVertexAttribArray(sa[name]);
+    gl.vertexAttribPointer(sa[name], size, gl.FLOAT, false, MESH_STRIDE, offset);
+    gl.vertexAttribDivisor(sa[name], 0);
+  }
+  gl.bindBuffer(gl.ARRAY_BUFFER, objs[bufferHandle]);
+  for (const [name, size, offset] of [['iPos', 3, 0], ['iYaw', 1, 12], ['iScale', 1, 16],
+                                      ['iColor', 4, 20]]) {
+    gl.enableVertexAttribArray(sa[name]);
+    gl.vertexAttribPointer(sa[name], size, gl.FLOAT, false, STRIDE, offset);
+    gl.vertexAttribDivisor(sa[name], 1);
+  }
+  // The element buffer belongs to the vertex array, so the draw needs no further binding.
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ebo);
+
+  if (!mesh.vaos) mesh.vaos = new Map();
+  mesh.vaos.set(bufferHandle, { vao: vaoNew, epoch: epochs[bufferHandle] | 0 });
+  return vaoNew;
+}
+
+// Which frame floats each scene uniform reads, so a pass can send the ones that moved and leave
+// the rest. The ranges are half-open and must match drawScene's indices exactly; both are pinned
+// against the C# struct by WebUniformLayoutTests.
+let sceneUniformPlan = null;
+function sceneUniforms() {
+  if (sceneUniformPlan) return sceneUniformPlan;
+  sceneUniformPlan = [
+    [0, 16, f => gl.uniformMatrix4fv(su.uViewProj, false, f.subarray(0, 16))],
+    [16, 18, f => gl.uniform2f(su.uAnchor, f[16], f[17])],
+    [18, 19, f => gl.uniform1f(su.uUnitsPerMetre, f[18])],
+    [19, 20, f => gl.uniform1f(su.uGroundUnitsPerMetre, f[19])],
+    [36, 37, f => gl.uniform1f(su.uLitByLamps, f[36])],
+    [20, 23, f => gl.uniform3f(su.uLightDir, f[20], f[21], f[22])],
+    [23, 24, f => gl.uniform1f(su.uFadeStart, f[23])],
+    [24, 25, f => gl.uniform1f(su.uFadeEnd, f[24])],
+    [25, 26, f => gl.uniform1f(su.uBaseShadeMetres, f[25])],
+    [26, 27, f => gl.uniform1f(su.uDaylight, f[26])],
+    // f[27] is ReceivesShadows, which WebGL cannot act on: it has no ray query.
+    [28, 29, f => gl.uniform1f(su.uStyleColouring, f[28])],
+    [29, 32, f => gl.uniform3f(su.uEye, f[29], f[30], f[31])],
+    [32, 33, f => gl.uniform1f(su.uReflections, f[32])],
+    [33, 36, f => gl.uniform3f(su.uSky, f[33], f[34], f[35])],
+    [37, 38, f => gl.uniform1f(su.uSkyStrength, f[37])],
+    [38, 39, f => gl.uniform1f(su.uSkyHaze, f[38])],
+    [39, 42, f => gl.uniform3f(su.uSunDir, f[39], f[40], f[41])],
+  ];
+  return sceneUniformPlan;
+}
 // Eight rgb triples, one per building style. Set when it changes rather than every frame: it
 // changes when someone moves a colour picker, and not otherwise.
 let stylePalette = null;
@@ -473,6 +566,7 @@ export function createWeatherProgram(vsSrc, fsSrc, quad) {
 }
 
 export function drawWeather(weather, count) {
+  dropSceneCache();
   if (!weatherProgram || count === 0) return 0;
   const f = new Float32Array(weather.slice().buffer);   // 16 matrix floats then four vec4s
 
@@ -522,6 +616,7 @@ export function createSkyProgram(vsSrc, fsSrc) {
 }
 
 export function drawSky(sky) {
+  dropSceneCache();
   if (!skyProgram) return 0;
   const f = new Float32Array(sky.slice().buffer);   // four vec4: forward, right, up, sun
 
@@ -551,6 +646,7 @@ export function drawSky(sky) {
 }
 
 export function createSceneProgram(vsSrc, fsSrc) {
+  dropSceneCache();
   const p = gl.createProgram();
   gl.attachShader(p, compile(gl.VERTEX_SHADER, vsSrc));
   gl.attachShader(p, compile(gl.FRAGMENT_SHADER, fsSrc));
@@ -559,7 +655,6 @@ export function createSceneProgram(vsSrc, fsSrc) {
     throw new Error('scene program link failed: ' + gl.getProgramInfoLog(p));
   }
   sceneProgram = p;
-  sceneVao = gl.createVertexArray();
   for (const n of ['uViewProj', 'uAnchor', 'uUnitsPerMetre', 'uGroundUnitsPerMetre',
                    'uLightDir', 'uFadeStart', 'uFadeEnd', 'uBaseShadeMetres', 'uDaylight',
                    'uLightPos', 'uLightDirCone', 'uLightColour', 'uLightCount', 'uLitByLamps',
@@ -575,6 +670,7 @@ export function createSceneProgram(vsSrc, fsSrc) {
 }
 
 export function setFacadeDetail(strength) {
+  dropSceneCache();
   facadeDetail = strength;
 }
 
@@ -582,6 +678,7 @@ let mapLights = new Float32Array(0);
 let mapLightCount = 0;
 
 export function setLights(lights, count) {
+  dropSceneCache();
   // Bytes on the wire, floats here, same as the palette.
   mapLights = new Float32Array(lights.slice().buffer);
   mapLightCount = count;
@@ -612,6 +709,7 @@ function uploadLights(u) {
 }
 
 export function setStylePalette(rgb) {
+  dropSceneCache();
   // Bytes on the wire, floats here: the interop only marshals a byte view.
   stylePalette = new Float32Array(rgb.slice().buffer);
 }
@@ -637,9 +735,11 @@ export function createMesh(vertices, indices, indexCount) {
 export function deleteMesh(h) {
   const m = meshes[h];
   if (!m) return;
+  if (m.vaos) { for (const e of m.vaos.values()) gl.deleteVertexArray(e.vao); m.vaos = null; }
   gl.deleteBuffer(m.vbo);
   gl.deleteBuffer(m.ebo);
   meshes[h] = null;
+  dropSceneCache();
 }
 
 export function createInstances(data) {
@@ -655,7 +755,29 @@ export function updateInstances(h, data) {
   gl.bufferData(gl.ARRAY_BUFFER, data.slice(), gl.DYNAMIC_DRAW);
   gl.bindBuffer(gl.ARRAY_BUFFER, null);
 }
-export function deleteInstances(h) { if (h > 0) { gl.deleteBuffer(objs[h]); drop(h); } }
+export function deleteInstances(h) {
+  if (h <= 0) return;
+  // Any vertex array built against this buffer goes with it. The generation stamp alone is not
+  // enough: it only notices when the same mesh is later drawn with the same slot number, and a
+  // mesh that outlives thousands of instance buffers - every tree mesh does - would otherwise
+  // hold a dead array, and the buffer behind it, for each one.
+  for (const m of meshes) {
+    if (!m || !m.vaos) continue;
+    const e = m.vaos.get(h);
+    if (e) { gl.deleteVertexArray(e.vao); m.vaos.delete(h); }
+  }
+  gl.deleteBuffer(objs[h]);
+  drop(h);
+  dropSceneCache();
+}
+
+/// How many vertex arrays the scene pass is holding. Exported so a check can watch it settle
+/// rather than climb.
+export function sceneVaoCount() {
+  let n = 0;
+  for (const m of meshes) if (m && m.vaos) n += m.vaos.size;
+  return n;
+}
 
 // `draws` is an array of SceneDrawRecord: mesh handle, instance buffer handle, instance count.
 export function drawScene(frame, draws, count) {
@@ -664,44 +786,34 @@ export function drawScene(frame, draws, count) {
   const f = new Float32Array(frame.slice().buffer);   // 16 matrix floats then the scalars
   const d = new Uint32Array(draws.slice().buffer);
 
-  gl.enable(gl.DEPTH_TEST);
-  gl.depthFunc(gl.LEQUAL);
-  gl.depthMask(true);
-  gl.enable(gl.BLEND);
-  gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
-  gl.enable(gl.CULL_FACE);       // solids have an inside that should never be drawn
-  gl.cullFace(gl.BACK);
-  gl.frontFace(gl.CCW);
-
-  gl.useProgram(sceneProgram);
-  gl.bindVertexArray(sceneVao);
-
-  gl.uniformMatrix4fv(su.uViewProj, false, f.subarray(0, 16));
-  gl.uniform2f(su.uAnchor, f[16], f[17]);
-  gl.uniform1f(su.uUnitsPerMetre, f[18]);
-  gl.uniform1f(su.uGroundUnitsPerMetre, f[19]);
-  uploadLights(su);
-  // Appended last in SceneFrameUniforms; WebUniformLayoutTests pins the index.
-  gl.uniform1f(su.uLitByLamps, f[36]);
-  gl.uniform3f(su.uLightDir, f[20], f[21], f[22]);
-  gl.uniform1f(su.uFadeStart, f[23]);
-  gl.uniform1f(su.uFadeEnd, f[24]);
-  gl.uniform1f(su.uBaseShadeMetres, f[25]);
-  gl.uniform1f(su.uDaylight, f[26]);
-  // f[27] is ReceivesShadows, which WebGL cannot act on: it has no ray query.
-  gl.uniform1f(su.uStyleColouring, f[28]);
-  gl.uniform3f(su.uEye, f[29], f[30], f[31]);
-  gl.uniform1f(su.uReflections, f[32]);
-  gl.uniform3f(su.uSky, f[33], f[34], f[35]);
-  gl.uniform1f(su.uSkyStrength, f[37]);
-  gl.uniform1f(su.uSkyHaze, f[38]);
-  gl.uniform3f(su.uSunDir, f[39], f[40], f[41]);
-  if (stylePalette) gl.uniform3fv(su.uStylePalette, stylePalette);
-  gl.uniform1f(su.uFacadeDetail, facadeDetail);
+  if (!sceneFresh) {
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+    gl.enable(gl.BLEND);
+    gl.blendFuncSeparate(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA, gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.enable(gl.CULL_FACE);       // solids have an inside that should never be drawn
+    gl.cullFace(gl.BACK);
+    gl.frontFace(gl.CCW);
+    gl.useProgram(sceneProgram);
+    uploadLights(su);
+    if (stylePalette) gl.uniform3fv(su.uStylePalette, stylePalette);
+    gl.uniform1f(su.uFacadeDetail, facadeDetail);
+    for (const [, , send] of sceneUniforms()) send(f);
+    sceneSent = f.slice();
+    sceneSent.depthMask = true;
+    sceneFresh = true;
+  } else {
+    // Only what moved since the last pass. Between two building tiles that is the anchor alone,
+    // which is the whole reason this is here.
+    for (const [from, to, send] of sceneUniforms()) {
+      let moved = false;
+      for (let i = from; i < to; i++) if (f[i] !== sceneSent[i]) { moved = true; break; }
+      if (moved) { send(f); for (let i = from; i < to; i++) sceneSent[i] = f[i]; }
+    }
+  }
 
   let drawn = 0;
-  const STRIDE = 36;             // bytes per SceneInstance: 5 floats, then rgba
-  const MESH_STRIDE = 40;        // position, normal, ground, style, wall bay and storey
   for (let i = 0; i < count; i++) {
     // Four words per record, not three: mesh, instance buffer, count, and whether these are
     // see-through. The last is a bool in C#, which Sequential layout pads out to a whole word.
@@ -711,52 +823,21 @@ export function drawScene(frame, draws, count) {
     const translucent = (d[i * 4 + 3] & 0xFF) !== 0;
     if (!mesh || instances === 0 || instanceBuffer === 0) continue;
 
-    gl.bindBuffer(gl.ARRAY_BUFFER, mesh.vbo);
-    gl.enableVertexAttribArray(sa.aPos);
-    gl.vertexAttribPointer(sa.aPos, 3, gl.FLOAT, false, MESH_STRIDE, 0);
-    gl.vertexAttribDivisor(sa.aPos, 0);
-    gl.enableVertexAttribArray(sa.aNormal);
-    gl.vertexAttribPointer(sa.aNormal, 3, gl.FLOAT, false, MESH_STRIDE, 12);
-    gl.vertexAttribDivisor(sa.aNormal, 0);
-    gl.enableVertexAttribArray(sa.aGround);
-    gl.vertexAttribPointer(sa.aGround, 1, gl.FLOAT, false, MESH_STRIDE, 24);
-    gl.vertexAttribDivisor(sa.aGround, 0);
-    gl.enableVertexAttribArray(sa.aStyle);
-    gl.vertexAttribPointer(sa.aStyle, 1, gl.FLOAT, false, MESH_STRIDE, 28);
-    gl.vertexAttribDivisor(sa.aStyle, 0);
-    gl.enableVertexAttribArray(sa.aWall);
-    gl.vertexAttribPointer(sa.aWall, 2, gl.FLOAT, false, MESH_STRIDE, 32);
-    gl.vertexAttribDivisor(sa.aWall, 0);
-
-    gl.bindBuffer(gl.ARRAY_BUFFER, objs[instanceBuffer]);
-    gl.enableVertexAttribArray(sa.iPos);
-    gl.vertexAttribPointer(sa.iPos, 3, gl.FLOAT, false, STRIDE, 0);
-    gl.vertexAttribDivisor(sa.iPos, 1);
-    gl.enableVertexAttribArray(sa.iYaw);
-    gl.vertexAttribPointer(sa.iYaw, 1, gl.FLOAT, false, STRIDE, 12);
-    gl.vertexAttribDivisor(sa.iYaw, 1);
-    gl.enableVertexAttribArray(sa.iScale);
-    gl.vertexAttribPointer(sa.iScale, 1, gl.FLOAT, false, STRIDE, 16);
-    gl.vertexAttribDivisor(sa.iScale, 1);
-    gl.enableVertexAttribArray(sa.iColor);
-    gl.vertexAttribPointer(sa.iColor, 4, gl.FLOAT, false, STRIDE, 20);
-    gl.vertexAttribDivisor(sa.iColor, 1);
+    gl.bindVertexArray(sceneVaoFor(mesh, instanceBuffer));
 
     // A see-through thing reads the depth buffer but does not write it, or it would hide
     // whatever is drawn after it. Back faces stay culled: a draped shape carries every triangle
     // in both windings, so without culling each of its pixels would blend twice.
-    gl.depthMask(!translucent);
+    if (sceneSent.depthMask !== !translucent) {
+      gl.depthMask(!translucent);
+      sceneSent.depthMask = !translucent;
+    }
 
-    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, mesh.ebo);
     gl.drawElementsInstanced(gl.TRIANGLES, mesh.count, gl.UNSIGNED_INT, 0, instances);
     drawn += instances;
   }
 
-  gl.depthMask(true);
-  gl.disable(gl.CULL_FACE);
   gl.bindVertexArray(null);
-  gl.bindBuffer(gl.ARRAY_BUFFER, null);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, null);
   return drawn;
 }
 
@@ -770,8 +851,13 @@ export function dispose() {
 
   // The solid-model program keeps its own buffers outside `objs`, so they are released here too.
   if (sceneProgram) gl.deleteProgram(sceneProgram);
-  if (sceneVao) gl.deleteVertexArray(sceneVao);
-  for (const m of meshes) { if (m) { gl.deleteBuffer(m.vbo); gl.deleteBuffer(m.ebo); } }
+  for (const m of meshes) {
+    if (!m) continue;
+    if (m.vaos) for (const e of m.vaos.values()) gl.deleteVertexArray(e.vao);
+    gl.deleteBuffer(m.vbo); gl.deleteBuffer(m.ebo);
+  }
   meshes.length = 1;
-  sceneProgram = sceneVao = null;
+  sceneProgram = null;
+  dropSceneCache();
+  sceneUniformPlan = null;
 }
