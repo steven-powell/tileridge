@@ -146,6 +146,22 @@ is nothing but the feature being absent from the control.
   - `TerrainProvider.FinestLevelAt` reports which level an answer came from, and
     `SampleHeightMetres` shares its walk of the pyramid, so the height and the level cannot
     disagree about which tile they read.
+- **A flat surface drawn on the ground gets no facade pass, and so no reflection.** The gate is
+  `uFacadeDetail > 0 && uBaseShadeMetres > 0`, and every ground draw passes `BaseShadeMetres: 0`
+  for the reason above — so `glass` stays zero and the reflection block never runs. Water works
+  round this with a sixth `FacadeVariant`, read from the per-vertex style channel, which sets
+  `glass` itself outside that block. **A per-draw flag has nowhere to go**: the Vulkan push block
+  is full. If you add a seventh variant, bound every `step()` that tests `vVariant` from *both*
+  sides — `mast` was `step(4.5, vVariant)` with no upper bound and silently made water a
+  concrete shaft, which is the same trap the comment beside it already warned about.
+- **`SceneDrawRecord.Translucent` exists and does what it says**: depth read, not written. Use it
+  rather than inventing a blend path. Water is drawn with it so that at a steep angle the
+  basemap's own painting of the same water shows through rather than being covered.
+- **`VectorTileReader.ReadRings` drops holes unless you ask for them.** `keepHoles: true` is what
+  the area layers (greenery, water) pass; buildings deliberately do not, because a filled
+  courtyard is a far smaller error than a wall built along the inside of one. Until December 2026
+  it dropped them unconditionally, so `TileGreen.Holes` was empty on every tile ever read and the
+  tree scatter's three separate hole tests had never once had anything to test.
 - **A raster overlay cannot be sharper than the basemap.** Every raster layer is looked up by the
   basemap's tile keys, so at the deepest published level a texel is about 0.3 projected metres. At
   a close camera that is ten screen pixels, and nothing finer than a kerb can be drawn as raster.

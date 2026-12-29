@@ -385,4 +385,36 @@ public class WaterTests
         }
         return inside;
     }
+
+    [Fact]
+    public void Chop_changes_how_finely_the_surface_is_rippled()
+    {
+        // The setting has to reach the mesh, because there is nowhere else for it to go: the
+        // Vulkan push block is full, so the ripple scale is baked into the wall channel when the
+        // tile is built rather than passed as a uniform. A property that quietly did nothing
+        // would be worse than no property.
+        var lake = new TileWater(
+            [new Vector2(0, 0), new Vector2(4000, 0), new Vector2(4000, 4000), new Vector2(0, 4000)],
+            [], WaterKind.Lake);
+        var extent = new Extent(0, 0, 4096, 4096);
+
+        static float FurthestWall(RoadBand[] bands)
+        {
+            var most = 0f;
+            for (var v = 0; v < bands[0].Vertices.Length; v += MeshBuilder.Stride)
+                most = Math.Max(most, Math.Abs(bands[0].Vertices[v + 8]));
+            return most;
+        }
+
+        var calm = WaterMesh.Build([lake], extent, 4096,
+            new WaterOptions { Enabled = true, Chop = 0.0 }, (_, _) => 0f, out _);
+        var choppy = WaterMesh.Build([lake], extent, 4096,
+            new WaterOptions { Enabled = true, Chop = 1.0 }, (_, _) => 0f, out _);
+
+        Assert.NotNull(calm);
+        Assert.NotNull(choppy);
+        // Choppier is a finer ripple over the same sheet, so the coordinate runs further.
+        Assert.True(FurthestWall(choppy!) > FurthestWall(calm!) * 1.5,
+            $"calm reaches {FurthestWall(calm!):F0} and choppy {FurthestWall(choppy!):F0}");
+    }
 }

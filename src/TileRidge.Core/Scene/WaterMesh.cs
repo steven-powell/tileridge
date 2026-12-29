@@ -71,6 +71,17 @@ public static class WaterMesh
         var scale = extent.Width / tileExtent;      // tile units to map units
         var triangles = 0;
 
+        // How finely the surface is rippled, in ripples per metre, written into the wall channel
+        // at build time. It rides there rather than in a uniform because there is no room for one:
+        // the Vulkan push block is full at its 128-byte guaranteed limit, and a frame-wide float
+        // would have to go in the palette buffer and be plumbed through three backends for a
+        // setting that is the same for every sheet on the map anyway.
+        //
+        // Frequency and steepness together: the shader reads a slope per unit of this coordinate,
+        // so scaling the coordinate up makes the ripples both smaller and steeper, which is what
+        // choppier water is.
+        var ripple = 0.25 + Math.Clamp(options.Chop, 0.0, 1.0);
+
         foreach (var body in water)
         {
             if (body.Kind == WaterKind.SwimmingPool && !options.SwimmingPools) continue;
@@ -80,7 +91,7 @@ public static class WaterMesh
             if (missing) anyMissing = true;
             if (level is not { } metres) continue;
 
-            triangles += Sheet(mesh, body, extent, tileExtent, scale, metres, unitsPerMetre);
+            triangles += Sheet(mesh, body, extent, tileExtent, scale, metres, unitsPerMetre, ripple);
         }
 
         if (triangles == 0) return null;
@@ -90,7 +101,7 @@ public static class WaterMesh
     /// <summary>Triangulates one body, holes and all, and returns how many triangles it added.</summary>
     private static int Sheet(
         MeshBuilder mesh, in TileWater body, in Extent extent, int tileExtent,
-        double scale, float metres, double unitsPerMetre)
+        double scale, float metres, double unitsPerMetre, double ripple)
     {
         // Tile coordinates run north to south and map coordinates run south to north, so a ring
         // wound one way in the tile is wound the other on the map. Convert first and let the
@@ -105,23 +116,38 @@ public static class WaterMesh
             return result;
         }
 
-        var outer = ToLocal(body.Outer, extent, tileExtent, scale);
+        // Clipped to the tile before anything else. A vector tile carries a buffer past its own
+        // edge - measured at 64 units of 4096 on every side of every tile tried - so a bay that
+        // crosses a tile boundary is published in both, overlapping by a strip 3% of a tile wide.
+        // Opaque surfaces do not care, which is why the roads and the buildings never showed
+        // this; water is translucent and does not write depth, so the strip is drawn twice and
+        // blended twice, and the seam appears as a darker band lying across the water.
+        var clippedOuter = ClipToTile(body.Outer, tileExtent);
+        if (clippedOuter.Count < 3) return 0;
+
+        var outer = ToLocal([.. clippedOuter], extent, tileExtent, scale);
         var holes = new List<IReadOnlyList<Vector2>>(body.Holes.Length);
         foreach (var h in body.Holes)
-            if (h.Length >= 3) holes.Add(ToLocal(h, extent, tileExtent, scale));
+        {
+            var clipped = ClipToTile(h, tileExtent);
+            if (clipped.Count >= 3) holes.Add(ToLocal([.. clipped], extent, tileExtent, scale));
+        }
 
         var ring = holes.Count > 0 ? MeshBuilder.BridgeHoles(outer, holes) : [.. outer];
         if (MeshBuilder.SignedArea(ring) < 0) ring.Reverse();         // counter-clockwise: normal up
 
         var z = (float)(LiftMetres * unitsPerMetre);
         var added = 0;
-        foreach (var (a, b, c) in MeshBuilder.Triangulate(ring))
+        var longest = MaxEdge * unitsPerMetre;
+        foreach (var (a0, b0, c0) in MeshBuilder.Triangulate(ring))
+        foreach (var (a, b, c) in Subdivide(a0, b0, c0, longest))
         {
             // Where the vertex sits on the water, in metres, for the ripple pattern. Anchored to
             // the tile rather than to the world so it is the same whole number every frame, and
             // in metres so a ripple is the same size everywhere rather than stretching with
             // latitude. The scene's own wall channel, which a flat surface has no other use for.
-            mesh.Wall = new Vector2((float)(a.X / unitsPerMetre), (float)(a.Y / unitsPerMetre));
+            mesh.Wall = new Vector2(
+                (float)(a.X / unitsPerMetre * ripple), (float)(a.Y / unitsPerMetre * ripple));
             mesh.AddTriangle(
                 new Vector3(a.X, a.Y, z), metres,
                 new Vector3(b.X, b.Y, z), metres,
@@ -129,6 +155,99 @@ public static class WaterMesh
             added++;
         }
         return added;
+    }
+
+    /// <summary>
+    /// One ring cut down to the tile's own square, by Sutherland-Hodgman against each of its
+    /// four edges in turn.
+    ///
+    /// Convex clip region, so the algorithm is exact here and needs no general polygon
+    /// intersection: a ring that leaves and re-enters comes back joined along the boundary,
+    /// which is what a sheet of water wants anyway.
+    /// </summary>
+    private static List<Vector2> ClipToTile(Vector2[] ring, int tileExtent)
+    {
+        List<Vector2> current = [.. ring];
+        float limit = tileExtent;
+
+        // Each edge as (inside test, intersection along it). Order does not matter.
+        for (var side = 0; side < 4 && current.Count > 0; side++)
+        {
+            var next = new List<Vector2>(current.Count + 4);
+            for (var i = 0; i < current.Count; i++)
+            {
+                var a = current[i];
+                var b = current[(i + 1) % current.Count];
+                var da = Distance(a, side, limit);
+                var db = Distance(b, side, limit);
+
+                if (da >= 0) next.Add(a);
+                // Crossing: add where it meets the edge. Both directions, so a ring that leaves
+                // and comes back gets both of its crossings.
+                if (da >= 0 != db >= 0)
+                {
+                    var t = da / (da - db);
+                    next.Add(a + (b - a) * t);
+                }
+            }
+            current = next;
+        }
+        return current;
+
+        // Signed distance inside the given edge: positive in, negative out.
+        static float Distance(Vector2 p, int side, float limit) => side switch
+        {
+            0 => p.X,
+            1 => limit - p.X,
+            2 => p.Y,
+            _ => limit - p.Y,
+        };
+    }
+
+    /// <summary>
+    /// The longest edge a water triangle may have, in metres.
+    ///
+    /// An ocean ring triangulates into a handful of enormous slivers, and several things the
+    /// scene shader does are worked out per vertex and interpolated across the triangle between
+    /// them - the distance fade most visibly. Across a triangle the size of a bay that linear
+    /// interpolation is nothing like the real radial distance, and the sea comes out in hard
+    /// straight-edged wedges radiating from wherever the ear-clipper happened to start. Dividing
+    /// to this makes about 250 triangles out of a tile of open sea, which is nothing.
+    /// </summary>
+    private const double MaxEdge = 400.0;
+
+    /// <summary>
+    /// One triangle divided until no edge is longer than <paramref name="longest"/>, by halving
+    /// the longest edge each time. Four-way subdivision would be tidier and would also divide
+    /// triangles that did not need it; this stops as soon as the shape is small enough.
+    /// </summary>
+    private static List<(Vector2 A, Vector2 B, Vector2 C)> Subdivide(
+        Vector2 a, Vector2 b, Vector2 c, double longest)
+    {
+        var done = new List<(Vector2, Vector2, Vector2)>();
+        var queue = new Stack<(Vector2 A, Vector2 B, Vector2 C)>();
+        queue.Push((a, b, c));
+
+        // A ceiling as well as a test, because this runs on a decode thread over whatever the
+        // tile happens to contain: 20,000 triangles out of one body is already far past the
+        // point where it was worth dividing, and is a cheaper answer than a tile that never
+        // finishes.
+        while (queue.Count > 0 && done.Count < 20_000)
+        {
+            var (p, q, r) = queue.Pop();
+            var pq = Vector2.DistanceSquared(p, q);
+            var qr = Vector2.DistanceSquared(q, r);
+            var rp = Vector2.DistanceSquared(r, p);
+            var worst = Math.Max(pq, Math.Max(qr, rp));
+            if (worst <= longest * longest) { done.Add((p, q, r)); continue; }
+
+            // Split the longest edge, keeping the winding: the normal comes from it.
+            if (worst == pq) { var m = (p + q) * 0.5f; queue.Push((p, m, r)); queue.Push((m, q, r)); }
+            else if (worst == qr) { var m = (q + r) * 0.5f; queue.Push((p, q, m)); queue.Push((p, m, r)); }
+            else { var m = (r + p) * 0.5f; queue.Push((p, q, m)); queue.Push((m, q, r)); }
+        }
+        while (queue.Count > 0) done.Add(queue.Pop());
+        return done;
     }
 
     /// <summary>

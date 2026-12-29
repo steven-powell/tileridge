@@ -24,19 +24,29 @@ public sealed class WaterOptions
     /// <summary>
     /// The water's own colour, seen through whatever it reflects.
     ///
-    /// Deliberately dark. Water is not blue because water is blue; it is dark and it reflects
-    /// the sky, and a surface painted the blue people expect comes out looking like paint. The
-    /// blue arrives through the reflection, which is why this stays out of its way.
+    /// Deliberately dark, and deliberately faint. Water is not blue because water is blue; it is
+    /// dark and it reflects the sky, and a surface painted the blue people expect comes out
+    /// looking like paint. The blue arrives through the reflection, which is why this stays out
+    /// of its way.
+    ///
+    /// The alpha is how much of this colour shows at the steepest angle - looking straight down,
+    /// where the reflection is about two per cent and the basemap's own painting of the water is
+    /// better than anything this can put over it. At a third it came out as a dark slab laid over
+    /// a turquoise sea, which is the one thing this feature must not do.
     /// </summary>
-    public ShapeColour Colour { get; set; } = new(0.04f, 0.09f, 0.12f, 1f);
+    public ShapeColour Colour { get; set; } = new(0.05f, 0.11f, 0.15f, 0.12f);
 
     /// <summary>
-    /// How strongly the surface is disturbed, 0 for a mirror and 1 for choppy.
+    /// How finely and steeply the surface is rippled, 0 for a long smooth swell and 1 for choppy.
     ///
-    /// This is the width of the ripple, not its height: nothing moves, and the surface stays
-    /// geometrically flat. What it changes is the normal the reflection is taken about, which is
-    /// the difference between a sheet of glass and water. At zero the sun comes back as a single
-    /// hard disc, which no real water does.
+    /// Nothing moves and the surface stays geometrically flat: what this changes is the normal
+    /// the reflection is taken about, which is the whole difference between a sheet of glass and
+    /// a sheet of water. At zero the sun comes back as a single hard disc, which no real water
+    /// does; towards one it spreads into a path across the water.
+    ///
+    /// Read when a tile is built, not per frame, so changing it takes effect as tiles are rebuilt
+    /// rather than at once - a frame-wide uniform would need room in the Vulkan push block, which
+    /// is full at its 128-byte guaranteed limit.
     /// </summary>
     public double Chop { get; set; } = 0.45;
 

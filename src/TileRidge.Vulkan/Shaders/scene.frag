@@ -193,12 +193,20 @@ vec3 noiseAndSlope(vec2 p)
 /// Vulkan builds of this same shader.
 vec3 waterNormal(vec2 p)
 {
+    // Fade the ripple out as it approaches the size of a pixel, the same way the facade fades
+    // its panes. Below that there is no ripple left to show, only aliasing: at two metres a
+    // pixel a sea rippled every metre comes back as moire bands across the whole bay, which is
+    // the one thing a surface that is meant to be still must not do.
+    float px = max(fwidth(p.x), fwidth(p.y));
+    float detail = 1.0 - smoothstep(0.35, 1.1, px);
+    if (detail <= 0.002) return vec3(0.0);
+
     vec3 a = noiseAndSlope(p);
     vec3 b = noiseAndSlope(p * 2.17 + vec2(11.3, 7.1));
     vec2 slope = a.yz + 0.5 * 2.17 * b.yz;
     // Gentle. A tilt of more than a few degrees turns a bay into crumpled foil, and the sun's
     // reflection stops being a path across the water and becomes glitter.
-    return vec3(-slope * 0.06, 0.0);
+    return vec3(-slope * 0.06 * detail, 0.0);
 }
 
 float band(float x, float lo, float hi, float px)
@@ -517,5 +525,11 @@ void main()
     // and plan view is not a flat blue slab laid over a better picture. The instance colour's
     // alpha is how much of the water's own colour shows at the shallowest angle.
     float alpha = mix(vAlpha, mix(vAlpha, 1.0, waterFresnel), isWater);
-    fragColor = vec4(mix(night, surface, pc.fade.z) + glow + lamps, vFade * alpha);
+    // Water fades per pixel rather than per vertex. A sheet of water is divided into triangles
+    // hundreds of metres across, and seen from near its own plane the distance across one of
+    // them varies far too much for the vertex stage's linear interpolation: the far sea came out
+    // in facets. pc.fade.xy is the same pair the vertex stage used.
+    float fade = mix(vFade, 1.0 - clamp(
+        (length(vWorld.xy) - pc.fade.x) / max(pc.fade.y - pc.fade.x, 1.0), 0.0, 1.0), isWater);
+    fragColor = vec4(mix(night, surface, pc.fade.z) + glow + lamps, fade * alpha);
 }

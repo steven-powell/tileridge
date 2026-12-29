@@ -94,6 +94,12 @@ public static class SceneShaders
         in vec2 vWall;
         in vec3 vWorld;
         uniform vec3 uEye;            // where the eye is, in the same space as vWorld
+        // The same two the vertex stage fades with. Declared here as well because water works
+        // its fade out per pixel: a sheet of water is divided into triangles hundreds of metres
+        // across, and seen from near its own plane the distance across one of them varies far
+        // too much for the vertex stage's linear interpolation - the far sea came out in facets.
+        uniform float uFadeStart;
+        uniform float uFadeEnd;
         uniform float uReflections;   // how strongly glass reflects, 0 to 1
         uniform vec3 uSky;            // the colour behind the map, which a reflection must agree with
         uniform float uSkyStrength;   // how far a reflection is the sky itself, not uSky
@@ -173,12 +179,20 @@ public static class SceneShaders
         /// between the OpenGL and Vulkan builds of this same shader.
         vec3 waterNormal(vec2 p)
         {
+            // Fade the ripple out as it approaches the size of a pixel, the same way the facade
+            // fades its panes. Below that there is no ripple left to show, only aliasing: at two
+            // metres a pixel a sea rippled every metre comes back as moire bands across the whole
+            // bay, which is the one thing a surface meant to be still must not do.
+            float px = max(fwidth(p.x), fwidth(p.y));
+            float detail = 1.0 - smoothstep(0.35, 1.1, px);
+            if (detail <= 0.002) return vec3(0.0);
+
             vec3 a = noiseAndSlope(p);
             vec3 b = noiseAndSlope(p * 2.17 + vec2(11.3, 7.1));
             vec2 slope = a.yz + 0.5 * 2.17 * b.yz;
             // Gentle. A tilt of more than a few degrees turns a bay into crumpled foil, and the
             // sun's reflection stops being a path across the water and becomes glitter.
-            return vec3(-slope * 0.06, 0.0);
+            return vec3(-slope * 0.06 * detail, 0.0);
         }
 
         // One edge of a stripe, faded over roughly a pixel. Every edge in the facade is
@@ -513,7 +527,9 @@ public static class SceneShaders
             // better picture. The instance colour's alpha is how much of the water's own colour
             // shows at the shallowest angle.
             float alpha = mix(vAlpha, mix(vAlpha, 1.0, waterFresnel), isWater);
-            fragColor = vec4(mix(night, surface, uDaylight) + glow + lamps, vFade * alpha);
+            float fade = mix(vFade, 1.0 - clamp(
+                (length(vWorld.xy) - uFadeStart) / max(uFadeEnd - uFadeStart, 1.0), 0.0, 1.0), isWater);
+            fragColor = vec4(mix(night, surface, uDaylight) + glow + lamps, fade * alpha);
         }
         """;
 }
