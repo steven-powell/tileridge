@@ -7,6 +7,10 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <OverrideHtmlAssetPlaceholders>true</OverrideHtmlAssetPlaceholders>
     <WasmBuildNative>true</WasmBuildNative>
+    <!-- Honoured by `dotnet publish` and silently ignored by `dotnet build`. Without it this head
+         runs under the WebAssembly interpreter, which is where the browser's time goes: the map
+         waits for C#, not for the graphics card. See the note in TileRidge.Sample.Web. -->
+    <RunAOTCompilation>true</RunAOTCompilation>
   </PropertyGroup>
 
   <ItemGroup>

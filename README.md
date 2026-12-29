@@ -1179,6 +1179,21 @@ Avalonia's browser backend does not give a custom control a GL context, so the A
 keeps its own `<canvas>` and renders its UI beside it, in the same page and the same WebAssembly
 module. The two canvases cannot overlap, so panels sit beside the map rather than on top of it.
 
+**Publish, do not build.** `RunAOTCompilation` is honoured by `dotnet publish` and ignored by
+`dotnet build`, and a built app runs under the WebAssembly interpreter. Over New York with the
+world buildings on, spinning: 15.9 ms a frame interpreted against 4.6 ms compiled, with the
+drawing itself at 0.2 ms either way. The browser head waits for C#, not for the graphics card, so
+the build type is the single biggest thing about how fast it feels.
+
+`engine.BuildingTiles.BuildStatistics` reports what building the tile geometry costs, per layer.
+It is worth watching in the browser, where WebAssembly's single thread means a build happens
+between frames rather than beside them. The web sample prints it at the end of its status line.
+
+```csharp
+var builds = engine.BuildingTiles.BuildStatistics;     // builds, mean, worst, and the split
+engine.BuildingTiles.ResetBuildStatistics();           // so a reading covers a known stretch
+```
+
 ## Caching
 
 Tiles are cached in memory, sized from the view, and on disk between runs:

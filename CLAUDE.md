@@ -195,6 +195,100 @@ is nothing but the feature being absent from the control.
   a close camera that is ten screen pixels, and nothing finer than a kerb can be drawn as raster.
   Run that arithmetic before choosing between a `MapsuiVectorSource`-style rasteriser and geometry.
 
+## The browser has one thread, and the frame timings cannot see it
+
+This is where every browser performance question has ended up, so start here rather than with the
+GPU.
+
+- **A tile build is not "off the frame" in WebAssembly.** `BuildingTileLayer` starts each build
+  with `Task.Run`, which on the desktop goes to the thread pool and on the web goes to the only
+  thread there is. One build becomes one macrotask, uninterruptible, and nothing is drawn for the
+  whole of it. Measured over New York with buildings, roads, water and trees: the frame timings
+  reported **9 ms** while a long-task observer saw **over 100% of a 14-second sample inside tasks
+  whose median was 579 ms** — 2 fps, with `FramePhases` reporting a healthy frame throughout.
+  `FramePhases` measures what `RenderFrame` does and nothing else; a build is invisible to it.
+- **So measure with `BuildingTiles.BuildStatistics`** (`BuildStats`, printed at the end of the web
+  sample's status line) and a `PerformanceObserver` on `longtask`, never with the frame timings
+  alone. `mean` there is what a browser frame has to wait for. The split that mattered first time:
+  `road 35152ms` of a `tot 38942ms` across 61 builds — **90% of all tile-build time was roads**.
+- **Roads are the expensive tile layer, by an order of magnitude.** Toggling layers while spinning,
+  as cost per build rather than fps: buildings ~90 ms, water ~180 ms, roads ~650 ms.
+
+### What the elevation sampler cost, and the shape of the fix
+
+`TerrainProvider.SampleWithLevel` walked the pyramid from `MaxLevel` down on **every** sample,
+taking `_cacheLock` and doing two dictionary operations at each level it tried. A tile build asks
+for tens of thousands of samples — **80,000 for one Manhattan tile** — a few metres apart, so
+almost all of them wanted the tile the one before had found. Measured at **7.8 microseconds a
+sample**, which put one tile's road geometry at **576 ms** against about 20 ms on the desktop.
+
+A remembered lookup per level (`LevelMemo`) took it to **1.44 microseconds**, the mean build from
+**638 ms to 157 ms**, and spinning over New York from **2.1 to 10.5 fps**. Three things about it:
+
+- It is **per thread**, because builds run concurrently on the desktop.
+- It is **discarded whenever `_version` moves**, and every `_cache.Clear()` now bumps that version.
+  Without the guard a point sampled before a finer tile arrives keeps answering from the coarse
+  one, which is the fault `GroundLevels` exists to prevent.
+- **A test of it that awaits is worthless.** The memory is per-thread and `await Task.Delay` hops
+  threads, so the second sample starts with nothing remembered and the test passes however broken
+  the invalidation is — which is exactly what the first version did. Do the whole sequence inside
+  one `Task.Run` with `Thread.Sleep`.
+
+### Measuring can cost more than what it measures
+
+A `Stopwatch.GetTimestamp()` either side of every road's trace, emission and indexing cost
+**11.4 ms of a 45 ms Manhattan build — 25%**. Per-build timestamps (five, in `BuildStats`) are
+free; per-item ones are not. A `Func` wrapper to count ground samples has the same problem: it puts
+a delegate hop in front of the thing being optimised. Count inside a closure that already exists —
+`RoadMesh.GroundSamples` does.
+
+### Where a road build's time goes, with the sampler out of the picture
+
+Measured on the desktop against real tiles with a sampler that returns a constant, median of
+fifteen: **Manhattan's 2,356 roads cost 24 ms, of which emission is 57%, the coverage indexes 32%
+and tracing 10%.** So after the memo the sampler is no longer the road build's problem; `Emit`,
+`EmitClear`, `AsphaltIndex` and `PavedMask` are, and those are untouched. The browser's ~116 ms
+for the same work is about the ordinary WebAssembly-to-native ratio, not an anomaly on top of it.
+
+**Replacing `MeshBuilder`'s `List<float>` with a hand-grown array and a span write was tried and
+reverted**: median of fifteen, Manhattan 24.15 ms before and 26.88 after, Amsterdam 16.25 and
+13.47. `Array.Resize` copies the whole buffer as it doubles, and `List<float>.Add` is a well
+optimised path. Do not try it again without a measurement that says otherwise.
+
+## The scene pass crosses once per tile
+
+`RenderFrame` raises a scene pass for **every** building tile mesh, road surface, patch of water
+and kind of tree, because the tile's anchor is a *frame* uniform — 138 crossings and 296 draws a
+frame over New York. Three things follow:
+
+- **`tileridge-webgl.js` caches what a run of consecutive scene passes shares**: the program, the
+  draw state, the lights, the palette, and every frame uniform whose own floats did not move. The
+  cache is dropped by `beginFrame`, `drawTiles`, `drawSky`, `drawWeather` and anything that sets
+  the lights or the palette, so no assumption outlives the stretch it is known to hold for. Taking
+  it out again reads as **1.2 ms a frame inside JavaScript against 0.5**.
+- **A vertex array per mesh-and-instance-buffer pair**, held on the mesh and stamped with the
+  buffer's generation from `epochs`, because handle slots are reused. Before this, 4,353 of the
+  frame's ~9,000 GL calls were re-pointing the same nine attributes.
+- **Do not memoise `Camera.GetViewProjection`**, although all eleven call sites ask for the same
+  matrix with the same argument. It was tried: 138 passes cost **16.6 microseconds a frame built
+  every time against 1.8 remembered**, on the desktop, which is 15 microseconds of an 8 ms frame.
+  Against that, the camera is written from the UI thread and read from Avalonia's render thread —
+  `BuildingAt` reaches it through `CameraGeometry` on a pointer event — so a cache pairing one
+  thread's inputs with the other's matrix would stick on a settled view, which is a far worse
+  failure than the saving is worth.
+
+What is left in the scene pass is mostly not the GL calls: with the cache in place, **0.5 ms of a
+frame is inside JavaScript and 0.2 ms is managed work between the passes**. Collapsing the
+crossings further needs the anchor moved out of the frame uniforms and into the instance data,
+which is a vertex-layout change on three backends.
+
+## Both web heads need `RunAOTCompilation`, and only on publish
+
+`RunAOTCompilation` is honoured by `dotnet publish` and **silently ignored by `dotnet build`**, and
+the dev-server launchers build. Measured over New York, spinning: **15.9 ms a frame interpreted
+against 4.6 ms compiled, with drawing at 0.2 ms either way.** `Demo	ileridge_web_fast.cmd`
+publishes and serves it; the ordinary launcher is for iterating on code, not for judging speed.
+
 ## Camera conventions, measured not assumed
 
 - **`Bearing` is not the direction the camera faces — it is the negative of it.** It rotates the
