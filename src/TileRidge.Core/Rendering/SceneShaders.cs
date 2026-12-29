@@ -139,6 +139,48 @@ public static class SceneShaders
             return float(h & 0xFFFFFFu) * (1.0 / 16777216.0);
         }
 
+        // Smooth value noise and its slope, from one set of four corner hashes.
+        //
+        // The slope is what water needs, not the height: the surface stays geometrically flat and
+        // only the normal moves, which is the whole difference between a sheet of glass and a
+        // sheet of water. Returning both from the same four hashes rather than sampling the
+        // noise three times and differencing it costs a third as many hashes, which matters here
+        // because this runs over the whole bay rather than over a few panes.
+        vec3 noiseAndSlope(vec2 p)
+        {
+            vec2 i = floor(p);
+            vec2 f = p - i;
+            vec2 u = f * f * (3.0 - 2.0 * f);
+            vec2 du = 6.0 * f * (1.0 - f);
+            float a = paneHash(i);
+            float b = paneHash(i + vec2(1.0, 0.0));
+            float c = paneHash(i + vec2(0.0, 1.0));
+            float d = paneHash(i + vec2(1.0, 1.0));
+            float k1 = b - a, k2 = c - a, k3 = a - b - c + d;
+            return vec3(
+                a + k1 * u.x + k2 * u.y + k3 * u.x * u.y,
+                du.x * (k1 + k3 * u.y),
+                du.y * (k2 + k3 * u.x));
+        }
+
+        /// How far the water's surface tilts away from flat, at a point measured in ripples
+        /// across it. Two octaves; the second is turned and scaled so the two do not line up
+        /// into a visible grid.
+        ///
+        /// The integer hash, not a sine, for exactly the reason the pane hash gives: two drivers
+        /// that both compute sin() correctly disagree in the last bit of a large argument, and
+        /// a reflection taken about a normal derived from one would differ pixel by pixel
+        /// between the OpenGL and Vulkan builds of this same shader.
+        vec3 waterNormal(vec2 p)
+        {
+            vec3 a = noiseAndSlope(p);
+            vec3 b = noiseAndSlope(p * 2.17 + vec2(11.3, 7.1));
+            vec2 slope = a.yz + 0.5 * 2.17 * b.yz;
+            // Gentle. A tilt of more than a few degrees turns a bay into crumpled foil, and the
+            // sun's reflection stops being a path across the water and becomes glitter.
+            return vec3(-slope * 0.06, 0.0);
+        }
+
         // One edge of a stripe, faded over roughly a pixel. Every edge in the facade is
         // antialiased against the size of a pixel rather than drawn hard: without it a window
         // grid turns into a shimmering moire the moment a building is more than a few hundred
@@ -173,7 +215,9 @@ public static class SceneShaders
             float wideFar = step(0.5, vVariant) * (1.0 - step(1.5, vVariant));
             float blankFar = step(2.5, vVariant) * (1.0 - step(3.5, vVariant));
             float sheetFar = step(3.5, vVariant) * (1.0 - step(4.5, vVariant));
-            float mastFar = step(4.5, vVariant);
+            // Bounded above as well, for the reason the comment below gives: water is variant 6
+            // and an open-ended step here made the sea a concrete shaft with no glass in it.
+            float mastFar = step(4.5, vVariant) * (1.0 - step(5.5, vVariant));
             float farGlass = mix(0.42, 0.74, wideFar);
             farGlass = mix(farGlass, 0.10, blankFar);
             farGlass = mix(farGlass, 0.95, sheetFar);   // an all-glass tower is glass all over
@@ -201,7 +245,7 @@ public static class SceneShaders
             float tall = step(1.5, vVariant) * (1.0 - step(2.5, vVariant));   // 1 on tall
             float blank = step(2.5, vVariant) * (1.0 - step(3.5, vVariant));  // 1 on blank
             float sheet = step(3.5, vVariant) * (1.0 - step(4.5, vVariant));  // 1 on all-glass
-            float mast = step(4.5, vVariant);                                  // 1 on a shaft
+            float mast = step(4.5, vVariant) * (1.0 - step(5.5, vVariant));    // 1 on a shaft
 
             float uLo = mix(0.17, 0.06, wide);
             float uHi = mix(0.83, 0.94, wide);
@@ -382,11 +426,23 @@ public static class SceneShaders
                 glass = gl * uFacadeDetail;
             }
 
+            // Water is a surface, not a wall. Everything that draws on the ground passes no base
+            // shading - that term darkens a surface towards the foot of its own object and a flat
+            // one is all foot - so the block above never runs for it and glass stays zero, which
+            // is why the sea had no reflection to give. Variant 6 says water and sets it here,
+            // outside the facade pass and independent of whether facades are switched on at all.
+            float isWater = step(5.5, vVariant) * (1.0 - step(6.5, vVariant));
+            glass = mix(glass, 1.0, isWater);
+
             // The tint applies only where the facade does, so that with facades off this is
             // exactly the colour it always was — which the two backends are compared on.
             vec3 tint = mix(vec3(1.0), facadeTint(upness),
                             clamp(uFacadeDetail, 0.0, 1.0) * step(0.001, uBaseShadeMetres));
             vec3 surface = vColor * tint * (shade * occlusion + roof) * detail;
+
+            // How much of the water is reflection rather than the water itself, carried out of
+            // the block below because it is also how opaque the surface is: see the end.
+            float waterFresnel = 0.0;
 
             // Reflection. Only on glass, and only as much of it as the angle gives: a pane seen
             // face on is mostly transparent and shows the room behind, while the same pane seen
@@ -405,6 +461,10 @@ public static class SceneShaders
                     // pane comes out fully reflective instead of only the grazing ones, which
                     // looks like a bright city rather than like a bug.
                     vec3 fn = dot(n, v) < 0.0 ? -n : n;
+                    // Water is flat and still is not a mirror. The normal is tilted by a slope
+                    // read off the wall channel, which carries ripples across the surface for
+                    // water the way it carries bays and storeys for a wall.
+                    if (isWater > 0.5) fn = normalize(fn + waterNormal(vWall));
                     float cosA = clamp(dot(fn, v), 0.0, 1.0);
                     // Schlick. Plain window glass reflects about 4% of what is in front of it;
                     // the coated glass a curtain wall is made of reflects far more, which is
@@ -416,7 +476,13 @@ public static class SceneShaders
                     // An all-glass tower is a mirror, not a window: this is the one variant
                     // where raising it cannot wash out a window grid, because it has none.
                     f0 = mix(f0, 0.34, sheet);
+                    // Water reflects about 2% of what is in front of it seen face on and all of
+                    // it at grazing, which is a wider range than any glass and is why a lake
+                    // looked straight down into is not a mirror while the same lake seen across
+                    // is. Schlick gives that range from the one number.
+                    f0 = mix(f0, 0.02, isWater);
                     float fresnel = f0 + (1.0 - f0) * pow(1.0 - cosA, 5.0);
+                    waterFresnel = fresnel;
                     vec3 env = environment(reflect(-v, fn));
                     surface = mix(surface, env, clamp(fresnel * glass * uReflections, 0.0, 1.0));
                 }
@@ -437,7 +503,17 @@ public static class SceneShaders
             // Lamps standing on the map go on after the night mix for the same reason, and tint
             // by the surface's own colour so a floodlit red wall stays red.
             vec3 lamps = vColor * mapLights(vWorld, normalize(vNormal)) * uLitByLamps;
-            fragColor = vec4(mix(night, surface, uDaylight) + glow + lamps, vFade * vAlpha);
+            // Water is as opaque as it is reflective, and no more.
+            //
+            // Looked straight down into, Fresnel is about 2% and the surface all but disappears,
+            // which leaves the basemap's own painting of the water showing through - boat wakes,
+            // harbour silt, the shading of a reef - with only the body colour's own share over
+            // it. Seen across, Fresnel approaches one and the surface becomes the sky. So a
+            // single number does both jobs, and plan view is not a flat blue slab laid over a
+            // better picture. The instance colour's alpha is how much of the water's own colour
+            // shows at the shallowest angle.
+            float alpha = mix(vAlpha, mix(vAlpha, 1.0, waterFresnel), isWater);
+            fragColor = vec4(mix(night, surface, uDaylight) + glow + lamps, vFade * alpha);
         }
         """;
 }

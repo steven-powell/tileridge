@@ -341,6 +341,41 @@ terrain only where the terrain bends. Probing for the lift adds about a twelfth.
 Elevated roads are draped on the ground beneath them and tunnels are not drawn. Turning roads on
 after a city has loaded rebuilds its tiles, as the roofs, the trees and the colouring do.
 
+## Water
+
+```csharp
+engine.Water.Enabled = true;
+engine.Water.MaxResolution = 8.0;      // drawn when a pixel covers under this many metres
+engine.Water.SwimmingPools = true;     // off by default; a city tile is full of them
+```
+
+The sea, lakes, rivers and ponds get a surface that catches the sky and the sun from wherever the
+camera is, which a painted tile cannot do because it was painted before anyone knew where the
+camera would be. The shapes come from the same vector tiles the buildings and roads do, islands
+included: an island in a lake is a hole in the water, and it stays dry.
+
+How much you see of it depends on the angle, and that is the whole design. Looked straight down
+into, water reflects about two per cent of what is in front of it and all but disappears, so the
+basemap's own painting shows through — boat wakes, harbour silt, the shading of a reef. Seen
+across, the reflection approaches one and the surface becomes the sky. One number does both, so
+plan view is not a flat blue slab laid over a better picture.
+
+Each body is flat at its own level, because water is. The sea needs no elevation sample at all:
+it is at sea level, which is where the terrain is clamped to, so the two meet along every coast
+without either knowing about the other. Everything else is sampled across its own area and given
+one height.
+
+```csharp
+engine.Water.Colour = new ShapeColour(0.04f, 0.09f, 0.12f, 0.30f);   // the default
+```
+
+The colour is deliberately dark, and its alpha is how much of it shows at the steepest angle.
+Water is not blue because water is blue — it is dark and it reflects the sky, and a surface
+painted the blue people expect comes out looking like paint.
+
+Trees keep out of it whether or not the surface is drawn, which is a separate thing from drawing
+it: a wood with a lake in it is a wood with a lake in it either way.
+
 ## Trees
 
 ![Stanley Park from above the trees, with downtown Vancouver beyond it](docs/trees.png)

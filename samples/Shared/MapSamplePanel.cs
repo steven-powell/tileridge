@@ -685,6 +685,47 @@ public sealed class MapSamplePanel
         panel.Add(pavementsCheck);
         panel.Add(stopLinesCheck);
 
+        // ---- water ---------------------------------------------------------
+        var waterCheck = new CheckBox
+        {
+            Content = "Water surface",
+            IsChecked = false,
+            Foreground = Brushes.White,
+        };
+        ToolTip.SetTip(waterCheck, UiText.WaterTip);
+        var waterNote = new TextBlock
+        {
+            Foreground = Brushes.Gray, FontSize = 10, Margin = new Thickness(0, 0, 0, 4),
+            TextWrapping = global::Avalonia.Media.TextWrapping.Wrap,
+            Text = "Needs world buildings on. Tilt towards the horizon to see it reflect — "
+                 + "looked straight down into, water is only two per cent a mirror.",
+        };
+        var poolsCheck = new CheckBox
+        {
+            Content = "Swimming pools",
+            IsChecked = false,
+            Foreground = Brushes.White,
+            IsEnabled = false,
+        };
+        ToolTip.SetTip(poolsCheck, UiText.WaterPoolsTip);
+        waterCheck.IsCheckedChanged += (_, _) =>
+        {
+            var on = waterCheck.IsChecked == true;
+            _map.Engine.Water.Enabled = on;
+            poolsCheck.IsEnabled = on;
+            _map.FocusMap();
+        };
+        poolsCheck.IsCheckedChanged += (_, _) =>
+        {
+            _map.Engine.Water.SwimmingPools = poolsCheck.IsChecked == true;
+            _map.FocusMap();
+        };
+
+        panel.Add(Header("Water"));
+        panel.Add(waterCheck);
+        panel.Add(waterNote);
+        panel.Add(poolsCheck);
+
         // ---- fetch this view from OpenStreetMap ----------------------------
         //
         // Worth a slow query because of what it brings that the streamed tiles cannot: the tiles

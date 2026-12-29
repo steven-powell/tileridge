@@ -891,6 +891,36 @@ public sealed class TileRidgeEngine : IDisposable
         int drawn = 0;
         var eye = EyeInSceneSpace();
 
+        // Water goes under the roads, because a bridge crosses it and because its own surface is
+        // translucent: it reads the depth buffer without writing to it, so anything drawn after
+        // it still shows through. Reflections are passed at full strength whatever the graphics
+        // settings say about glass - a lake that does not reflect is not a lake, where a tower
+        // that does not is merely a plainer tower.
+        if (Water.Enabled && Camera.Resolution <= Water.MaxResolution)
+        {
+            foreach (var (draw, anchorX, anchorY) in BuildingTiles.WaterDraws())
+            {
+                _roadDraws.Clear();
+                _roadDraws.Add(draw);
+                var waterFrame = new SceneFrameUniforms(
+                    Camera.GetViewProjection((Camera.CenterX, Camera.CenterY)),
+                    AnchorX: (float)(anchorX - Camera.CenterX),
+                    AnchorY: (float)(anchorY - Camera.CenterY),
+                    UnitsPerMetre: 1f,
+                    GroundUnitsPerMetre: (float)groundUnits,
+                    LightX: lx, LightY: ly, LightZ: lz,
+                    FadeStart: (float)(maxGround * 0.65), FadeEnd: (float)maxGround,
+                    BaseShadeMetres: 0f,
+                    Daylight: Daylight,
+                    StyleColouring: 0f,
+                    EyeX: eye.X, EyeY: eye.Y, EyeZ: eye.Z,
+                    Reflections: 1f,
+                    SkyR: BackgroundColor.R, SkyG: BackgroundColor.G, SkyB: BackgroundColor.B);
+                drawn += DrawSceneWithSky(device, waterFrame,
+                    System.Runtime.InteropServices.CollectionsMarshal.AsSpan(_roadDraws));
+            }
+        }
+
         // Under the buildings, because that is where the ground is. Drawn with no base shading:
         // that term darkens a surface towards the foot of its own object, and a road is all foot,
         // so leaving it on paints every road black.
@@ -1803,6 +1833,14 @@ public sealed class TileRidgeEngine : IDisposable
     /// cannot draw a kerb or a lane marking. Off by default.
     /// </summary>
     public RoadOptions Roads => BuildingTiles.Roads;
+
+    /// <summary>
+    /// Whether the sea, lakes and rivers get a surface of their own, and how it looks.
+    ///
+    /// What this adds over the basemap's own painting of water is a surface that catches the sky
+    /// and the sun from wherever the camera happens to be, which no painted tile can do.
+    /// </summary>
+    public WaterOptions Water => BuildingTiles.Water;
 
     /// <summary>How many trees are planted across the resident tiles.</summary>
     public int TreeCount => BuildingTiles.TreeCount;

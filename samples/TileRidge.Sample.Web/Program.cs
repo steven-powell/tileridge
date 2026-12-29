@@ -455,6 +455,18 @@ internal static partial class Program
         return _view.Engine.Roads.Enabled;
     }
 
+    /// <summary>
+    /// The sea, lakes and rivers as a surface. Off the same vector tiles as the buildings, so it
+    /// needs those on, and it shows itself most at a grazing angle rather than in plan view.
+    /// </summary>
+    [JSExport]
+    internal static bool SetWater(bool on)
+    {
+        if (_view is null) return false;
+        _view.Engine.Water.Enabled = on;
+        return _view.Engine.Water.Enabled;
+    }
+
     [JSExport]
     internal static bool SetTrees(bool on)
     {

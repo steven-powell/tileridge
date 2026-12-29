@@ -29,6 +29,18 @@ public enum FacadeVariant
     /// floors, so it gets no windows and no floor bands — only the grain of the material.
     /// </summary>
     Mast = 5,
+
+    /// <summary>
+    /// A sheet of water. Not a facade at all, and the one variant that does not describe a wall.
+    ///
+    /// It rides in this channel because the channel is already there, already per vertex, and
+    /// already read by all three backends: water needs the fragment shader to treat a surface as
+    /// reflective, and a per-draw flag has nowhere to go - the Vulkan push block is full at its
+    /// 128-byte guaranteed limit. It is also the one variant whose reflection does not depend on
+    /// the facade detail, because water is drawn with no base shading and the facade pass is
+    /// switched off for anything that has none.
+    /// </summary>
+    Water = 6,
 }
 
 /// <summary>

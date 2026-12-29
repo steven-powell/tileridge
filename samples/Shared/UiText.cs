@@ -147,6 +147,18 @@ public static class UiText
     public const string FloodlightAimTip =
         "Which way the floodlight faces, as a compass bearing: 0 north, 90 east.";
 
+    public const string WaterTip =
+        "Gives the sea, lakes and rivers a surface that catches the sky and the sun from wherever "
+        + "the camera is \u2014 which the basemap's own painting of the water cannot, because it was "
+        + "painted before anyone knew where the camera would be. How much of it you see depends on "
+        + "the angle: looked straight down into it all but disappears and the imagery shows through, "
+        + "seen across it becomes a mirror. From the same vector tiles the buildings come from.";
+
+    public const string WaterPoolsTip =
+        "Draws swimming pools as well. They are the most numerous water feature in a city tile by a "
+        + "wide margin \u2014 43 of the 56 bodies in a Miami Beach tile \u2014 and each is a few metres "
+        + "across, so at any view where a pool is more than a pixel the camera is on the roof next door.";
+
     public const string RoadsTip =
         "Draws the carriageways, pavements and lane markings as real geometry on the ground — not the "
         + "raster road overlay in Terrain & basemap, which paints them into the basemap. From the "

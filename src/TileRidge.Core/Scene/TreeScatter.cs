@@ -117,9 +117,20 @@ public static class TreeScatter
         double latitudeDegrees,
         TreeOptions options,
         uint seed,
-        List<TreePlant> into)
+        List<TreePlant> into,
+        IReadOnlyList<TileWater>? water = null,
+        int waterTileExtent = 0)
     {
         if (areas.Count == 0 || tileExtent <= 0 || metresPerTileUnit <= 0) return;
+
+        // Water to keep out of, in this layer's own coordinates.
+        //
+        // A lake inside a wood is sometimes a hole in the wood's own outline, which the holes
+        // below already handle, and sometimes a feature of its own in the water layer overlapping
+        // a wood that does not know about it - the Amsterdamse Bos is the second kind, and used
+        // to come out as a wood full of trees standing in a lake. Only the second kind needs
+        // this; the first costs nothing because a point in a hole never reaches the test.
+        var lakes = WaterToKeepOutOf(water, waterTileExtent, tileExtent);
 
         // What grows at this latitude. Conifers take over from broadleaves going north or south,
         // and palms stop well before the temperate zone: a palm on a Toronto boulevard is the
@@ -209,6 +220,7 @@ public static class TreeScatter
                         // in a lake is the one artifact of this that anybody would notice, so the
                         // holes, and only the holes, are tested again at the point itself.
                         if (InAnyHole(area.Holes, jx, jy)) continue;
+                        if (InAnyLake(lakes, jx, jy)) continue;
 
                         var h3 = Mix(h2 ^ 0x85EBCA6Bu);
                         var h4 = Mix(h3 ^ 0xC2B2AE35u);
@@ -288,6 +300,92 @@ public static class TreeScatter
     }
 
     /// <summary>Whether a point has landed inside one of a feature's inner rings.</summary>
+    /// <summary>A water body's outline with its bounding box and its islands, ready to test against.</summary>
+    private readonly record struct Lake(Vector2[] Outer, Vector2[][] Islands,
+                                        float MinX, float MinY, float MaxX, float MaxY);
+
+    /// <summary>
+    /// The water in a tile, in the greenery layer's coordinates and with a bounding box each.
+    ///
+    /// The box is the whole reason this is precomputed. A city tile carries up to a hundred
+    /// bodies and a wood carries thousands of candidate points, and all but a handful of those
+    /// pairs are decided by four comparisons rather than by walking a ring of eighty vertices.
+    /// Swimming pools are left out: a tree does not grow in one, but nor does a wood overlap one,
+    /// and they outnumber every other body several times over.
+    /// </summary>
+    private static Lake[] WaterToKeepOutOf(
+        IReadOnlyList<TileWater>? water, int waterTileExtent, int tileExtent)
+    {
+        if (water is null || water.Count == 0 || waterTileExtent <= 0) return [];
+        var scale = (float)tileExtent / waterTileExtent;
+
+        var lakes = new List<Lake>(water.Count);
+        foreach (var body in water)
+        {
+            if (body.Kind == WaterKind.SwimmingPool) continue;
+            if (body.Outer.Length < 3) continue;
+
+            var outer = Scaled(body.Outer, scale);
+            float minX = float.MaxValue, minY = float.MaxValue, maxX = float.MinValue, maxY = float.MinValue;
+            foreach (var p in outer)
+            {
+                if (p.X < minX) minX = p.X;
+                if (p.X > maxX) maxX = p.X;
+                if (p.Y < minY) minY = p.Y;
+                if (p.Y > maxY) maxY = p.Y;
+            }
+
+            var islands = new Vector2[body.Holes.Length][];
+            for (var i = 0; i < islands.Length; i++) islands[i] = Scaled(body.Holes[i], scale);
+            lakes.Add(new Lake(outer, islands, minX, minY, maxX, maxY));
+        }
+        return [.. lakes];
+
+        static Vector2[] Scaled(Vector2[] ring, float scale)
+        {
+            if (scale == 1f) return ring;
+            var result = new Vector2[ring.Length];
+            for (var i = 0; i < ring.Length; i++) result[i] = ring[i] * scale;
+            return result;
+        }
+    }
+
+    /// <summary>
+    /// Whether a point is on water: inside a body and not on an island in it.
+    ///
+    /// An island counts as dry, which is the right answer and not merely a cheap one - an island
+    /// in a lake is as likely to be wooded as the shore around it, and a scatter that flooded it
+    /// would be making the same mistake in the other direction.
+    /// </summary>
+    private static bool InAnyLake(Lake[] lakes, float x, float y)
+    {
+        foreach (var lake in lakes)
+        {
+            if (x < lake.MinX || x > lake.MaxX || y < lake.MinY || y > lake.MaxY) continue;
+            if (!InRing(lake.Outer, x, y)) continue;
+            if (InAnyHole(lake.Islands, x, y)) continue;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>Whether a point is inside one ring, by crossing count.</summary>
+    private static bool InRing(Vector2[] ring, float x, float y)
+    {
+        var inside = false;
+        var previous = ring[^1];
+        foreach (var point in ring)
+        {
+            if (previous.Y <= y != point.Y <= y)
+            {
+                var t = (y - previous.Y) / (point.Y - previous.Y);
+                if (x < previous.X + t * (point.X - previous.X)) inside = !inside;
+            }
+            previous = point;
+        }
+        return inside;
+    }
+
     private static bool InAnyHole(Vector2[][] holes, float x, float y)
     {
         foreach (var hole in holes)

@@ -272,6 +272,11 @@ class App : Application
         // and the lane dividers under the cars can only be geometry.
         engine.Roads.Enabled = Environment.GetEnvironmentVariable("TILERIDGE_MIAMI_ROADS") != "0";
 
+        // And the water, which this city is mostly made of. The chase runs along a barrier island
+        // with the Atlantic on one side and the bay on the other, and at the chase camera's tilt
+        // both of them are near enough grazing to come back as sky rather than as paint.
+        engine.Water.Enabled = Environment.GetEnvironmentVariable("TILERIDGE_MIAMI_WATER") != "0";
+
         // Trees. A folder of models if one was given, and the shapes built into the library if
         // not: the models are somebody else's work under a licence that asks for credit, so they
         // are not committed with the sample and the sample has to run without them.

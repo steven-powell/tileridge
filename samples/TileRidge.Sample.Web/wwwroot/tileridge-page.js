@@ -289,6 +289,19 @@ export function wireRoads() {
   };
 }
 
+export function wireWater() {
+  const b = document.getElementById('tileridge-water');
+  if (!b) return;
+  b.onclick = () => {
+    const on = !b.classList.contains('on');
+    // exports?.Program, not exports?.<Namespace>.Program: the other handlers settled that, and
+    // guessing the longer form is how every one of these was broken on its first click.
+    const got = exports?.Program.SetWater(on);
+    b.classList.toggle('on', got === true);
+    b.textContent = got === true ? 'Hide the water' : 'Draw water';
+  };
+}
+
 export function wireTrees() {
   const b = document.getElementById('tileridge-trees');
   if (!b) return;

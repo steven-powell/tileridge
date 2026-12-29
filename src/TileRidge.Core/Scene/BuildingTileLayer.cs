@@ -66,6 +66,9 @@ public sealed class BuildingTileLayer : IDisposable
     /// </summary>
     public RoadOptions Roads { get; } = new();
 
+    /// <summary>Whether the sea, lakes and rivers get a surface of their own, and how it looks.</summary>
+    public WaterOptions Water { get; } = new();
+
 
 
 
@@ -111,6 +114,13 @@ public sealed class BuildingTileLayer : IDisposable
 
         /// <summary>The tile's road surface, one mesh per colour. Null when none is drawn.</summary>
         public RoadBand[]? RoadBands { get; init; }
+
+        /// <summary>One band for all the water in this tile, or null where there is none.</summary>
+        public RoadBand[]? WaterBands { get; init; }
+
+        /// <summary>Held for a rebuild, exactly as the road centrelines are.</summary>
+        public List<TileWater>? WaterBodies { get; init; }
+        public int WaterTileExtent { get; init; }
 
         /// <summary>Centrelines kept for a rebuild, as the footprints are.</summary>
         public List<TileRoad>? RoadLines { get; init; }
@@ -173,6 +183,10 @@ public sealed class BuildingTileLayer : IDisposable
         /// <summary>One mesh and one instance buffer per colour of road surface.</summary>
         public uint[]? RoadMeshes;
         public uint[]? RoadBuffers;
+        public uint[]? WaterMeshes;
+        public uint[]? WaterBuffers;
+        public List<TileWater>? WaterBodies;
+        public int WaterTileExtent;
         /// <summary>Held for a rebuild, exactly as the footprints are.</summary>
         public List<TileRoad>? RoadLines;
         public List<TileRoadArea>? RoadAreas;
@@ -293,8 +307,8 @@ public sealed class BuildingTileLayer : IDisposable
             foreach (var r in _resident.Values)
             {
                 if (r.GroundVersion == version) continue;
-                if (r.Footprints is not null || r.RoadLines is not null || r.Plants is not null)
-                    return true;
+                if (r.Footprints is not null || r.RoadLines is not null || r.Plants is not null
+                    || r.WaterBodies is not null) return true;
             }
             return false;
         }
@@ -382,6 +396,18 @@ public sealed class BuildingTileLayer : IDisposable
             if (local.Count > 0 && streetExtent > 0)
                 streets = ToWorld(local, extent, streetExtent);
         }
+        // Read before the trees are planted, and whenever either of them wants it. Trees have to
+        // keep out of lakes whether or not the water is being drawn: a wood with a lake in it is
+        // a wood with a lake in it either way, and tying the one to the other would mean turning
+        // a surface on to stop trees standing in it.
+        List<TileWater>? waterBodies = null;
+        var waterTileExtent = 0;
+        if (Water.Enabled || Trees.Enabled)
+        {
+            var read = VectorTileReader.ReadWater(bytes, out waterTileExtent);
+            if (waterTileExtent > 0 && read.Count > 0) waterBodies = read;
+        }
+
         List<TreePlant>? plants = null;
         if (Trees.Enabled)
         {
@@ -392,7 +418,7 @@ public sealed class BuildingTileLayer : IDisposable
                 TreeScatter.Plant(green, greenExtent, MetresPerTileUnit(extent, greenExtent),
                     MercatorElevation.LatitudeDegrees(extent.CenterY), Trees,
                     TreeScatter.Hash(0x5BD1E995u, key.Col, key.Row) ^ (uint)key.Level,
-                    planted);
+                    planted, waterBodies, waterTileExtent);
                 // Already sorted by hashed order and trimmed to the cap by the scatter, which is
                 // what lets a prefix of a slot be drawn as an even sample of the wood.
                 if (planted.Count > 0) plants = planted;
@@ -414,11 +440,12 @@ public sealed class BuildingTileLayer : IDisposable
         }
 
         // A tile with roads and no buildings is an ordinary thing outside a city centre, and its
-        // roads are still worth having. So is a tile that is nothing but forest.
-        if (buildings.Count == 0 && streets is null && plants is null && roadLines is null) return null;
+        // roads are still worth having. So is a tile that is nothing but forest, or open sea.
+        if (buildings.Count == 0 && streets is null && plants is null
+            && roadLines is null && !(Water.Enabled && waterBodies is not null)) return null;
         if (tileExtent <= 0) tileExtent = 4096;
         return Build(key, extent, buildings, tileExtent, sites, streets, styles, plants,
-                     roadLines, roadAreas, roadTileExtent);
+                     roadLines, roadAreas, roadTileExtent, waterBodies, waterTileExtent);
     }
 
     /// <summary>
@@ -481,7 +508,8 @@ public sealed class BuildingTileLayer : IDisposable
                            List<Mapsui.MPoint[]>? streets = null, BuildingStyle[]? styles = null,
                            List<TreePlant>? plants = null,
                            List<TileRoad>? roadLines = null, List<TileRoadArea>? roadAreas = null,
-                           int roadTileExtent = 0)
+                           int roadTileExtent = 0,
+                           List<TileWater>? waterBodies = null, int waterTileExtent = 0)
     {
         var mesh = new MeshBuilder();
         var sample = _sampleGround;
@@ -608,9 +636,17 @@ public sealed class BuildingTileLayer : IDisposable
                 extent, roadTileExtent, Roads, sample, out roadGroundMissing);
         }
 
+        RoadBand[]? waterBands = null;
+        var waterGroundMissing = false;
+        if (Water.Enabled && waterBodies is not null && waterTileExtent > 0)
+        {
+            waterBands = WaterMesh.Build(
+                waterBodies, extent, waterTileExtent, Water, sample, out waterGroundMissing);
+        }
+
         if ((kept == 0 || mesh.TriangleCount == 0) && streets is null && treeCount == 0
-            && roadBands is null) return null;
-        var needsGround = anyMissing || treeGroundMissing || roadGroundMissing;
+            && roadBands is null && waterBands is null) return null;
+        var needsGround = anyMissing || treeGroundMissing || roadGroundMissing || waterGroundMissing;
 
         // Elevation can still improve unless every probe point is already as fine as the source
         // goes. While it can, this tile keeps what a rebuild needs, because the bytes it was
@@ -654,6 +690,9 @@ public sealed class BuildingTileLayer : IDisposable
             RoadLines = mayImprove ? roadLines : null,
             RoadAreas = mayImprove ? roadAreas : null,
             RoadTileExtent = roadTileExtent,
+            WaterBands = waterBands,
+            WaterBodies = mayImprove ? waterBodies : null,
+            WaterTileExtent = waterTileExtent,
         };
     }
 
@@ -834,7 +873,8 @@ public sealed class BuildingTileLayer : IDisposable
                 // whose ground all arrived, but arrived coarse, is just as wrong and was the one
                 // this loop used to skip. Holding the footprints is the test of whether a
                 // rebuild is even possible, and they are dropped once the ground is final.
-                if (res.Footprints is null && res.RoadLines is null && res.Plants is null) continue;
+                if (res.Footprints is null && res.RoadLines is null && res.Plants is null
+                    && res.WaterBodies is null) continue;
                 if (res.GroundVersion == version) continue;      // elevation has not moved since
                 if (stale is null || res.LastUsed > stale.LastUsed) stale = res;
             }
@@ -864,6 +904,7 @@ public sealed class BuildingTileLayer : IDisposable
                     stale.Plants = null;
                     stale.RoadLines = null;
                     stale.RoadAreas = null;
+                    stale.WaterBodies = null;
                 }
             }
         }
@@ -922,6 +963,8 @@ public sealed class BuildingTileLayer : IDisposable
         var roadLines = stale.RoadLines;
         var roadAreas = stale.RoadAreas;
         var roadTileExtent = stale.RoadTileExtent;
+        var waterBodies = stale.WaterBodies;
+        var waterTileExtent = stale.WaterTileExtent;
 
         int generation;
         lock (_pendingLock)
@@ -937,7 +980,8 @@ public sealed class BuildingTileLayer : IDisposable
             try
             {
                 rebuilt = Build(key, extent, footprints, tileExtent, storedSites, streets,
-                                storedStyles, plants, roadLines, roadAreas, roadTileExtent);
+                                storedStyles, plants, roadLines, roadAreas, roadTileExtent,
+                                waterBodies, waterTileExtent);
             }
             catch { /* a rebuild failing must not take the process with it; the tile keeps the mesh it has */ }
 
@@ -1009,6 +1053,28 @@ public sealed class BuildingTileLayer : IDisposable
             }
         }
 
+        // The water, the same way, and carrying its alpha - which the road bands do not, because
+        // a road is opaque. How much of the water's own colour shows at the shallowest angle is
+        // the one thing about it that is not worked out per pixel.
+        uint[]? waterMeshes = null, waterBuffers = null;
+        if (decoded.WaterBands is { Length: > 0 } sheets)
+        {
+            waterMeshes = new uint[sheets.Length];
+            waterBuffers = new uint[sheets.Length];
+            for (var i = 0; i < sheets.Length; i++)
+            {
+                if (sheets[i].Indices.Length == 0) continue;
+                waterMeshes[i] = device.CreateMesh(sheets[i].Vertices, sheets[i].Indices);
+                waterBuffers[i] = device.CreateInstanceBuffer([new SceneInstance
+                {
+                    EastMetres = 0, NorthMetres = 0, UpMetres = 0,
+                    YawRadians = 0, Scale = 1,
+                    Red = sheets[i].Colour.R, Green = sheets[i].Colour.G, Blue = sheets[i].Colour.B,
+                    Alpha = sheets[i].Colour.A,
+                }]);
+            }
+        }
+
         // One buffer per slot that has anything in it. A tile of pure spruce makes two: the
         // conifer canopies and the trunks under them.
         uint[]? treeBuffers = null;
@@ -1026,6 +1092,10 @@ public sealed class BuildingTileLayer : IDisposable
             InstanceBuffer = buffer,
             RoadMeshes = roadMeshes,
             RoadBuffers = roadBuffers,
+            WaterMeshes = waterMeshes,
+            WaterBuffers = waterBuffers,
+            WaterBodies = decoded.WaterBodies,
+            WaterTileExtent = decoded.WaterTileExtent,
             RoadLines = decoded.RoadLines,
             RoadAreas = decoded.RoadAreas,
             RoadTileExtent = decoded.RoadTileExtent,
@@ -1081,6 +1151,29 @@ public sealed class BuildingTileLayer : IDisposable
     /// building, and a road is drawn with none. A road is flat on the ground and occludes
     /// nothing, so that is the right answer by accident and worth stating.</para>
     /// </summary>
+    /// <summary>
+    /// The sheets of water through every resident tile.
+    ///
+    /// Translucent, which here means the depth buffer is read but not written: water is as
+    /// opaque as it is reflective and no more, so at a steep angle it has to let the basemap's
+    /// own painting of the same water through rather than lay a flat slab over it.
+    /// </summary>
+    public IEnumerable<(SceneDrawRecord Draw, double AnchorX, double AnchorY)> WaterDraws()
+    {
+        if (!Water.Enabled) yield break;
+        foreach (var res in _resident.Values)
+        {
+            if (res.WaterMeshes is not { } meshes || res.WaterBuffers is not { } buffers) continue;
+            for (var i = 0; i < meshes.Length && i < buffers.Length; i++)
+            {
+                if (meshes[i] == 0 || buffers[i] == 0) continue;
+                yield return (
+                    new SceneDrawRecord(meshes[i], buffers[i], 1, Translucent: true),
+                    res.Extent.MinX, res.Extent.MinY);
+            }
+        }
+    }
+
     public IEnumerable<(SceneDrawRecord Draw, double AnchorX, double AnchorY)> RoadDraws()
     {
         if (!Roads.Enabled) yield break;
@@ -1171,6 +1264,16 @@ public sealed class BuildingTileLayer : IDisposable
         if (res.Mesh != 0) device.DeleteMesh(res.Mesh);
         if (res.InstanceBuffer != 0) device.DeleteInstanceBuffer(res.InstanceBuffer);
         res.Mesh = 0; res.InstanceBuffer = 0;
+        if (res.WaterMeshes is { } waterMeshes)
+        {
+            foreach (var m in waterMeshes) if (m != 0) device.DeleteMesh(m);
+            res.WaterMeshes = null;
+        }
+        if (res.WaterBuffers is { } waterBuffers)
+        {
+            foreach (var b in waterBuffers) if (b != 0) device.DeleteInstanceBuffer(b);
+            res.WaterBuffers = null;
+        }
         if (res.RoadMeshes is { } roadMeshes)
         {
             for (var i = 0; i < roadMeshes.Length; i++)

@@ -4075,60 +4075,27 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     // The two shots above are still written, and are still the quickest way to see a road on a
     // steep hill with your own eyes.
     //
-    // --- and it no longer races, which is what this block measures ---
+    // --- and it no longer races, which is what the block further down measures ---
     //
-    // The race above is gone, so the count can be asserted again - not against a fixed number,
-    // which would only pin whichever arm this machine happened to run, but against the other
-    // arm. Both draw the same hill at the same camera; the only difference is when the road was
-    // baked relative to the elevation under it.
+    // There was a check here comparing the asphalt in two arms of this view - one where the
+    // terrain and the roads arrive together, one where the terrain is already final and only the
+    // roads are rebuilt - and it has been replaced rather than retuned, because counting pixels
+    // cannot answer the question.
     //
-    //   arriving  - terrain and roads come in together, so the first bake sees whatever coarse
-    //               elevation has landed by then
-    //   rebuilt   - the terrain is already resident and final, and only the building tiles are
-    //               dropped, so the bake sees the finished ground
+    // What it measured: rebuilt reads 62,768 px twice running, to the pixel, so the settling
+    // itself is not noisy. The arriving arm read 70,694 on one run and 41,825 on the next. That
+    // spread is not the road failing to catch up - it is which elevation tiles the loader
+    // happened to finish before the camera stopped asking, and a road correctly draped over a
+    // coarser hill covers a different number of pixels from the same road over a finer one. Both
+    // arms are right about their own hill; the count cannot tell that from a road that is wrong
+    // about the hill it is on.
     //
-    // Before the re-bake fix these read 132,593 and 66,004 on this hill: the coarse bake floats
-    // clear of a hill it has not got in it, and draws twice as much asphalt. They have to agree
-    // now, because the arriving arm must notice the finer elevation and bake again.
-    engine.TerrainOptions.Exaggeration = 1.0;
+    // The question is answered instead where the roads are measured against the terrain they are
+    // actually drawn on, further down - the depth buffer with the roads off is the ground, with
+    // them on is the road, and the difference is a number of metres whatever elevation arrived.
+    // Lombard Street joins that block with its roads built while the elevation was still coming
+    // in, which is the case this fix exists for.
 
-    // Everything out: the raster layers and the elevation go with ClearCache, the building tiles
-    // need their own call, and without both this measures two identical sets of resident tiles.
-    engine.ClearCache();
-    engine.BuildingTiles.Clear();
-    SettleRoads();
-    var arriving = AsphaltPixels(RenderTo("gl-roads-hill-arriving"));
-
-    // Only the roads this time. The terrain above is still resident and has stopped changing.
-    engine.BuildingTiles.Clear();
-    SettleRoads();
-    var rebuilt = AsphaltPixels(RenderTo("gl-roads-hill-rebuilt"));
-
-    // And again, which is the control. Two arms that differ only in when the road was baked are
-    // not enough on their own: this view does not settle to the same pixel twice, because the
-    // elevation a tile ends up with depends on which tiles the loader happened to finish, and a
-    // fixed tolerance would be a guess about that. Repeating the second arm measures it.
-    engine.BuildingTiles.Clear();
-    SettleRoads();
-    var again = AsphaltPixels(RenderTo("gl-roads-hill-rebuilt-again"));
-
-    var bakeRatio = rebuilt > 0 ? (double)arriving / rebuilt : 0;
-    var controlRatio = rebuilt > 0 ? (double)again / rebuilt : 0;
-    var spread = Math.Abs(bakeRatio - 1.0);
-    var noise = Math.Abs(controlRatio - 1.0);
-    Console.WriteLine($"   Lombard Street baked: arriving {arriving} px, rebuilt {rebuilt} px,"
-        + $" rebuilt again {again} px, ratio {bakeRatio:F3} against a control of {controlRatio:F3}");
-
-    // Assert the hill is actually in all three frames first. A ratio of 1.000 between two empty
-    // frames is the reading this check must never be able to pass on.
-    failures += Check("there is a road on the hill to bake at all",
-        arriving > 20_000 && rebuilt > 20_000 && again > 20_000,
-        $"arriving {arriving} px, rebuilt {rebuilt} px, again {again} px");
-    // Against the control rather than against a number. Before the re-bake fix this read 2.01,
-    // which no amount of settling noise accounts for.
-    failures += Check("and a road baked while the elevation arrives matches one baked after",
-        spread <= Math.Max(noise, 0.02) + 0.03,
-        $"ratio {bakeRatio:F3} is {spread:F3} from 1, against a control {noise:F3} from 1");
     // There was a second check here on the ratio of those two counts, and it has been replaced
     // by the direct measurement below rather than retuned. It read "under 1.30" against a
     // healthy 0.97 and a ground-channel-zeroed 1.46 - but every one of those numbers was taken
@@ -4208,12 +4175,21 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
         return c;
     }
 
-    foreach (var (place, lon, lat, exaggerations, footprintToo) in new[]
+    foreach (var (place, lon, lat, exaggerations, footprintToo, whileArriving) in new[]
              {
                  // Oshawa gets the full treatment: 107 m up at 43.9 degrees north, which is
                  // where the user who found this lives.
-                 ("Oshawa", -78.86580, 43.89710, new[] { 1.0, 2.5 }, true),
-                 ("Calgary", -114.06310, 51.04470, new[] { 1.0 }, false),
+                 ("Oshawa", -78.86580, 43.89710, new[] { 1.0, 2.5 }, true, false),
+                 ("Calgary", -114.06310, 51.04470, new[] { 1.0 }, false, false),
+                 // Lombard Street, on the steepest ground in the suite, and the only arm here
+                 // whose road is baked while the elevation is still arriving rather than against
+                 // a terrain that has already settled. A tile used to be baked once against
+                 // whatever elevation was resident and never again, so this arm is where that
+                 // showed: the road kept a coarse hill's shape under a finer one. The gap is
+                 // measured against the terrain in the same frame, so it does not care which
+                 // elevation tiles the loader happened to finish - which is what made a pixel
+                 // count useless here and a depth reading decisive.
+                 ("Lombard arriving", -122.4190, 37.8020, new[] { 1.0, 2.5 }, false, true),
              })
     {
         var at = GeoJson.ToMercator(lon, lat);
@@ -4247,18 +4223,45 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
         foreach (var exaggeration in exaggerations)
         {
             engine.TerrainOptions.Exaggeration = exaggeration;
-            engine.Roads.Enabled = false;
-            engine.BuildingTiles.Clear();
-            SettleRoads();
-            var vp = engine.Camera.GetViewProjection((engine.Camera.CenterX, engine.Camera.CenterY));
-            var groundOnly = DepthBuffer();
-            var cOff = Colours();
+            float[] groundOnly, withRoads;
+            byte[] cOff, cOn;
+            System.Numerics.Matrix4x4 vp;
 
-            engine.Roads.Enabled = true;
-            engine.BuildingTiles.Clear();
-            SettleRoads();
-            var withRoads = DepthBuffer();
-            var cOn = Colours();
+            if (whileArriving)
+            {
+                // Everything out, then roads on from the first frame, so the first bake sees
+                // whatever coarse elevation has landed by then. The two depth readings are taken
+                // from the settled view by toggling the draw alone - no Clear, so the road
+                // measured is the one baked during arrival rather than a fresh one.
+                engine.Roads.Enabled = true;
+                engine.ClearCache();
+                engine.BuildingTiles.Clear();
+                SettleRoads();
+
+                vp = engine.Camera.GetViewProjection((engine.Camera.CenterX, engine.Camera.CenterY));
+                withRoads = DepthBuffer();
+                cOn = Colours();
+
+                engine.Roads.Enabled = false;
+                groundOnly = DepthBuffer();
+                cOff = Colours();
+                engine.Roads.Enabled = true;
+            }
+            else
+            {
+                engine.Roads.Enabled = false;
+                engine.BuildingTiles.Clear();
+                SettleRoads();
+                vp = engine.Camera.GetViewProjection((engine.Camera.CenterX, engine.Camera.CenterY));
+                groundOnly = DepthBuffer();
+                cOff = Colours();
+
+                engine.Roads.Enabled = true;
+                engine.BuildingTiles.Clear();
+                SettleRoads();
+                withRoads = DepthBuffer();
+                cOn = Colours();
+            }
             RenderTo($"gl-roads-on-the-ground-{place.ToLowerInvariant()}-x{exaggeration:0.#}");
 
             var stretch = MercatorElevation.UnitsPerMetre(engine.Camera.CenterY);
@@ -4328,6 +4331,157 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
 
     engine.Roads.Enabled = false;
     engine.TerrainOptions.Exaggeration = 1.0;
+    engine.SetTileSource(MapsuiInterop.OpenStreetMapSource(ua));
+    }
+    engine.SetTerrainEnabled(terrainWas);
+    (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution,
+        engine.Camera.Pitch, engine.Camera.Bearing) = camWas;
+    engine.Camera.Projection = ProjectionMode.Perspective;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+}
+
+// --- water drawn as a surface ---
+//
+// A basemap paints water already, so "the frame changed over the sea" proves very little on its
+// own. What is measured here is the thing a painted tile cannot do: how much the surface changes
+// depends on where the camera is. Looked straight down into, water reflects about 2% of what is
+// in front of it and all but disappears, leaving the imagery's own painting showing through;
+// seen across, Fresnel approaches one and the surface becomes the sky. So the check that matters
+// is the *comparison* between a plan view and a grazing one of the same stretch of sea - a flat
+// opaque sheet laid over the imagery would change plan view more than a grazing one, not less,
+// because a plan view is where it covers most of the frame.
+{
+    var camWas = (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution,
+                  engine.Camera.Pitch, engine.Camera.Bearing);
+    var terrainWas = engine.TerrainOptions.Enabled;
+
+    var waterSource = BuildingSources.OpenFreeMapAsync(ua).GetAwaiter().GetResult();
+    if (waterSource is null)
+    {
+        Console.WriteLine("   skipped: no vector source (OpenFreeMap did not resolve)");
+    }
+    else
+    {
+    engine.SetBuildingSource(waterSource.WithDiskCache());
+    engine.SetTileSource(Basemaps.EsriWorldImagery(ua));
+    engine.SetTerrainEnabled(false);
+    engine.Trees.Enabled = false;
+    engine.Roads.Enabled = false;
+
+    void SettleWater()
+    {
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+        long built = -1, rebuilt = -1;
+        var quiet = 0;
+        for (var i = 0; i < 8000 && quiet < 120; i++)
+        {
+            engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+            var busy = engine.BuildingTiles.WorkRemaining || engine.BuildingTiles.InFlight > 0
+                       || engine.LastFrame.TilesInFlight > 0;
+            if (!busy && engine.BuildingTiles.BuiltCount == built
+                      && engine.BuildingTiles.RebuildCount == rebuilt) quiet++;
+            else quiet = 0;
+            built = engine.BuildingTiles.BuiltCount;
+            rebuilt = engine.BuildingTiles.RebuildCount;
+            Thread.Sleep(5);
+        }
+        gl.Finish();
+    }
+
+    double WaterChange(byte[] a, byte[] b)
+    {
+        var n = 0;
+        for (var i = 0; i < a.Length; i += 4)
+            if (Math.Abs(a[i] - b[i]) + Math.Abs(a[i + 1] - b[i + 1])
+              + Math.Abs(a[i + 2] - b[i + 2]) > 10) n++;
+        return (double)n / (width * height);
+    }
+
+    byte[] WaterShot()
+    {
+        engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+        gl.Finish();
+        var c = new byte[width * height * 4];
+        unsafe
+        {
+            gl.PixelStore(PixelStoreParameter.PackAlignment, 1);
+            fixed (byte* q = c)
+                gl.ReadPixels(0, 0, (uint)width, (uint)height, PixelFormat.Rgba, PixelType.UnsignedByte, q);
+        }
+        return c;
+    }
+
+    // Off Miami Beach, looking east out over the Atlantic. This is the tile the unit tests read:
+    // the sea is one polygon over 68.7% of it, so there is a great deal of water on screen and
+    // no doubt about where it is.
+    var beach = GeoJson.ToMercator(-80.1300, 25.7907);
+    engine.Camera.CenterX = beach.X;
+    engine.Camera.CenterY = beach.Y;
+    engine.Camera.Resolution = 2.2;
+    engine.Camera.Bearing = 270;                 // bearing turns the map, so the view faces east
+    engine.Camera.Projection = ProjectionMode.Perspective;
+
+    // Grazing first.
+    engine.Camera.Pitch = 72;
+    engine.Water.Enabled = false;
+    engine.BuildingTiles.Clear();
+    SettleWater();
+    var grazingDry = WaterShot();
+
+    engine.Water.Enabled = true;
+    engine.BuildingTiles.Clear();
+    SettleWater();
+    var grazingWet = WaterShot();
+    RenderTo("gl-water-grazing");
+    var grazing = WaterChange(grazingDry, grazingWet);
+
+    // Then straight down at the same stretch of sea.
+    engine.Camera.Pitch = 0;
+    engine.Water.Enabled = false;
+    engine.BuildingTiles.Clear();
+    SettleWater();
+    var planDry = WaterShot();
+
+    engine.Water.Enabled = true;
+    engine.BuildingTiles.Clear();
+    SettleWater();
+    var planWet = WaterShot();
+    RenderTo("gl-water-plan");
+    var plan = WaterChange(planDry, planWet);
+
+    Console.WriteLine($"   Miami Beach: water changes {grazing:P1} of a grazing frame"
+        + $" and {plan:P1} of a plan one");
+
+    // The sea is on screen at all. Without this the two readings below could both be zero and
+    // the comparison between them would still hold, which is the shape of check this repository
+    // has been caught by before.
+    failures += Check("the sea reaches the picture at a grazing angle",
+        grazing > 0.04, $"{grazing:P2} of the frame");
+    // And the distinctive one. An opaque sheet would go the other way.
+    failures += Check("and water shows itself far less looked straight down into",
+        plan < grazing * 0.6, $"{plan:P2} in plan against {grazing:P2} grazing");
+
+    // Nowhere dry. A tile inland with no water in it must be left exactly as it was - this is
+    // what says the surface is following the water layer rather than covering the ground.
+    var inland = GeoJson.ToMercator(-98.5000, 39.0000);     // the middle of Kansas
+    engine.Camera.CenterX = inland.X;
+    engine.Camera.CenterY = inland.Y;
+    engine.Camera.Pitch = 60;
+    engine.Water.Enabled = false;
+    engine.BuildingTiles.Clear();
+    SettleWater();
+    var dryOff = WaterShot();
+    engine.Water.Enabled = true;
+    engine.BuildingTiles.Clear();
+    SettleWater();
+    var dryOn = WaterChange(dryOff, WaterShot());
+    Console.WriteLine($"   dry land: water changes {dryOn:P3} of the frame");
+    failures += Check("and nothing at all where there is no water",
+        dryOn < 0.002, $"{dryOn:P3} of the frame changed over dry land");
+
+    engine.Water.Enabled = false;
     engine.SetTileSource(MapsuiInterop.OpenStreetMapSource(ua));
     }
     engine.SetTerrainEnabled(terrainWas);
