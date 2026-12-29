@@ -73,6 +73,7 @@ public sealed class TerrainProvider : IDisposable
 
         if (old is not null) { old.TileReady -= OnTileReady; old.Dispose(); }
         lock (_cacheLock) { _cache.Clear(); _lastUsed.Clear(); }
+        System.Threading.Interlocked.Increment(ref _version);
     }
 
     private void OnTileReady() => HeightsChanged?.Invoke();
@@ -238,25 +239,59 @@ public sealed class TerrainProvider : IDisposable
     {
         if (_schema is null) return (null, -1);
 
+        var version = System.Threading.Interlocked.Read(ref _version);
+        var memos = Memos(version);
+
         for (int level = Math.Min(finestLevel, _options.MaxLevel); level >= 0; level--)
         {
             if (!_schema.Resolutions.ContainsKey(level)) continue;
 
-            TileRange range;
-            try { range = TileTransform.WorldToTile(new Extent(worldX, worldY, worldX, worldY), level, _schema); }
-            catch { continue; }
-
-            var key = new TileKey(level, range.FirstCol, range.FirstRow);
             HeightTile? tile;
-            lock (_cacheLock)
-            {
-                _cache.TryGetValue(key, out tile);
-                if (tile is not null) _lastUsed[key] = ++_tick;
-            }
-            if (tile is null) continue;
+            Extent extent;
 
-            if (!TilePyramid.TryGetExtent(_schema, key, out var extent)) continue;
-            if (extent.Width <= 0 || extent.Height <= 0) continue;
+            // What this level answered for the previous sample, when that sample was inside the
+            // same elevation tile. Hitting it skips the lock, both dictionary lookups and the
+            // extent arithmetic; the decision it replays - is the tile covering this point
+            // cached? - is a property of the tile, so replaying it cannot change the answer.
+            ref var memo = ref memos[level];
+            if (memo.Valid && worldX >= memo.MinX && worldX < memo.MaxX
+                           && worldY > memo.MinY && worldY <= memo.MaxY)
+            {
+                if (memo.Tile is null) continue;       // nothing cached here, remembered
+                tile = memo.Tile;
+                extent = new Extent(memo.MinX, memo.MinY, memo.MaxX, memo.MaxY);
+            }
+            else
+            {
+                TileRange range;
+                try { range = TileTransform.WorldToTile(new Extent(worldX, worldY, worldX, worldY), level, _schema); }
+                catch { continue; }
+
+                var key = new TileKey(level, range.FirstCol, range.FirstRow);
+                lock (_cacheLock)
+                {
+                    _cache.TryGetValue(key, out tile);
+                    // Touched on a miss only. A tile a build is reading tens of thousands of times
+                    // is touched by the first of those samples, which is what keeps it off the
+                    // eviction list; touching it on every sample bought nothing and cost the lock.
+                    if (tile is not null) _lastUsed[key] = ++_tick;
+                }
+
+                if (!TilePyramid.TryGetExtent(_schema, key, out extent)
+                    || extent.Width <= 0 || extent.Height <= 0)
+                {
+                    // The level cannot answer for this tile at all. Not remembered, because
+                    // without a usable extent there is no region the memory would apply to.
+                    continue;
+                }
+
+                memo = new LevelMemo
+                {
+                    Valid = true, Tile = tile,
+                    MinX = extent.MinX, MinY = extent.MinY, MaxX = extent.MaxX, MaxY = extent.MaxY,
+                };
+                if (tile is null) continue;            // remembered as a miss for this tile
+            }
 
             double u = (worldX - extent.MinX) / extent.Width;
             double v = (extent.MaxY - worldY) / extent.Height;   // image rows run north to south
@@ -265,6 +300,47 @@ public sealed class TerrainProvider : IDisposable
             return (h, level);
         }
         return (null, -1);
+    }
+
+    /// <summary>
+    /// One remembered lookup per level of the pyramid: which elevation tile covers a region, and
+    /// whether it is cached.
+    ///
+    /// <para>A tile build samples the ground tens of thousands of times - 73,700 for one Manhattan
+    /// tile - and consecutive samples are a few metres apart, so almost every one of them wants
+    /// the tile the one before it found. Without this each sample walked the pyramid from the
+    /// finest level down, taking the cache lock and doing two dictionary lookups at every level
+    /// it tried. Measured in the browser at 7.8 microseconds a sample, which put the road geometry
+    /// for one tile at 576 ms against about 20 ms on the desktop, and froze the page for the whole
+    /// of it: WebAssembly has one thread, so a build that the desktop runs off the frame runs
+    /// <em>as</em> the frame there.</para>
+    ///
+    /// <para>Per thread, because builds run concurrently on the desktop, and discarded whenever
+    /// the elevation changes: the whole point of the walk is to find the finest tile that has
+    /// arrived, so a memory that outlived an arrival would keep answering from the coarse one.
+    /// That is the fault this cache could reintroduce, and the version guard is what stops it.</para>
+    /// </summary>
+    private struct LevelMemo
+    {
+        public bool Valid;
+        public HeightTile? Tile;
+        public double MinX, MinY, MaxX, MaxY;
+    }
+
+    [ThreadStatic] private static LevelMemo[]? _memos;
+    [ThreadStatic] private static TerrainProvider? _memosOwner;
+    [ThreadStatic] private static long _memosVersion;
+
+    private LevelMemo[] Memos(long version)
+    {
+        var memos = _memos;
+        if (memos is null || memos.Length <= _options.MaxLevel)
+            _memos = memos = new LevelMemo[_options.MaxLevel + 1];
+        else if (!ReferenceEquals(_memosOwner, this) || _memosVersion != version)
+            Array.Clear(memos);
+        _memosOwner = this;
+        _memosVersion = version;
+        return memos;
     }
 
     /// <summary>
@@ -295,6 +371,7 @@ public sealed class TerrainProvider : IDisposable
     public void Clear()
     {
         lock (_cacheLock) { _cache.Clear(); _lastUsed.Clear(); }
+        System.Threading.Interlocked.Increment(ref _version);
         _loader?.ClearFailures();
     }
 
@@ -316,5 +393,6 @@ public sealed class TerrainProvider : IDisposable
         if (_loader is not null) _loader.TileReady -= OnTileReady;
         _loader?.Dispose();
         lock (_cacheLock) { _cache.Clear(); _lastUsed.Clear(); }
+        System.Threading.Interlocked.Increment(ref _version);
     }
 }

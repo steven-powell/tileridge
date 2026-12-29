@@ -37,11 +37,11 @@ public class GroundLevelTests
         {
             var level = tileInfo.Index.Level;
             if (!_published.Contains(level)) return Task.FromResult<byte[]?>(null);
-            return Task.FromResult<byte[]?>(Terrarium(HeightOfLevel(level)));
+            return Task.FromResult<byte[]?>(TerrariumBytes(HeightOfLevel(level)));
         }
 
         /// <summary>A 4x4 terrarium PNG, flat at one height.</summary>
-        private static byte[] Terrarium(float metres)
+        internal static byte[] TerrariumBytes(float metres)
         {
             // Terrarium: height = r * 256 + g + b / 256 - 32768.
             var raw = (int)Math.Round(((double)metres + 32768.0) * 256.0);
@@ -114,6 +114,138 @@ public class GroundLevelTests
         // off has none, and the level has to say so rather than report a level it guessed.
         Assert.Equal(-1, provider.FinestLevelAt(x + 5_000_000, y));
         Assert.Null(provider.SampleHeightMetres(x + 5_000_000, y));
+    }
+
+    /// <summary>
+    /// The same fake, but what it publishes can change while a provider is using it - which is how
+    /// a finer tile arriving mid-stream is reproduced against one provider rather than two.
+    /// </summary>
+    private sealed class GrowingElevation : ITileByteSource
+    {
+        private readonly HashSet<int> _published = [];
+        public void Publish(int level) => _published.Add(level);
+
+        public ITileSchema Schema { get; } = new GlobalSphericalMercator("png", YAxis.OSM, 0, 14, "fake");
+        public string Name => "growing elevation";
+
+        public Task<byte[]?> GetTileAsync(TileInfo tileInfo, CancellationToken cancellationToken)
+            => Task.FromResult(_published.Contains(tileInfo.Index.Level)
+                ? LevelledElevation.TerrariumBytes(LevelledElevation.HeightOfLevel(tileInfo.Index.Level))
+                : null);
+    }
+
+    private static async Task Pump(TerrainProvider provider, Func<bool> until)
+    {
+        for (int i = 0; i < 400 && !until(); i++) { provider.Drain(); await Task.Delay(10); }
+        provider.Drain();
+    }
+
+    /// <summary>
+    /// The fault a remembered pyramid lookup could reintroduce, and the one that matters most:
+    /// a point sampled before a finer elevation tile arrives must not keep answering from the
+    /// coarse one afterwards. The existing finer-level test uses two separate providers, so it
+    /// cannot see a memory held on one.
+    ///
+    /// <para>Every sample, drain and wait here happens on <em>one</em> thread, inside a single
+    /// <c>Task.Run</c> using <c>Thread.Sleep</c> rather than <c>await</c>. The memory is
+    /// per-thread, so a version of this test that awaits hops threads between the two samples,
+    /// starts the second with nothing remembered, and passes however broken the invalidation is -
+    /// which is exactly what the first version of this test did.</para>
+    /// </summary>
+    [Fact]
+    public async Task A_sampled_point_does_not_keep_answering_from_the_coarse_tile_once_a_finer_one_lands()
+    {
+        const double x = -8_237_000, y = 4_970_000;
+        var source = new GrowingElevation();
+        using var provider = new TerrainProvider(new TerrainOptions());
+        provider.SetSource(source);
+
+        var (coarse, finer, finerLevel) = await Task.Run(() =>
+        {
+            source.Publish(7);
+            provider.RequestAt(x, y, 7);
+            for (int i = 0; i < 400 && provider.FinestLevelAt(x, y) != 7; i++)
+            {
+                provider.Drain();
+                Thread.Sleep(10);
+            }
+
+            // Sampled hard enough that the lookup is certainly remembered: as a hit at level 7 and
+            // as a miss at every level above it. FinestLevelAt walks from the ceiling down, so it
+            // is what puts a memory at those upper levels.
+            for (int i = 0; i < 50; i++) { provider.SampleHeightMetres(x, y); provider.FinestLevelAt(x, y); }
+            var before = provider.SampleHeightMetres(x, y);
+
+            source.Publish(11);
+            provider.RequestAt(x, y, 11);
+            for (int i = 0; i < 400 && provider.FinestLevelAt(x, y) != 11; i++)
+            {
+                provider.Drain();
+                Thread.Sleep(10);
+            }
+            return (before, provider.SampleHeightMetres(x, y), provider.FinestLevelAt(x, y));
+        });
+
+        Assert.Equal(LevelledElevation.HeightOfLevel(7), coarse);
+        Assert.Equal(11, finerLevel);
+        Assert.Equal(LevelledElevation.HeightOfLevel(11), finer);
+    }
+
+    /// <summary>
+    /// A remembered lookup applies to the tile it was found in and nowhere else. A point outside
+    /// it, with no elevation of its own, has to come back as nothing - and on the same thread as
+    /// the sample that filled the memory, or there is nothing there to be wrong.
+    /// </summary>
+    [Fact]
+    public async Task A_point_outside_the_last_tile_is_not_answered_from_it()
+    {
+        const double x = -8_237_000, y = 4_970_000;
+        using var provider = await Loaded(x, y, 9);
+
+        var (near, far, nearAgain) = await Task.Run(() => (
+            provider.SampleHeightMetres(x, y),
+            // Far enough to be outside every level the fake served at that point.
+            provider.SampleHeightMetres(x + 5_000_000, y),
+            provider.SampleHeightMetres(x, y)));
+
+        Assert.Equal(LevelledElevation.HeightOfLevel(9), near);
+        Assert.Null(far);
+        Assert.Equal(LevelledElevation.HeightOfLevel(9), nearAgain);   // the miss has not poisoned the hit
+    }
+
+    /// <summary>
+    /// A run of samples of the kind a road build makes - thousands of them, a few metres apart -
+    /// gives the same answers as a provider that has sampled nothing, point for point.
+    /// </summary>
+    [Fact]
+    public async Task A_long_run_of_samples_agrees_with_a_provider_that_has_sampled_nothing()
+    {
+        const double x = -8_237_000, y = 4_970_000;
+        using var warmed = await Loaded(x, y, 7, 11);
+
+        // On one thread, because the memory this is checking is per-thread.
+        var run = await Task.Run(() =>
+        {
+            var seen = new List<(double X, double Y, float? H, int L)>();
+            for (int i = 0; i < 3000; i++)
+            {
+                var px = x + (i % 97) * 37.0;
+                var py = y + (i % 53) * 41.0;
+                seen.Add((px, py, warmed.SampleHeightMetres(px, py), warmed.FinestLevelAt(px, py)));
+            }
+            return seen;
+        });
+
+        using var fresh = await Loaded(x, y, 7, 11);
+        foreach (var (px, py, h, l) in run)
+        {
+            Assert.Equal(h, fresh.SampleHeightMetres(px, py));
+            Assert.Equal(l, fresh.FinestLevelAt(px, py));
+        }
+
+        // The run has to contain more than one outcome, or it would agree with anything.
+        Assert.True(run.Select(r => r.H).Distinct().Count() > 1,
+            "every sample in the run returned the same thing; the run proves nothing");
     }
 
     [Fact]
