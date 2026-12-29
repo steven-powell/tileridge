@@ -696,8 +696,15 @@ public sealed class BuildingTileLayer : IDisposable
             TileExtent = tileExtent,
             Streets = streets,
             // Not conditional on mayImprove: this is what answers a click, and a tile whose
-            // ground has settled is exactly the tile a user is looking at. Measured at 0.26 MB
-            // for Amsterdam's 3,613 buildings, so about 12 MB at the 48-tile capacity.
+            // ground has settled is exactly the tile a user is looking at.
+            //
+            // Measured on the densest tiles there are, counting only the buildings that are kept:
+            // Manhattan 4,192 buildings and 26,644 ring vertices at 356 KB, Amsterdam 3,245 and
+            // 22,680 at 291 KB, Munich 2,721 and 16,625 at 226 KB. So about 17 MB at the 48-tile
+            // capacity, and that is the honest cost - retaining the footprints instead would be
+            // 17.4 MB on the same tile, so this is not a saving. What it buys is that it outlives
+            // GroundIsFinal, that it is two arrays rather than four thousand, and that it carries
+            // the ground the mesh was actually baked with.
             Picking = picking.Finish(extent, unitsPerMetre),
             RoadBands = roadBands,
             // The centrelines travel with a rebuild for the same reason the footprints do: they

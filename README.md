@@ -338,8 +338,10 @@ A tile costs about 20 ms to read and mesh in South Beach, off the thread that dr
 4 MB of geometry and four draws. Rough ground adds about a fifth: a road is split to follow the
 terrain only where the terrain bends. Probing for the lift adds about a twelfth.
 
-Elevated roads are draped on the ground beneath them and tunnels are not drawn. Turning roads on
-after a city has loaded rebuilds its tiles, as the roofs, the trees and the colouring do.
+Elevated roads are draped on the ground beneath them and tunnels are not drawn, but a bridge and
+the road under it keep their own kerbs: they cross on the map and nowhere in reality, so neither
+cuts the other's pavement. Turning roads on after a city has loaded rebuilds its tiles, as the
+roofs, the trees and the colouring do.
 
 ## Water
 
@@ -757,6 +759,40 @@ engine.PointerMoved  += e => ShowReadout(e.GroundLonLat);
 move. Shapes are hit-tested against the ground, which for a draped shape is the same answer a
 pixel read would give and needs no frame to have been drawn; a shape lifted or extruded is hit by
 its footprint. `engine.ShapeAt(x, y)` and `ShapesAt` ask the same question directly.
+
+### Buildings
+
+`e.Building` and `engine.BuildingAt(x, y)` answer with the building the pixel shows:
+
+```csharp
+engine.Clicked += e =>
+{
+    if (e.Building is { } b)
+        PlaceCameraOnRoof(b.Centre, metresAboveSeaLevel: b.RoofMetres);
+};
+```
+
+```csharp
+public readonly record struct MapBuildingHit(
+    MPoint Point,             // where the ray met it, in world Mercator
+    double HeightUnits,       // that point's height in render units
+    double RoofMetres,        // the top, above sea level
+    double BaseMetres,        // the underside
+    double GroundMetres,      // the ground it stands on
+    MPoint Centre,            // the centre of its footprint's box
+    double FloorplateMetres,  // ground area
+    bool OnRoof);             // roof rather than wall
+```
+
+This is a ray against the buildings, not a test of which footprint the ground point falls in. The
+two agree only in plan view: at a tilt, a click halfway up a tower's wall has its ground point
+behind the tower, often in the next street. The terrain is picked first, so a hillside hides what
+stands behind it.
+
+It answers for buildings from the vector tiles. A baked district, a placed model and an instance
+set are not in it, and a pitched roof is picked as though it were flat — `RoofMetres` is the eaves,
+which is where anything standing on the roof belongs. The index costs about 17 MB at the full
+48-tile capacity, measured on Manhattan's 4,192 buildings.
 
 ## Panning, zooming and pinching
 

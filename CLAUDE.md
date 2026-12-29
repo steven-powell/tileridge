@@ -162,6 +162,19 @@ is nothing but the feature being absent from the control.
   courtyard is a far smaller error than a wall built along the inside of one. Until December 2026
   it dropped them unconditionally, so `TileGreen.Holes` was empty on every tile ever read and the
   tree scatter's three separate hole tests had never once had anything to test.
+- **A road's layer tag decides what cuts what.** `AsphaltIndex` and `PavedMask` are keyed by
+  layer, because a bridge and the road beneath it cross on the map and nowhere in reality. Until
+  December 2026 both were layer-blind, which took the kerbs off an overpass for the whole width of
+  the road under it. Measuring that needs **square metres, not triangles**: a gap splits one run of
+  pavement into two and moves the triangle count by two against three thousand, so the same change
+  reads as nothing. 1,632 m² at the Oshawa interchange, four triangles.
+- **Picking a building is a ray against prisms, not a footprint test on the ground point.** The two
+  agree only in plan view. `BuildingPickTile` is built in the same loop that writes the vertices,
+  from the same ring, ground and heights — and deliberately not from `Resident.Footprints`, which
+  is let go at `GroundIsFinal`: a pick reading those passes every test, where there is no terrain
+  and so no tile is ever final, and returns null in the application. `PickTiles` publishes an
+  immutable array because the resident set belongs to the render thread on the Avalonia OpenGL
+  control while pointer events arrive on the UI thread, and nothing single-threaded can show that.
 - **A raster overlay cannot be sharper than the basemap.** Every raster layer is looked up by the
   basemap's tile keys, so at the deepest published level a texel is about 0.3 projected metres. At
   a close camera that is ten screen pixels, and nothing finer than a kerb can be drawn as raster.

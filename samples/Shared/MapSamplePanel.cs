@@ -34,6 +34,11 @@ public sealed class MapSamplePanel
     private readonly TextBlock _stats = new() { Foreground = Brushes.White, FontFamily = new FontFamily("Consolas"), FontSize = 12 };
     private readonly TextBlock _attribution = new() { Foreground = Brushes.LightGray, FontSize = 10, TextWrapping = TextWrapping.Wrap };
     /// <summary>Where the pointer is on the ground: latitude, longitude and elevation.</summary>
+    private readonly TextBlock _buildingReadout = new()
+    {
+        Foreground = Brushes.Gainsboro, FontFamily = new FontFamily("Consolas"), FontSize = 11,
+    };
+
     private readonly TextBlock _pointerReadout = new()
     {
         Foreground = Brushes.Aqua, FontFamily = new FontFamily("Consolas"), FontSize = 11,
@@ -1913,6 +1918,7 @@ public sealed class MapSamplePanel
 
         panel.Into(UiText.ReadoutTitle);
         panel.Add(_pointerReadout);
+        panel.Add(_buildingReadout);
         panel.Add(_stats);
         panel.Add(Header("Context"));
         panel.Add(_glInfo);
@@ -2023,7 +2029,7 @@ public sealed class MapSamplePanel
 
         // Where the pointer is on the ground. The engine ray-marches the terrain for this, so it
         // is the elevation actually drawn rather than a plane through the view centre.
-        _map.Input.PointerOverGround += (_, ground) =>
+        _map.Input.PointerOverGround += (at, ground) =>
         {
             if (ground is null)
             {
@@ -2035,6 +2041,15 @@ public sealed class MapSamplePanel
             _pointerReadout.Text = $"{Math.Abs(lat):F5}°{(lat >= 0 ? 'N' : 'S')}"
                                  + $"  {Math.Abs(lon):F5}°{(lon >= 0 ? 'E' : 'W')}"
                                  + (metres is { } m ? $"   {m:F0} m" : "   elevation loading");
+
+            // What the pointer is actually over, which above a city is a building and not the
+            // ground behind it. Reported from the ray rather than from this ground point for
+            // exactly that reason: at a tilt the two are streets apart.
+            var hit = _map.Engine.BuildingAt(at.X, at.Y);
+            _buildingReadout.Text = hit is { } b
+                ? $"{(b.OnRoof ? "roof" : "wall")} at {b.RoofMetres - b.GroundMetres:F0} m"
+                  + $" ({b.RoofMetres:F0} m above sea), {b.FloorplateMetres:F0} m² footprint"
+                : "no building";
         };
 
         root.Children.Add(_map.AsControl);

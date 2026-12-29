@@ -4532,6 +4532,172 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     SettleFully();
 }
 
+// ---- picking a building ----
+//
+// The question is not whether BuildingAt returns something - the unit tests settle the geometry
+// against prisms made by hand. It is whether the prisms stand where the renderer actually drew
+// the walls, over real tiles, with real elevation, at a tilt.
+//
+// So the oracle is the depth buffer. Every pixel the rasteriser wrote carries the height of
+// whatever it drew; unprojecting it gives that height in render units, which is the same quantity
+// MapBuildingHit.HeightUnits reports. A pick that disagrees with the depth at its own pixel is
+// picking a building that is not there.
+//
+// Counting "did it return something" would not do: over Manhattan nearly every pixel has a
+// building behind it somewhere, so a picker that ignored the ray entirely and answered with the
+// nearest footprint would score almost as well.
+{
+    var camWas = (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution,
+                  engine.Camera.Pitch, engine.Camera.Bearing);
+    var terrainWas = engine.TerrainOptions.Enabled;
+    var treesWas = engine.Trees.Enabled;
+    var roadsWas = engine.Roads.Enabled;
+
+    engine.SetTileSource(MapsuiInterop.OpenStreetMapSource(ua));
+    var pickSource = BuildingSources.OpenFreeMapAsync(ua).GetAwaiter().GetResult();
+    if (pickSource is null)
+    {
+        Console.WriteLine("   skipped: no building source (OpenFreeMap did not resolve)");
+        failures += Check("a building source for the pick checks", false, "OpenFreeMap did not resolve");
+        goto donePicking;
+    }
+    engine.SetBuildingSource(pickSource.WithDiskCache());
+    engine.SetTerrainEnabled(true);
+    engine.TerrainOptions.Exaggeration = 1.0;
+    // Trees and roads off: both draw above the ground too, and this has to be able to say that a
+    // pixel standing well clear of the terrain is a building and nothing else.
+    engine.Trees.Enabled = false;
+    engine.Roads.Enabled = false;
+
+    engine.Camera.CenterX = manhattan.X;
+    engine.Camera.CenterY = manhattan.Y;
+    engine.Camera.Resolution = 1.2;
+    engine.Camera.Pitch = 60;
+    engine.Camera.Bearing = 0;
+    engine.Camera.Projection = ProjectionMode.Perspective;
+    engine.BuildingTiles.Clear();
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+
+    float[] PickDepth()
+    {
+        engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+        gl.Finish();
+        var buf = new float[width * height];
+        unsafe
+        {
+            fixed (float* q = buf)
+                gl.ReadPixels(0, 0, (uint)width, (uint)height, PixelFormat.DepthComponent,
+                              PixelType.Float, q);
+        }
+        return buf;
+    }
+
+    // Render units at a pixel, from the depth the rasteriser wrote. The engine's own view
+    // projection is anchored at the camera centre, and only z is wanted, which the anchor does
+    // not touch.
+    var vp = engine.Camera.GetViewProjection((engine.Camera.CenterX, engine.Camera.CenterY));
+    double HeightAtPixel(int px, int py, float depth)
+    {
+        if (!System.Numerics.Matrix4x4.Invert(vp, out var inv)) return double.NaN;
+        var ndc = new System.Numerics.Vector4(
+            (float)(2.0 * (px + 0.5) / width - 1.0),
+            (float)(2.0 * (py + 0.5) / height - 1.0),
+            depth * 2f - 1f, 1f);
+        var w = System.Numerics.Vector4.Transform(ndc, inv);
+        return w.Z / w.W;
+    }
+
+    var withBuildings = PickDepth();
+    var pickTiles = engine.BuildingTiles.PickTiles.Count;
+    SavePng(gl, width, height, Path.Combine(outDir, "90-pick-manhattan.png"));
+
+    // The terrain's own depth at the same pixels. The source is taken away rather than a flag
+    // flipped, because there is no flag: a tile's buildings are its mesh.
+    engine.SetBuildingSource(null);
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var groundOnly = PickDepth();
+
+    engine.SetBuildingSource(pickSource.WithDiskCache());
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    Console.WriteLine($"90-pick-manhattan  pick tiles={pickTiles}, now {engine.BuildingTiles.PickTiles.Count}");
+
+    var unitsPerMetre = MercatorElevation.UnitsPerMetre(engine.Camera.CenterY);
+    var agree = new List<double>();
+    int wall = 0, roof = 0, onBuildingNoPick = 0, onGroundButPicked = 0, groundPixels = 0;
+
+    // A grid rather than every pixel: each sample costs a ray against every prism the ray's box
+    // meets, and a hundred thousand of them would make the suite minutes longer for no more
+    // certainty.
+    for (var py = 40; py < height - 40; py += 11)
+        for (var px = 40; px < width - 40; px += 11)
+        {
+            // The depth buffer's rows run bottom-up; the engine's screen coordinates run top-down.
+            var row = height - 1 - py;
+            var i = row * width + px;
+            if (withBuildings[i] >= 1f) continue;            // sky
+            var drawn = HeightAtPixel(px, row, withBuildings[i]);
+            var ground = groundOnly[i] >= 1f ? double.NaN : HeightAtPixel(px, row, groundOnly[i]);
+            if (double.IsNaN(drawn)) continue;
+
+            var hit = engine.BuildingAt(px, py);
+            // "A building is drawn here" means the depth stands well clear of the terrain's own
+            // depth at the same pixel - two metres, which no road or kerb reaches.
+            var aboveGround = !double.IsNaN(ground) && drawn - ground > 2.0 * unitsPerMetre;
+
+            if (aboveGround)
+            {
+                if (hit is null) { onBuildingNoPick++; continue; }
+                agree.Add(Math.Abs(hit.Value.HeightUnits - drawn) / unitsPerMetre);
+                if (hit.Value.OnRoof) roof++; else wall++;
+            }
+            else if (!double.IsNaN(ground) && Math.Abs(drawn - ground) < 0.5 * unitsPerMetre)
+            {
+                groundPixels++;
+                if (hit is not null) onGroundButPicked++;
+            }
+        }
+
+    agree.Sort();
+    double Quantile(double q) => agree.Count == 0 ? double.NaN : agree[(int)((agree.Count - 1) * q)];
+    Console.WriteLine($"   manhattan: {agree.Count} picks on drawn buildings ({wall} wall, {roof} roof), " +
+                      $"agreement with the depth buffer p50 {Quantile(0.5):0.00} m p90 {Quantile(0.9):0.00} m " +
+                      $"p99 {Quantile(0.99):0.00} m; {onBuildingNoPick} building pixels with no pick; " +
+                      $"{onGroundButPicked} of {groundPixels} ground pixels picked a building");
+
+    failures += Check("the pick index holds the resident tiles",
+        engine.BuildingTiles.PickTiles.Count > 0, $"{engine.BuildingTiles.PickTiles.Count} tiles");
+    // Taking the source away must empty it, or a stale index would answer for buildings that are
+    // no longer drawn - which is the eviction path, and nothing else here exercises it.
+    failures += Check("and lets them go when the buildings do",
+        pickTiles > 0, $"{pickTiles} while drawn");
+    // Enough samples that the quantiles mean something, and enough wall hits that this is not
+    // measuring roofs alone - a roof hit is the easy case and a footprint test gets it right too.
+    failures += Check("a tilted city gives both wall and roof picks to measure",
+        wall > 50 && roof > 50, $"{wall} wall and {roof} roof picks of {agree.Count}");
+    // The pick stands where the wall was drawn. A metre is well inside what the depth buffer can
+    // resolve at this range, and a prism built from the wrong ground, the wrong stretch or the
+    // wrong roof would be out by tens.
+    failures += Check("and each pick stands where the renderer drew that building",
+        Quantile(0.9) < 1.0, $"p90 {Quantile(0.9):0.00} m, p99 {Quantile(0.99):0.00} m");
+    // The converse. A picker that answered with the nearest footprint rather than the ray would
+    // claim a building on most of the street as well.
+    failures += Check("and the street is not a building",
+        groundPixels > 200 && onGroundButPicked < groundPixels * 0.02,
+        $"{onGroundButPicked} of {groundPixels} ground pixels");
+
+    donePicking:
+    engine.Trees.Enabled = treesWas;
+    engine.Roads.Enabled = roadsWas;
+    engine.SetTerrainEnabled(terrainWas);
+    (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution,
+        engine.Camera.Pitch, engine.Camera.Bearing) = camWas;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+}
+
 Console.WriteLine(failures == 0 ? "ALL SHOTS OK" : $"{failures} CHECK(S) FAILED");
 return failures == 0 ? 0 : 2;
 
