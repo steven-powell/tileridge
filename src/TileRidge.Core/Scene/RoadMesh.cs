@@ -194,7 +194,7 @@ public static class RoadMesh
         var junctions = JunctionNodes(roads, extent, scaleX, scaleY);
         // Pavements wait for the second pass: a pavement is cut where another road's asphalt
         // covers it, and the asphalt is not all laid until the first pass is done.
-        var pending = new List<(Along[] Path, double Total, double Half, double Width)>();
+        var pending = new List<(Along[] Path, double Total, double Half, double Width, int Layer)>();
         foreach (var road in roads)
         {
             // A tunnel is under the ground this draws on. Drawing it on the surface puts a road
@@ -222,12 +222,12 @@ public static class RoadMesh
 
             var pw = pavementUnits;
             var hasPavement = options.Pavements && RoadOptions.HasPavement(road.Class);
-            if (hasPavement) pending.Add((geometry, total, halfUnits, pw));
+            if (hasPavement) pending.Add((geometry, total, halfUnits, pw, road.Layer));
 
             // The whole street, kerb to kerb, is spoken for whether or not a pavement was drawn:
             // a footway down the middle of a motorway is a mapping of something else.
-            paved.Stamp(geometry, halfUnits + (hasPavement ? pw : 0));
-            asphalt.Add(geometry, halfUnits);
+            paved.Stamp(geometry, halfUnits + (hasPavement ? pw : 0), road.Layer);
+            asphalt.Add(geometry, halfUnits, road.Layer);
 
             if (options.Markings)
                 AddMarkings(marking, geometry, road, halfUnits, width * options.WidthScale,
@@ -241,12 +241,12 @@ public static class RoadMesh
         // avenue it joins, and a dual carriageway gets a pavement down the middle of itself. The
         // asphalt is only a centimetre higher, which is enough for the depth buffer but not for
         // two roads whose ribbons sit at slightly different heights.
-        foreach (var (geometry, total, halfUnits, pw) in pending)
+        foreach (var (geometry, total, halfUnits, pw, layer) in pending)
         {
             var centre = halfUnits + pw * 0.5;
             var lift = (BiasMetres + PavementLift) * unitsPerMetre;
-            EmitClear(pavement, geometry, total, centre, pw * 0.5, lift, asphalt, probe);
-            EmitClear(pavement, geometry, total, -centre, pw * 0.5, lift, asphalt, probe);
+            EmitClear(pavement, geometry, total, centre, pw * 0.5, lift, asphalt, probe, layer);
+            EmitClear(pavement, geometry, total, -centre, pw * 0.5, lift, asphalt, probe, layer);
         }
 
         if (options.Paths)
@@ -262,7 +262,7 @@ public static class RoadMesh
                 var geometry = Trace(road.Line, extent, scaleX, scaleY, line, step, longest, tolerance, sink,
                                      sample, originX, originY, halfPath, Ground);
                 if (geometry is null) continue;
-                if (paved.MostlyCovers(geometry)) continue;
+                if (paved.MostlyCovers(geometry, road.Layer)) continue;
 
                 Emit(paving, geometry, 0, geometry[^1].Length, 0, halfPath,
                      (BiasMetres + PavingLift) * unitsPerMetre);
@@ -411,12 +411,12 @@ public static class RoadMesh
     private sealed class AsphaltIndex
     {
         private readonly double _cell;
-        private readonly Dictionary<long, List<(Vector2 A, Vector2 B, double Half)>> _cells = [];
+        private readonly Dictionary<long, List<(Vector2 A, Vector2 B, double Half, int Layer)>> _cells = [];
 
                 /// <param name="unitsPerMetre">The Mercator stretch here, so the cell is a real size.</param>
         public AsphaltIndex(double unitsPerMetre) => _cell = Math.Max(20.0 * unitsPerMetre, 1.0);
 
-        public void Add(Along[] path, double half)
+        public void Add(Along[] path, double half, int layer)
         {
             if (half <= 0) return;
             for (var i = 0; i + 1 < path.Length; i++)
@@ -430,17 +430,25 @@ public static class RoadMesh
                     {
                         var key = ((long)cx << 32) ^ (uint)cy;
                         if (!_cells.TryGetValue(key, out var list)) _cells[key] = list = [];
-                        list.Add((a, b, half));
+                        list.Add((a, b, half, layer));
                     }
             }
         }
 
-        public bool Covers(Vector2 p)
+        /// <summary>
+        /// Whether a street's asphalt covers a point, counting only streets on the same layer.
+        ///
+        /// <para>The layer is what keeps a bridge and the road beneath it apart. They cross on the
+        /// map and nowhere in reality, so without it an overpass loses its kerbs for the width of
+        /// the road underneath - a gap in the pavement forty metres long, in mid-air - and the
+        /// road underneath loses its kerbs under the bridge.</para>
+        /// </summary>
+        public bool Covers(Vector2 p, int layer)
         {
             var key = ((long)(int)Math.Floor(p.X / _cell) << 32) ^ (uint)(int)Math.Floor(p.Y / _cell);
             if (!_cells.TryGetValue(key, out var list)) return false;
-            foreach (var (a, b, half) in list)
-                if (DistanceTo(p, a, b) < half) return true;
+            foreach (var (a, b, half, at) in list)
+                if (at == layer && DistanceTo(p, a, b) < half) return true;
             return false;
         }
 
@@ -457,7 +465,16 @@ public static class RoadMesh
     private sealed class PavedMask
     {
         private const int MaxCells = 2048;
-        private readonly bool[] _cells;
+        /// <summary>
+        /// One bit per layer rather than one flag, so a bridge deck and the road under it do not
+        /// claim the same ground. Bit 0 is layer -1 and bit 7 is layer 6; anything outside that
+        /// clamps to an end, which merges the rare deep stack and never merges a bridge with the
+        /// surface. A byte rather than an int because a dense tile holds about 640,000 cells.
+        /// </summary>
+        private readonly byte[] _cells;
+
+        /// <summary>The bit a layer tag occupies, clamped to the eight this holds.</summary>
+        private static byte Bit(int layer) => (byte)(1 << Math.Clamp(layer + 1, 0, 7));
         private readonly int _nx, _ny;
         private readonly double _cellX, _cellY;
 
@@ -469,7 +486,7 @@ public static class RoadMesh
             _ny = Math.Clamp((int)Math.Ceiling(extent.Height / want), 1, MaxCells);
             _cellX = extent.Width / _nx;
             _cellY = extent.Height / _ny;
-            _cells = new bool[_nx * _ny];
+            _cells = new byte[_nx * _ny];
         }
 
         /// <summary>
@@ -477,22 +494,23 @@ public static class RoadMesh
         /// samples are as far apart as the resampling step, and a row of discs that far apart
         /// leaves gaps the moment the step grows past the width of the road.
         /// </summary>
-        public void Stamp(Along[] path, double radius)
+        public void Stamp(Along[] path, double radius, int layer)
         {
             if (radius <= 0) return;
+            var bit = Bit(layer);
             var walk = Math.Min(_cellX, _cellY);
-            if (path.Length == 1) { Disc(path[0].Point, radius); return; }
+            if (path.Length == 1) { Disc(path[0].Point, radius, bit); return; }
             for (var i = 0; i + 1 < path.Length; i++)
             {
                 var a = path[i].Point;
                 var b = path[i + 1].Point;
                 var pieces = walk > 0 ? Math.Max((int)Math.Ceiling((b - a).Length() / walk), 1) : 1;
                 for (var k = 0; k <= pieces; k++)
-                    Disc(Vector2.Lerp(a, b, (float)k / pieces), radius);
+                    Disc(Vector2.Lerp(a, b, (float)k / pieces), radius, bit);
             }
         }
 
-        private void Disc(Vector2 at, double radius)
+        private void Disc(Vector2 at, double radius, byte bit)
         {
             var x0 = (int)Math.Floor((at.X - radius) / _cellX);
             var x1 = (int)Math.Floor((at.X + radius) / _cellX);
@@ -500,16 +518,16 @@ public static class RoadMesh
             var y1 = (int)Math.Floor((at.Y + radius) / _cellY);
             for (var y = Math.Max(y0, 0); y <= Math.Min(y1, _ny - 1); y++)
                 for (var x = Math.Max(x0, 0); x <= Math.Min(x1, _nx - 1); x++)
-                    _cells[y * _nx + x] = true;
+                    _cells[y * _nx + x] |= bit;
         }
 
-        /// <summary>Whether a single point lies on ground already marked.</summary>
-        public bool Covers(Vector2 p)
+        /// <summary>Whether a single point lies on ground a street on the same layer already marked.</summary>
+        public bool Covers(Vector2 p, int layer)
         {
             var x = (int)Math.Floor(p.X / _cellX);
             var y = (int)Math.Floor(p.Y / _cellY);
             if (x < 0 || y < 0 || x >= _nx || y >= _ny) return false;
-            return _cells[y * _nx + x];
+            return (_cells[y * _nx + x] & Bit(layer)) != 0;
         }
 
         /// <summary>
@@ -517,15 +535,16 @@ public static class RoadMesh
         /// footway that merely crosses a road is a crossing and is still worth drawing, while one
         /// that runs the length of an avenue is that avenue's pavement under another name.
         /// </summary>
-        public bool MostlyCovers(Along[] path)
+        public bool MostlyCovers(Along[] path, int layer)
         {
+            var bit = Bit(layer);
             var hits = 0;
             foreach (var at in path)
             {
                 var x = (int)Math.Floor(at.Point.X / _cellX);
                 var y = (int)Math.Floor(at.Point.Y / _cellY);
                 if (x < 0 || y < 0 || x >= _nx || y >= _ny) continue;
-                if (_cells[y * _nx + x]) hits++;
+                if ((_cells[y * _nx + x] & bit) != 0) hits++;
             }
             return hits * 2 > path.Length;
         }
@@ -732,14 +751,14 @@ public static class RoadMesh
     /// </summary>
     private static void EmitClear(
         MeshBuilder mesh, Along[] path, double total, double offset, double half, double lift,
-        AsphaltIndex blocked, double probeStep)
+        AsphaltIndex blocked, double probeStep, int layer)
     {
         // Strides along at the resampling step and narrows down only where the answer changes,
         // rather than testing every metre of every pavement in the tile. A kerb is one place on a
         // long ribbon, so the coarse walk is nearly all of the work and the bisection is paid for
         // only at junctions. Testing every metre outright cost a South Beach tile 44 ms.
         var stride = Math.Max(probeStep * CoarseProbes, 1e-3);
-        bool Clear(double at) => !blocked.Covers(PointAt(path, at, offset));
+        bool Clear(double at) => !blocked.Covers(PointAt(path, at, offset), layer);
 
         double Edge(double clear, double covered)
         {

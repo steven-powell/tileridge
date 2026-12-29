@@ -634,4 +634,76 @@ public class RoadTests
         Assert.Contains(options.Paving, colours);
         Assert.All(bands, b => Assert.True(b.Indices.Length > 0));
     }
+
+    /// <summary>Square metres of a band's surface, seen from above.</summary>
+    private static double AreaOf(RoadBand band)
+    {
+        double area = 0;
+        for (var i = 0; i + 2 < band.Indices.Length; i += 3)
+        {
+            var o0 = (int)band.Indices[i] * MeshBuilder.Stride;
+            var o1 = (int)band.Indices[i + 1] * MeshBuilder.Stride;
+            var o2 = (int)band.Indices[i + 2] * MeshBuilder.Stride;
+            area += Math.Abs(
+                (band.Vertices[o1] - band.Vertices[o0]) * (band.Vertices[o2 + 1] - band.Vertices[o0 + 1]) -
+                (band.Vertices[o2] - band.Vertices[o0]) * (band.Vertices[o1 + 1] - band.Vertices[o0 + 1])) * 0.5;
+        }
+        return area;
+    }
+
+    /// <summary>
+    /// A bridge and the road beneath it cross on the map and nowhere in reality, so neither
+    /// takes the other's kerbs away.
+    ///
+    /// <para>Without the layer tag the asphalt of the road underneath cut the overpass's pavement
+    /// for the whole width of the road - a gap forty metres long, fifty feet up. Measured over a
+    /// real tile it is 1,632 square metres of kerb at the Oshawa interchange and 578 at Thickson
+    /// Road. Triangles are the wrong thing to count: a gap splits one run into two and moves the
+    /// count by two, against three thousand.</para>
+    /// </summary>
+    [Fact]
+    public void A_bridge_does_not_take_the_kerbs_off_the_road_beneath_it()
+    {
+        var options = new RoadOptions { Enabled = true };
+
+        // An east-west street with pavements, crossed in the middle by a wide motorway.
+        var street = Road(RoadClass.Secondary);
+        var under = new TileRoad(Line((2048, 100), (2048, 4000)), RoadClass.Motorway,
+                                 OneWay: false, Bridge: false, Tunnel: false, Layer: 0);
+
+        var level = AreaOf(Band(Build(options, street, under), options.Pavement));
+
+        // The same pair with the street carried over on a bridge. Nothing about the geometry
+        // changes, only the tag that says they never meet.
+        var bridge = street with { Bridge = true, Layer = 1 };
+        var carried = AreaOf(Band(Build(options, bridge, under), options.Pavement));
+
+        // The motorway is 30 m of asphalt wide and the street has two pavements, so carrying it
+        // over should give back the order of 60 square metres the crossing was eating.
+        Assert.True(carried > level + 40,
+            $"a bridge's pavement should not be cut by the road under it: {carried:0} against {level:0} square metres");
+    }
+
+    /// <summary>
+    /// The same thing from the other side: a footway carried over a road is still drawn, where at
+    /// ground level it would be that road's pavement under another name and is suppressed.
+    /// </summary>
+    [Fact]
+    public void A_footbridge_along_a_street_is_drawn_where_a_footway_on_it_would_not_be()
+    {
+        var options = new RoadOptions { Enabled = true };
+        var street = Road(RoadClass.Secondary);
+        // A footway lying along the same street, which is how most of Manhattan maps its pavements.
+        var alongside = new TileRoad(Line((200, 2050), (3900, 2050)), RoadClass.Footway,
+                                     OneWay: false, Bridge: false, Tunnel: false, Layer: 0);
+
+        var onTheGround = Build(options, street, alongside);
+        var carried = Build(options, street, alongside with { Bridge = true, Layer = 1 });
+
+        var groundPaving = onTheGround.Where(b => b.Colour == options.Paving).Sum(AreaOf);
+        var bridgePaving = carried.Where(b => b.Colour == options.Paving).Sum(AreaOf);
+
+        Assert.True(groundPaving < 1, $"a footway along a street is that street's pavement: {groundPaving:0} square metres");
+        Assert.True(bridgePaving > 1000, $"a footbridge over it is its own thing: {bridgePaving:0} square metres");
+    }
 }
