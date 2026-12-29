@@ -4617,6 +4617,7 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     engine.SetBuildingSource(null);
     Volatile.Write(ref dirty, true);
     SettleFully();
+    var pickTilesGone = engine.BuildingTiles.PickTiles.Count;
     var groundOnly = PickDepth();
 
     engine.SetBuildingSource(pickSource.WithDiskCache());
@@ -4625,8 +4626,35 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     Console.WriteLine($"90-pick-manhattan  pick tiles={pickTiles}, now {engine.BuildingTiles.PickTiles.Count}");
 
     var unitsPerMetre = MercatorElevation.UnitsPerMetre(engine.Camera.CenterY);
+
+    // How steep the drawn depth is across one pixel. This is the whole of the instrument's own
+    // error: at a building's silhouette the ray's point sample and the pixel's rasterised sample
+    // sit on opposite sides of a boundary, and the two can differ by the height of the step
+    // without either being wrong. Measured over Manhattan, cutting the same 6,706 picks by it:
+    // where the step is under 1 m the disagreement is p90 0.38 m and nothing at all exceeds 10 m;
+    // where it exceeds 20 m, 23% of picks do. Distance explains almost none of it - the top of
+    // the frame reads 2.3% over 10 m against 0.8% at the bottom - so the tail is edges, and the
+    // check measures the two populations separately rather than reporting one quantile over both.
+    double DepthStep(float[] depth, int px, int row)
+    {
+        var here = HeightAtPixel(px, row, depth[row * width + px]);
+        double most = 0;
+        for (var dy = -1; dy <= 1; dy++)
+            for (var dx = -1; dx <= 1; dx++)
+            {
+                int x = px + dx, y = row + dy;
+                if (x < 0 || y < 0 || x >= width || y >= height) continue;
+                var j = y * width + x;
+                if (depth[j] >= 1f) continue;
+                most = Math.Max(most, Math.Abs(HeightAtPixel(x, y, depth[j]) - here));
+            }
+        return most / unitsPerMetre;
+    }
+
     var agree = new List<double>();
-    int wall = 0, roof = 0, onBuildingNoPick = 0, onGroundButPicked = 0, groundPixels = 0;
+    int wall = 0, roof = 0, onBuildingNoPick = 0;
+    int edgePicks = 0, edgeBeyondStep = 0;
+    int groundPixels = 0, groundSmooth = 0, groundPickedClear = 0;
 
     // A grid rather than every pixel: each sample costs a ray against every prism the ray's box
     // meets, and a hundred thousand of them would make the suite minutes longer for no more
@@ -4647,46 +4675,74 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
             // depth at the same pixel - two metres, which no road or kerb reaches.
             var aboveGround = !double.IsNaN(ground) && drawn - ground > 2.0 * unitsPerMetre;
 
+            var step = DepthStep(withBuildings, px, row);
+
             if (aboveGround)
             {
                 if (hit is null) { onBuildingNoPick++; continue; }
-                agree.Add(Math.Abs(hit.Value.HeightUnits - drawn) / unitsPerMetre);
+                var err = Math.Abs(hit.Value.HeightUnits - drawn) / unitsPerMetre;
                 if (hit.Value.OnRoof) roof++; else wall++;
+                if (step < 2.0) agree.Add(err);
+                else
+                {
+                    edgePicks++;
+                    // Two metres of slack for the step's own measurement, which is itself taken
+                    // from neighbouring pixels.
+                    if (err > step + 2.0) edgeBeyondStep++;
+                }
             }
             else if (!double.IsNaN(ground) && Math.Abs(drawn - ground) < 0.5 * unitsPerMetre)
             {
                 groundPixels++;
-                if (hit is not null) onGroundButPicked++;
+                if (step >= 2.0) continue;
+                groundSmooth++;
+                // Not "picked anything": a building a few metres tall is drawn flush enough with
+                // the ground that this instrument cannot tell it from the ground, and the foot of
+                // a tall wall is the same pixel as the pavement it stands on. The contradiction
+                // worth counting is a pick whose own hit point stands clear of what was drawn.
+                if (hit is { } h && h.HeightUnits - drawn > 2.0 * unitsPerMetre) groundPickedClear++;
             }
         }
 
     agree.Sort();
     double Quantile(double q) => agree.Count == 0 ? double.NaN : agree[(int)((agree.Count - 1) * q)];
-    Console.WriteLine($"   manhattan: {agree.Count} picks on drawn buildings ({wall} wall, {roof} roof), " +
-                      $"agreement with the depth buffer p50 {Quantile(0.5):0.00} m p90 {Quantile(0.9):0.00} m " +
-                      $"p99 {Quantile(0.99):0.00} m; {onBuildingNoPick} building pixels with no pick; " +
-                      $"{onGroundButPicked} of {groundPixels} ground pixels picked a building");
+    Console.WriteLine($"   manhattan: {wall} wall and {roof} roof picks on drawn buildings; " +
+                      $"away from a silhouette {agree.Count} of them agree with the depth buffer to " +
+                      $"p50 {Quantile(0.5):0.00} m p90 {Quantile(0.9):0.00} m worst {(agree.Count > 0 ? agree[^1] : double.NaN):0.00} m; " +
+                      $"at a silhouette {edgePicks} picks, {edgeBeyondStep} beyond the step there; " +
+                      $"{onBuildingNoPick} building pixels with no pick; " +
+                      $"{groundPickedClear} of {groundSmooth} clear ground pixels picked a building standing clear " +
+                      $"(of {groundPixels} ground pixels in all)");
 
     failures += Check("the pick index holds the resident tiles",
-        engine.BuildingTiles.PickTiles.Count > 0, $"{engine.BuildingTiles.PickTiles.Count} tiles");
-    // Taking the source away must empty it, or a stale index would answer for buildings that are
-    // no longer drawn - which is the eviction path, and nothing else here exercises it.
+        pickTiles > 0 && engine.BuildingTiles.PickTiles.Count > 0,
+        $"{pickTiles} while drawn, {engine.BuildingTiles.PickTiles.Count} now");
+    // And lets them go. A stale index would answer for buildings that are no longer drawn, and
+    // this is the only thing here that drives the eviction path at all.
     failures += Check("and lets them go when the buildings do",
-        pickTiles > 0, $"{pickTiles} while drawn");
-    // Enough samples that the quantiles mean something, and enough wall hits that this is not
-    // measuring roofs alone - a roof hit is the easy case and a footprint test gets it right too.
+        pickTilesGone == 0, $"{pickTilesGone} left with the source taken away");
+    // Enough wall hits that this is not measuring roofs alone - a roof hit is the easy case, and
+    // a footprint test on the ground point gets it right too.
     failures += Check("a tilted city gives both wall and roof picks to measure",
-        wall > 50 && roof > 50, $"{wall} wall and {roof} roof picks of {agree.Count}");
-    // The pick stands where the wall was drawn. A metre is well inside what the depth buffer can
-    // resolve at this range, and a prism built from the wrong ground, the wrong stretch or the
-    // wrong roof would be out by tens.
+        wall > 50 && roof > 50, $"{wall} wall and {roof} roof picks");
+    // The pick stands where the renderer drew that wall. Away from a silhouette the instrument is
+    // exact to a fraction of a metre, so this is a strong claim: a prism built from the wrong
+    // ground, the wrong Mercator stretch or the wrong tile's latitude is out by tens of metres.
     failures += Check("and each pick stands where the renderer drew that building",
-        Quantile(0.9) < 1.0, $"p90 {Quantile(0.9):0.00} m, p99 {Quantile(0.99):0.00} m");
+        agree.Count > 1000 && Quantile(0.9) < 1.0 && agree.Count(e => e > 2.0) < agree.Count * 0.01,
+        $"{agree.Count} picks, p90 {Quantile(0.9):0.00} m, {agree.Count(e => e > 2.0)} over 2 m");
+    // At a silhouette the ray and the pixel are on opposite sides of a boundary, so they may
+    // differ by the height of the step - but no more. A pick that had found an unrelated building
+    // somewhere else would exceed it, which is what makes this worth asserting rather than
+    // excluding the edges and saying nothing about them.
+    failures += Check("and at a silhouette it is out by no more than the edge itself",
+        edgePicks > 100 && edgeBeyondStep == 0,
+        $"{edgeBeyondStep} of {edgePicks} edge picks beyond the step");
     // The converse. A picker that answered with the nearest footprint rather than the ray would
-    // claim a building on most of the street as well.
+    // claim a building standing over most of the street as well.
     failures += Check("and the street is not a building",
-        groundPixels > 200 && onGroundButPicked < groundPixels * 0.02,
-        $"{onGroundButPicked} of {groundPixels} ground pixels");
+        groundSmooth > 200 && groundPickedClear == 0,
+        $"{groundPickedClear} of {groundSmooth} clear ground pixels");
 
     donePicking:
     engine.Trees.Enabled = treesWas;
