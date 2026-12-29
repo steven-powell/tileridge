@@ -168,6 +168,21 @@ is nothing but the feature being absent from the control.
   the road under it. Measuring that needs **square metres, not triangles**: a gap splits one run of
   pavement into two and moves the triangle count by two against three thousand, so the same change
   reads as nothing. 1,632 m² at the Oshawa interchange, four triangles.
+- **A bridge deck cannot be built from one tile, and was measured before being attempted.** The
+  clearance a chord deck between a span's own endpoints would need, sampled every 5 m (vertex-only
+  sampling reports 0.00 for every two-point span by construction, which is most overpasses):
+  Thickson Road over the 401 **0.00-1.28 m**, the Oshawa 401 interchange **0.00-2.72 m**, the
+  Golden Gate **36-44 m**, the Lions Gate **43-47 m**. So the 30 m terrarium DEM cannot see a road
+  overpass at all - it averages the deck and the road under it - and the whole of the gain is at
+  long water crossings. Those are cut at tile seams: a per-tile rule interpolating to the highest
+  abutment of a bridge's connected component gives the Golden Gate about 55 m in the south tile
+  against 35-47 m in the north one, which is a step of 8-20 m in mid-air over water, and the
+  overlap strip both tiles draw depends on `ReadRoads` keeping buffer features at "an identical
+  height". Doing it properly needs either the z11 ancestor tile (which does carry the span whole,
+  with both abutments) or assembly across neighbours, plus retaining `RoadLines` past
+  `GroundIsFinal`, a seam test in tile units (the buffer is 30.2 m at that latitude, so a 30 m
+  world-space test misses every Golden Gate end), side faces on the deck, and traffic reading the
+  same deck height. That is a session, for two or three famous bridges.
 - **Picking a building is a ray against prisms, not a footprint test on the ground point.** The two
   agree only in plan view. `BuildingPickTile` is built in the same loop that writes the vertices,
   from the same ring, ground and heights — and deliberately not from `Resident.Footprints`, which
