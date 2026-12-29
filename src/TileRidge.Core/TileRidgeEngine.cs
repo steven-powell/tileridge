@@ -397,6 +397,61 @@ public sealed class TileRidgeEngine : IDisposable
     }
 
     /// <summary>
+    /// The building under a screen position, or null.
+    ///
+    /// <para>A ray against the buildings themselves, not a test of which footprint the ground
+    /// point falls in. At any tilt those differ for most of the pixels a tall building covers: a
+    /// click halfway up a tower's wall has its ground point behind the tower, often in the next
+    /// street, so a footprint test answers with the wrong building or with none.</para>
+    ///
+    /// <para>Ground in front of a building hides it: the terrain is picked first and a building
+    /// further along the ray than the hillside is not reported.</para>
+    ///
+    /// <para>Only buildings from the vector tiles are in this. A baked district
+    /// (<see cref="CityScene"/>) and anything in <see cref="PlacedModels"/> or
+    /// <see cref="Instances"/> are not, and a pitched roof is picked as if it were flat - the
+    /// reported roof is the eaves, which is where something standing on the roof belongs.</para>
+    /// </summary>
+    public MapBuildingHit? BuildingAt(double screenX, double screenY)
+    {
+        var tiles = BuildingTiles.PickTiles;
+        if (tiles.Count == 0) return null;
+
+        var ray = Camera.ScreenToRay(screenX, screenY);
+        // How far along the ray is worth looking: as far as the ground, or as far as the march
+        // would have gone if it found none. Picking the ground first is what makes a hillside
+        // hide the buildings behind it.
+        var maxT = BuildingRayLimit(ray, screenX, screenY);
+        if (maxT <= 0) return null;
+
+        return BuildingPicker.At(tiles, ray, maxT,
+            TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0);
+    }
+
+    /// <summary>
+    /// Where the ground stops a building ray, in ray units.
+    ///
+    /// With no terrain hit the ray still has to stop somewhere, or a grazing ray picks a building
+    /// on the far side of the city.
+    /// </summary>
+    private double BuildingRayLimit(CameraGeometry.Ray ray, double screenX, double screenY)
+    {
+        var horizontal = Math.Sqrt(ray.Direction.X * ray.Direction.X + ray.Direction.Y * ray.Direction.Y);
+        var cap = horizontal > 1e-12 ? MaxPickDistance() / horizontal : double.MaxValue;
+
+        if (ScreenToSurface(screenX, screenY) is not { } hit) return cap;
+        // The hit is a point, and what the picker wants is how far along the ray it sits. The
+        // horizontal distance divided by the horizontal speed, because a near-vertical ray makes
+        // the vertical one ill-conditioned and a near-horizontal one makes it the other way.
+        var dx = hit.Point.X - ray.Origin.X;
+        var dy = hit.Point.Y - ray.Origin.Y;
+        if (horizontal > 1e-12) return Math.Min(Math.Sqrt(dx * dx + dy * dy) / horizontal, cap);
+        return Math.Abs(ray.Direction.Z) > 1e-12
+            ? Math.Abs((hit.HeightUnits - ray.Origin.Z) / ray.Direction.Z)
+            : cap;
+    }
+
+    /// <summary>
     /// A pixel's worth of map units where the pointer is standing. On a tilted view that is not
     /// the camera resolution: ground near the horizon covers far more per pixel than ground at
     /// the bottom of the window, and a tolerance taken from the camera alone would be far too
@@ -415,7 +470,8 @@ public sealed class TileRidgeEngine : IDisposable
             shape: ground is null || Shapes.Count == 0
                 ? null
                 : () => ShapeHitTest.At(Shapes.Shapes, ground, ToleranceUnits(ground, 6)),
-            marker: () => MarkerAt(x, y));
+            marker: () => MarkerAt(x, y),
+            building: () => BuildingAt(x, y));
     }
 
     /// <summary>

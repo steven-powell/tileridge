@@ -149,6 +149,10 @@ public sealed class BuildingTileLayer : IDisposable
 
         /// <summary>Roads through this tile, in world Mercator. Null unless streets were asked for.</summary>
         public List<Mapsui.MPoint[]>? Streets { get; init; }
+
+        /// <summary>Where this tile's buildings stand, so a click can be answered. See
+        /// <see cref="BuildingPickTile"/> for why this is not the footprints.</summary>
+        public BuildingPickTile? Picking { get; init; }
     }
 
     private sealed class Resident
@@ -192,6 +196,8 @@ public sealed class BuildingTileLayer : IDisposable
         public List<TileRoadArea>? RoadAreas;
         public int RoadTileExtent;
         public List<Mapsui.MPoint[]>? Streets;
+        /// <summary>Kept for the life of the tile, unlike the rebuild material above.</summary>
+        public BuildingPickTile? Picking;
         public uint[]? TreeBuffers;
         public int[]? TreePrefix;
         public int[]? TreeTriangles;
@@ -512,6 +518,7 @@ public sealed class BuildingTileLayer : IDisposable
                            List<TileWater>? waterBodies = null, int waterTileExtent = 0)
     {
         var mesh = new MeshBuilder();
+        var picking = new BuildingPickBuilder();
         var sample = _sampleGround;
         bool anyMissing = false;
         int kept = 0;
@@ -599,6 +606,11 @@ public sealed class BuildingTileLayer : IDisposable
             }
             else
                 mesh.AddExtrudedPolygon(ring, baseZ, tall);
+
+            // The same ring, the same ground and the same heights the mesh was just given, so a
+            // pick and the picture cannot disagree about where a wall is. Flat-topped even where
+            // a roof was added: see BuildingPicker.
+            picking.Add(ring, building.HeightMetres, building.MinHeightMetres, mesh.Ground);
             if (styles is not null && index < styles.Length && styles[index] != BuildingStyle.Unknown) classified++;
             kept++;
         }
@@ -683,6 +695,10 @@ public sealed class BuildingTileLayer : IDisposable
             TreeCount = treeCount,
             TileExtent = tileExtent,
             Streets = streets,
+            // Not conditional on mayImprove: this is what answers a click, and a tile whose
+            // ground has settled is exactly the tile a user is looking at. Measured at 0.26 MB
+            // for Amsterdam's 3,613 buildings, so about 12 MB at the 48-tile capacity.
+            Picking = picking.Finish(extent, unitsPerMetre),
             RoadBands = roadBands,
             // The centrelines travel with a rebuild for the same reason the footprints do: they
             // came out of tile bytes that are long gone, and nearly every tile is rebuilt once
@@ -1120,8 +1136,39 @@ public sealed class BuildingTileLayer : IDisposable
             TreeModels = decoded.TreeModels,
             TreeCount = decoded.TreeCount,
             Plants = decoded.Plants,
+            Picking = decoded.Picking,
         };
+        _pickTiles = null;
     }
+
+    /// <summary>
+    /// The pick indices of every resident tile, as one array that is never changed once handed
+    /// out.
+    ///
+    /// <para>This exists for a thread boundary rather than for speed. On the Avalonia OpenGL
+    /// control the resident set belongs to the render thread, and a pointer event arrives on the
+    /// UI thread, so walking the dictionary from a hit test is a race that neither the tests nor
+    /// the offscreen checks can show - both are single-threaded. An array built once per change
+    /// and replaced wholesale is safe to read from anywhere, because nothing ever writes into
+    /// one that has been published.</para>
+    /// </summary>
+    public IReadOnlyList<BuildingPickTile> PickTiles
+    {
+        get
+        {
+            var cached = Volatile.Read(ref _pickTiles);
+            if (cached is not null) return cached;
+            var built = _resident.Values
+                .Select(r => r.Picking)
+                .Where(p => p is not null)
+                .Select(p => p!)
+                .ToArray();
+            Volatile.Write(ref _pickTiles, built);
+            return built;
+        }
+    }
+
+    private BuildingPickTile[]? _pickTiles;
 
     /// <summary>
     /// Each resident tile, with the world position its mesh is relative to.
@@ -1259,8 +1306,11 @@ public sealed class BuildingTileLayer : IDisposable
         }
     }
 
-    private static void Release(IGlDevice device, Resident res)
+    private void Release(IGlDevice device, Resident res)
     {
+        // Published snapshots are never written into, so dropping the cache is the whole of it.
+        _pickTiles = null;
+
         if (res.Mesh != 0) device.DeleteMesh(res.Mesh);
         if (res.InstanceBuffer != 0) device.DeleteInstanceBuffer(res.InstanceBuffer);
         res.Mesh = 0; res.InstanceBuffer = 0;
@@ -1308,6 +1358,7 @@ public sealed class BuildingTileLayer : IDisposable
     public void Forget()
     {
         _resident.Clear();
+        _pickTiles = null;
         lock (_pendingLock) { _pending.Clear(); _queued.Clear(); }
         _device = null;
     }
@@ -1316,6 +1367,7 @@ public sealed class BuildingTileLayer : IDisposable
     {
         if (_device is not null) ReleaseAll(_device);
         _resident.Clear();
+        _pickTiles = null;
         _device = null;
     }
 

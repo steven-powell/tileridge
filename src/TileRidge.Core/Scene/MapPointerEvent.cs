@@ -29,14 +29,17 @@ public sealed class MapPointerEventArgs
 {
     private readonly Func<MapShape?>? _shape;
     private readonly Func<MapMarker?>? _marker;
+    private readonly Func<MapBuildingHit?>? _building;
     private MapShape? _shapeValue;
     private MapMarker? _markerValue;
-    private bool _shapeDone, _markerDone;
+    private MapBuildingHit? _buildingValue;
+    private bool _shapeDone, _markerDone, _buildingDone;
 
     public MapPointerEventArgs(
         double screenX, double screenY, MPoint? ground,
         MapPointerButton button, int clickCount, MapModifierKeys modifiers,
-        Func<MapShape?>? shape = null, Func<MapMarker?>? marker = null)
+        Func<MapShape?>? shape = null, Func<MapMarker?>? marker = null,
+        Func<MapBuildingHit?>? building = null)
     {
         ScreenX = screenX;
         ScreenY = screenY;
@@ -46,6 +49,7 @@ public sealed class MapPointerEventArgs
         Modifiers = modifiers;
         _shape = shape;
         _marker = marker;
+        _building = building;
     }
 
     /// <summary>Where the pointer is, in the control's own pixels.</summary>
@@ -86,6 +90,23 @@ public sealed class MapPointerEventArgs
         {
             if (!_markerDone) { _markerValue = _marker?.Invoke(); _markerDone = true; }
             return _markerValue;
+        }
+    }
+
+    /// <summary>
+    /// The building under the pointer, or null. Worked out on first read.
+    ///
+    /// <para>This is a ray against the buildings, not the footprint the ground point falls in, so
+    /// it is right for a click halfway up a wall - where the ground point is in the next street.
+    /// It answers only for buildings from the vector tiles; a baked district and a placed model
+    /// are not in it.</para>
+    /// </summary>
+    public MapBuildingHit? Building
+    {
+        get
+        {
+            if (!_buildingDone) { _buildingValue = _building?.Invoke(); _buildingDone = true; }
+            return _buildingValue;
         }
     }
 
