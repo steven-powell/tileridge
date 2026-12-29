@@ -218,4 +218,37 @@ public class BuildingPickTests
         Assert.Null(BuildingPicker.At([tile], ray, ToGround(ray), exaggeration: 1.0));
         Assert.Null(BuildingPicker.At([], ray, ToGround(ray), exaggeration: 1.0));
     }
+
+    /// <summary>
+    /// The one thing the NVR case asks of this: that a pick can be turned straight into a camera
+    /// standing on that roof. The README prints this sequence, so it is worth a test rather than
+    /// a claim - a pose's height is above the ground beneath it, and the hit reports the roof
+    /// above sea level, so the two only compose through GroundMetres.
+    /// </summary>
+    [Fact]
+    public void A_pick_places_a_camera_on_that_roof()
+    {
+        var extent = OshawaTile();
+        // A sixty-metre building on ground a hundred metres up.
+        var tile = Tile(extent, OshawaUnitsPerMetre, 1200, 1200, sideMetres: 50,
+                        heightMetres: 60, groundMetres: 100);
+        var cam = Camera(extent, 1200, 1200, resolution: 0.5, pitch: 0);
+        var ray = cam.ScreenToRay(600, 400);
+        var hit = BuildingPicker.At([tile], ray, 1e9, exaggeration: 1.0);
+        Assert.NotNull(hit);
+
+        const double mast = 3;
+        var pose = new MapCameraPose(hit!.Value.Centre.X, hit.Value.Centre.Y,
+            HeightMetres: hit.Value.RoofMetres - hit.Value.GroundMetres + mast,
+            BearingDegrees: 180, TiltDegrees: 25, RangeMetres: 200);
+        Assert.Equal(63.0, pose.HeightMetres, 1);
+
+        var view = new MapCamera { Width = 1200, Height = 800 };
+        CameraSimulation.Apply(view, pose, hit.Value.GroundMetres);
+
+        // Where Apply put the eye: 63 m over a ground reference 100 m up, so 163 m above sea
+        // level, in map units at this latitude.
+        var eyeUnits = view.GroundHeight + view.Distance * Math.Cos(view.Pitch * Math.PI / 180);
+        Assert.Equal(163.0 * OshawaUnitsPerMetre, eyeUnits, 163.0 * OshawaUnitsPerMetre * 0.02);
+    }
 }

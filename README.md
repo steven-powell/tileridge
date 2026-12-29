@@ -767,8 +767,15 @@ its footprint. `engine.ShapeAt(x, y)` and `ShapesAt` ask the same question direc
 ```csharp
 engine.Clicked += e =>
 {
-    if (e.Building is { } b)
-        PlaceCameraOnRoof(b.Centre, metresAboveSeaLevel: b.RoofMetres);
+    if (e.Building is not { } b) return;
+
+    // On its roof, on a three-metre mast. A pose's height is above the ground beneath it, which
+    // is the figure the hit carries alongside the roof.
+    var pose = new MapCameraPose(b.Centre.X, b.Centre.Y,
+        HeightMetres: b.RoofMetres - b.GroundMetres + 3,
+        BearingDegrees: 180, TiltDegrees: 25, RangeMetres: 200);
+
+    CameraSimulation.Apply(cameraView.Engine.Camera, pose, b.GroundMetres);
 };
 ```
 
