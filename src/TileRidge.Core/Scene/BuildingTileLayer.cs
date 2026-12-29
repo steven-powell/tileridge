@@ -156,10 +156,16 @@ public sealed class BuildingTileLayer : IDisposable
         /// <summary>The terrain version at the last ground attempt. Equal to the current version
         /// means nothing has changed since, so retrying would produce the same mesh.</summary>
         public long GroundVersion = -1;
-        /// <summary>How many probe points inside this tile had elevation at the last attempt. A
-        /// retry is only worth its triangulation if more of them resolve than last time.</summary>
-        public int GroundResolved = -1;
-        /// <summary>Held only while provisional; dropped once the tile is built on real ground.</summary>
+        /// <summary>The summed elevation level across this tile's probe grid at the last attempt,
+        /// counting -1 where there was none. A retry is only worth its triangulation if the sum
+        /// has risen - which it does both when more of the tile resolves and when what has
+        /// resolved gets finer.</summary>
+        public int GroundLevels = int.MinValue;
+        /// <summary>Set once the ground under every probe point is as fine as the source goes,
+        /// at which point the rebuild material below is let go.</summary>
+        public bool GroundIsFinal;
+        /// <summary>Held while the ground under this tile could still change; dropped once it is
+        /// as fine as the source can give.</summary>
         public List<TileBuilding>? Footprints;
         public BuildingStyle[]? Styles;
         public BuildingSites? Sites;
@@ -285,7 +291,11 @@ public sealed class BuildingTileLayer : IDisposable
 
             var version = GroundVersion?.Invoke() ?? long.MinValue;
             foreach (var r in _resident.Values)
-                if (r.Provisional && r.Footprints is not null && r.GroundVersion != version) return true;
+            {
+                if (r.GroundVersion == version) continue;
+                if (r.Footprints is not null || r.RoadLines is not null || r.Plants is not null)
+                    return true;
+            }
             return false;
         }
     }
@@ -602,6 +612,12 @@ public sealed class BuildingTileLayer : IDisposable
             && roadBands is null) return null;
         var needsGround = anyMissing || treeGroundMissing || roadGroundMissing;
 
+        // Elevation can still improve unless every probe point is already as fine as the source
+        // goes. While it can, this tile keeps what a rebuild needs, because the bytes it was
+        // decoded from are long gone and nothing else can produce the footprints again.
+        ProbeGround(extent, out var groundIsFinal);
+        var mayImprove = needsGround || !groundIsFinal;
+
         return new Decoded
         {
             Key = key,
@@ -612,14 +628,18 @@ public sealed class BuildingTileLayer : IDisposable
             Roofed = roofed,
             Classified = classified,
             NeedsGround = needsGround,
-            // Everything a rebuild needs, kept whenever anything on the tile is still waiting for
-            // elevation. Keyed on the tile as a whole rather than on what was missing: a forest
-            // tile carries no buildings, and the rebuild gate would skip it if the footprints it
-            // reaches for were null.
-            Footprints = needsGround ? buildings : null,
-            Sites = needsGround ? sites : null,
-            Styles = needsGround ? styles : null,
-            Plants = needsGround ? plants : null,
+            // Everything a rebuild needs, kept whenever this tile's ground could still change -
+            // either because some of it has not arrived or because what has is coarser than the
+            // source can give. Keyed on the tile as a whole rather than on what was missing: a
+            // forest tile carries no buildings, and the rebuild gate would skip it if the
+            // footprints it reaches for were null.
+            // Measured on the densest tiles there are: 0.5 MB for Amsterdam's 3,613 footprints
+            // and 24,741 ring vertices, so about 24 MB at the 48-tile capacity, and nothing at
+            // all once the elevation under a tile reaches its finest level.
+            Footprints = mayImprove ? buildings : null,
+            Sites = mayImprove ? sites : null,
+            Styles = mayImprove ? styles : null,
+            Plants = mayImprove ? plants : null,
             TreeSlotInstances = treeSlots,
             TreePrefix = treePrefix,
             TreeTriangles = treeTriangles,
@@ -631,8 +651,8 @@ public sealed class BuildingTileLayer : IDisposable
             // The centrelines travel with a rebuild for the same reason the footprints do: they
             // came out of tile bytes that are long gone, and nearly every tile is rebuilt once
             // its elevation lands.
-            RoadLines = needsGround ? roadLines : null,
-            RoadAreas = needsGround ? roadAreas : null,
+            RoadLines = mayImprove ? roadLines : null,
+            RoadAreas = mayImprove ? roadAreas : null,
             RoadTileExtent = roadTileExtent,
         };
     }
@@ -646,6 +666,20 @@ public sealed class BuildingTileLayer : IDisposable
     /// </summary>
     public Func<long>? GroundVersion { get; set; }
 
+    /// <summary>
+    /// The level of the elevation available at a point, or -1 where none is. Null means the
+    /// level cannot be told, and a tile is then only rebuilt when more of it has elevation at
+    /// all - which is what this class did before the level was available.
+    /// </summary>
+    public Func<double, double, int>? GroundLevelAt { get; set; }
+
+    /// <summary>
+    /// The finest elevation level the source can ever answer from. A tile whose ground is
+    /// already this fine everywhere can never be improved, so it stops holding the footprints,
+    /// centrelines and plants a rebuild would need.
+    /// </summary>
+    public int GroundFinestLevel { get; set; } = int.MaxValue;
+
     /// <summary>Probe points per axis when testing whether more of a tile now has elevation.</summary>
     private const int ProbeGrid = 4;
 
@@ -657,20 +691,45 @@ public sealed class BuildingTileLayer : IDisposable
     /// several megabytes for a dense tile — and the answer is usually "no". Sixteen samples answer
     /// it for nothing.
     /// </summary>
-    private int ProbeGround(in Extent extent)
+    private int ProbeGround(in Extent extent) => ProbeGround(extent, out _);
+
+    /// <summary>
+    /// The summed elevation level across the probe grid, and whether every point of it is
+    /// already as fine as the source will ever go.
+    ///
+    /// Summing the level rather than counting the points is what makes this notice a tile whose
+    /// ground is complete but coarse. A point with no elevation counts -1, so the sum rises both
+    /// when more of the tile resolves and when what has resolved gets finer, and one comparison
+    /// answers both questions. Counting alone could not see the second: a tile that resolved
+    /// entirely against a level-8 elevation tile was declared finished, dropped the footprints a
+    /// rebuild needs, and kept that tile's idea of the ground under a terrain mesh which does
+    /// upgrade - measured over Lombard Street at 132,593 road pixels on arrival against 66,004
+    /// for the identical view rebuilt.
+    /// </summary>
+    private int ProbeGround(in Extent extent, out bool allFinest)
     {
+        allFinest = false;
         var sample = _sampleGround;
         if (sample is null) return 0;
 
-        int resolved = 0;
+        var levelAt = GroundLevelAt;
+        int sum = 0;
+        int finest = 0;
         for (int iy = 0; iy < ProbeGrid; iy++)
             for (int ix = 0; ix < ProbeGrid; ix++)
             {
                 var x = extent.MinX + extent.Width * (ix + 0.5) / ProbeGrid;
                 var y = extent.MinY + extent.Height * (iy + 0.5) / ProbeGrid;
-                if (sample(x, y) is not null) resolved++;
+                if (sample(x, y) is null) { sum -= 1; continue; }
+                // Without a level to read, every resolved point counts the same and this is the
+                // count it always was, one higher per point than the -1 an absent one gives.
+                var level = levelAt?.Invoke(x, y) ?? GroundFinestLevel;
+                sum += level;
+                if (level >= GroundFinestLevel) finest++;
             }
-        return resolved;
+
+        allFinest = finest == ProbeGrid * ProbeGrid;
+        return sum;
     }
 
     /// <summary>Asks for the tiles covering a visible extent, and forgets the rest.</summary>
@@ -771,23 +830,40 @@ public sealed class BuildingTileLayer : IDisposable
             Resident? stale = null;
             foreach (var res in _resident.Values)
             {
-                if (!res.Provisional || res.Footprints is null) continue;
+                // Not "provisional" - that only means some of the ground was missing. A tile
+                // whose ground all arrived, but arrived coarse, is just as wrong and was the one
+                // this loop used to skip. Holding the footprints is the test of whether a
+                // rebuild is even possible, and they are dropped once the ground is final.
+                if (res.Footprints is null && res.RoadLines is null && res.Plants is null) continue;
                 if (res.GroundVersion == version) continue;      // elevation has not moved since
                 if (stale is null || res.LastUsed > stale.LastUsed) stale = res;
             }
 
             if (stale is not null)
             {
-                // Sixteen samples instead of a full extrude: unless more of the tile has elevation
-                // than last time, the mesh would come out exactly as it is.
-                var resolved = ProbeGround(stale.Extent);
+                // Sixteen samples instead of a full extrude: unless the elevation under the tile
+                // has got finer or wider than last time, the mesh would come out as it is.
+                var levels = ProbeGround(stale.Extent, out var groundIsFinal);
                 stale.GroundVersion = version;
 
-                if (resolved > stale.GroundResolved)
+                if (levels > stale.GroundLevels)
                 {
-                    stale.GroundResolved = resolved;
+                    stale.GroundLevels = levels;
+                    stale.GroundIsFinal = groundIsFinal;
                     StartRebuild(stale);
                     built++;
+                }
+                else if (groundIsFinal)
+                {
+                    // As good as it will ever get and no finer than the mesh already standing:
+                    // let go of the rebuild material rather than probe this tile for ever.
+                    stale.GroundIsFinal = true;
+                    stale.Footprints = null;
+                    stale.Sites = null;
+                    stale.Styles = null;
+                    stale.Plants = null;
+                    stale.RoadLines = null;
+                    stale.RoadAreas = null;
                 }
             }
         }
@@ -886,11 +962,13 @@ public sealed class BuildingTileLayer : IDisposable
         // What the previous mesh learned about its ground has to survive being replaced, or the
         // rebuild gate resets to -1 every time and the treadmill starts again.
         long groundVersion = -1;
-        int groundResolved = -1;
+        int groundLevels = int.MinValue;
+        bool groundIsFinal = false;
         if (_resident.TryGetValue(decoded.Key, out var existing))
         {
             groundVersion = existing.GroundVersion;
-            groundResolved = existing.GroundResolved;
+            groundLevels = existing.GroundLevels;
+            groundIsFinal = existing.GroundIsFinal;
             Release(device, existing);
             _resident.Remove(decoded.Key);
         }
@@ -964,7 +1042,8 @@ public sealed class BuildingTileLayer : IDisposable
             TileExtent = decoded.TileExtent,
             Streets = decoded.Streets,
             GroundVersion = groundVersion,
-            GroundResolved = groundResolved,
+            GroundLevels = groundLevels,
+            GroundIsFinal = groundIsFinal,
             TreeBuffers = treeBuffers,
             TreePrefix = decoded.TreePrefix,
             TreeTriangles = decoded.TreeTriangles,

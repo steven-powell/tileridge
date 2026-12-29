@@ -128,16 +128,24 @@ is nothing but the feature being absent from the control.
   the ground value**, and note that every road unit test sits on a tile at the equator, where
   `unitsPerMetre` is 1.00000005 and the error is exactly nothing — so **any test of an elevation
   needs a high-latitude fixture**, or it cannot see this class of fault at all.
-- **A ground tile is baked once against whatever elevation was resident, and not again.**
-  `BuildingTileLayer` re-bakes a tile only when one of its ground samples came back null and
-  more of them have since landed — `ProbeGround` counts how many points *have* elevation, never
-  at what *level*. The terrain mesh does upgrade, because `_heights.HasAtLeast` compares levels.
-  So a road, a tree or a building baked on a coarse elevation tile keeps that shape under a
-  terrain that has since got finer. Measured over Lombard Street: arriving with terrain and
-  roads switched on together draws 132,593 road pixels; the identical view with the building
-  tiles dropped and rebuilt draws 66,004. At Oshawa, where the elevation lands before the roads
-  are built, the two are identical to the pixel — so this shows up as a *race*, and any check
-  that counts pixels on steep ground is measuring it.
+- **A ground tile is re-baked when the elevation under it gets finer, not only when more of it
+  arrives.** `ProbeGround` sums the elevation *level* across a grid of sixteen points, counting
+  -1 where there is none, so the sum rises both when more of the tile resolves and when what has
+  resolved gets finer; `Resident.GroundLevels` is the last sum and a rise is what triggers a
+  rebuild. Until December 2026 it counted points instead, so a tile that resolved entirely
+  against a coarse elevation tile was declared finished and kept that tile's idea of the ground
+  under a terrain mesh which does upgrade — `_heights.HasAtLeast` compares levels. Measured over
+  Lombard Street: arriving with terrain and roads switched on together drew 132,593 road pixels
+  against 66,004 for the identical view rebuilt, a ratio of 2.01, and now 1.13 against a control.
+  Two consequences worth knowing:
+  - The rebuild material (`Footprints`, `Sites`, `Styles`, `Plants`, `RoadLines`, `RoadAreas`) is
+    now held while the ground could still change, not only while some of it is missing, and let
+    go once every probe point is at `GroundFinestLevel`. About 0.5 MB for the densest tile there
+    is — Amsterdam's 3,613 footprints and 24,741 ring vertices — so about 24 MB at the 48-tile
+    capacity.
+  - `TerrainProvider.FinestLevelAt` reports which level an answer came from, and
+    `SampleHeightMetres` shares its walk of the pyramid, so the height and the level cannot
+    disagree about which tile they read.
 - **A raster overlay cannot be sharper than the basemap.** Every raster layer is looked up by the
   basemap's tile keys, so at the deepest published level a texel is about 0.3 projected metres. At
   a close camera that is ten screen pixels, and nothing finer than a kerb can be drawn as raster.

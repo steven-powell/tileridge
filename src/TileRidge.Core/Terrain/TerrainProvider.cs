@@ -201,7 +201,22 @@ public sealed class TerrainProvider : IDisposable
     /// or null when nothing covers it yet.
     /// </summary>
     public float? SampleHeightMetres(double worldX, double worldY)
-        => SampleHeightMetres(worldX, worldY, _options.MaxLevel);
+        => SampleWithLevel(worldX, worldY, _options.MaxLevel).Height;
+
+    /// <summary>
+    /// The level of the elevation tile <see cref="SampleHeightMetres(double, double)"/> would
+    /// answer from, or -1 when nothing covers the point yet.
+    ///
+    /// This exists so that a consumer which bakes the ground into a mesh can tell the difference
+    /// between "elevation has arrived" and "the elevation that has arrived is as good as it gets".
+    /// The two are not the same, and treating them as the same leaves a road or a building
+    /// standing on a coarse tile's idea of the ground under a terrain that has since got finer.
+    /// </summary>
+    public int FinestLevelAt(double worldX, double worldY)
+        => SampleWithLevel(worldX, worldY, _options.MaxLevel).Level;
+
+    /// <summary>The finest level this source can ever answer from, whatever is cached.</summary>
+    public int FinestLevel => _options.MaxLevel;
 
     /// <summary>
     /// The same, but starting no finer than <paramref name="finestLevel"/>.
@@ -212,8 +227,16 @@ public sealed class TerrainProvider : IDisposable
     /// the overload above rather than this one.
     /// </summary>
     public float? SampleHeightMetres(double worldX, double worldY, int finestLevel)
+        => SampleWithLevel(worldX, worldY, finestLevel).Height;
+
+    /// <summary>
+    /// The height and the level it came from, in one pass. Both public samplers are this; keeping
+    /// them as one loop is what stops the height and the level disagreeing about which tile they
+    /// read, which they would the moment a tile arrived between two separate walks of the pyramid.
+    /// </summary>
+    private (float? Height, int Level) SampleWithLevel(double worldX, double worldY, int finestLevel)
     {
-        if (_schema is null) return null;
+        if (_schema is null) return (null, -1);
 
         for (int level = Math.Min(finestLevel, _options.MaxLevel); level >= 0; level--)
         {
@@ -239,9 +262,9 @@ public sealed class TerrainProvider : IDisposable
             double v = (extent.MaxY - worldY) / extent.Height;   // image rows run north to south
             var h = tile.Sample(u, v);
             if (_options.ClampBelowSeaLevelTo is { } floorValue && h < floorValue) h = floorValue;
-            return h;
+            return (h, level);
         }
-        return null;
+        return (null, -1);
     }
 
     /// <summary>

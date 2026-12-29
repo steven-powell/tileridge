@@ -4074,6 +4074,61 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     //
     // The two shots above are still written, and are still the quickest way to see a road on a
     // steep hill with your own eyes.
+    //
+    // --- and it no longer races, which is what this block measures ---
+    //
+    // The race above is gone, so the count can be asserted again - not against a fixed number,
+    // which would only pin whichever arm this machine happened to run, but against the other
+    // arm. Both draw the same hill at the same camera; the only difference is when the road was
+    // baked relative to the elevation under it.
+    //
+    //   arriving  - terrain and roads come in together, so the first bake sees whatever coarse
+    //               elevation has landed by then
+    //   rebuilt   - the terrain is already resident and final, and only the building tiles are
+    //               dropped, so the bake sees the finished ground
+    //
+    // Before the re-bake fix these read 132,593 and 66,004 on this hill: the coarse bake floats
+    // clear of a hill it has not got in it, and draws twice as much asphalt. They have to agree
+    // now, because the arriving arm must notice the finer elevation and bake again.
+    engine.TerrainOptions.Exaggeration = 1.0;
+
+    // Everything out: the raster layers and the elevation go with ClearCache, the building tiles
+    // need their own call, and without both this measures two identical sets of resident tiles.
+    engine.ClearCache();
+    engine.BuildingTiles.Clear();
+    SettleRoads();
+    var arriving = AsphaltPixels(RenderTo("gl-roads-hill-arriving"));
+
+    // Only the roads this time. The terrain above is still resident and has stopped changing.
+    engine.BuildingTiles.Clear();
+    SettleRoads();
+    var rebuilt = AsphaltPixels(RenderTo("gl-roads-hill-rebuilt"));
+
+    // And again, which is the control. Two arms that differ only in when the road was baked are
+    // not enough on their own: this view does not settle to the same pixel twice, because the
+    // elevation a tile ends up with depends on which tiles the loader happened to finish, and a
+    // fixed tolerance would be a guess about that. Repeating the second arm measures it.
+    engine.BuildingTiles.Clear();
+    SettleRoads();
+    var again = AsphaltPixels(RenderTo("gl-roads-hill-rebuilt-again"));
+
+    var bakeRatio = rebuilt > 0 ? (double)arriving / rebuilt : 0;
+    var controlRatio = rebuilt > 0 ? (double)again / rebuilt : 0;
+    var spread = Math.Abs(bakeRatio - 1.0);
+    var noise = Math.Abs(controlRatio - 1.0);
+    Console.WriteLine($"   Lombard Street baked: arriving {arriving} px, rebuilt {rebuilt} px,"
+        + $" rebuilt again {again} px, ratio {bakeRatio:F3} against a control of {controlRatio:F3}");
+
+    // Assert the hill is actually in all three frames first. A ratio of 1.000 between two empty
+    // frames is the reading this check must never be able to pass on.
+    failures += Check("there is a road on the hill to bake at all",
+        arriving > 20_000 && rebuilt > 20_000 && again > 20_000,
+        $"arriving {arriving} px, rebuilt {rebuilt} px, again {again} px");
+    // Against the control rather than against a number. Before the re-bake fix this read 2.01,
+    // which no amount of settling noise accounts for.
+    failures += Check("and a road baked while the elevation arrives matches one baked after",
+        spread <= Math.Max(noise, 0.02) + 0.03,
+        $"ratio {bakeRatio:F3} is {spread:F3} from 1, against a control {noise:F3} from 1");
     // There was a second check here on the ratio of those two counts, and it has been replaced
     // by the direct measurement below rather than retuned. It read "under 1.30" against a
     // healthy 0.97 and a ground-channel-zeroed 1.46 - but every one of those numbers was taken

@@ -651,6 +651,16 @@ public sealed class TileRidgeEngine : IDisposable
         BuildingTiles.GroundVersion = source is null
             ? null
             : () => _terrainProvider.Version * 2 + (TerrainOptions.Enabled ? 1 : 0);
+        // Which level the ground came from, so a tile baked against a coarse elevation tile is
+        // rebuilt when a finer one lands rather than keeping the coarse one's shape for ever.
+        // With terrain off the answer is the finest level there is: nothing better is coming,
+        // so the tile settles after one attempt exactly as it did before.
+        BuildingTiles.GroundFinestLevel = _terrainProvider.FinestLevel;
+        BuildingTiles.GroundLevelAt = source is null
+            ? null
+            : (x, y) => TerrainOptions.Enabled
+                ? _terrainProvider.FinestLevelAt(x, y)
+                : _terrainProvider.FinestLevel;
         InvalidateRequested?.Invoke();
     }
 
