@@ -4659,8 +4659,14 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     // A grid rather than every pixel: each sample costs a ray against every prism the ray's box
     // meets, and a hundred thousand of them would make the suite minutes longer for no more
     // certainty.
-    for (var py = 40; py < height - 40; py += 11)
-        for (var px = 40; px < width - 40; px += 11)
+    //
+    // Seven and not eleven. At eleven this 900 by 600 frame yields 193 ground pixels away from a
+    // silhouette, which is under the two hundred the arm below insists on before it will believe
+    // its own answer - so the check failed on its sample size while reading 0 of 193. Seven gives
+    // 482 of them and about 7,300 interior picks, measured, for about two and a half times the
+    // rays.
+    for (var py = 40; py < height - 40; py += 7)
+        for (var px = 40; px < width - 40; px += 7)
         {
             // The depth buffer's rows run bottom-up; the engine's screen coordinates run top-down.
             var row = height - 1 - py;
