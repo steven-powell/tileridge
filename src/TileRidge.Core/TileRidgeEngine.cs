@@ -424,8 +424,11 @@ public sealed class TileRidgeEngine : IDisposable
         var maxT = BuildingRayLimit(ray, screenX, screenY);
         if (maxT <= 0) return null;
 
+        // Exactly the GroundUnitsPerMetre the scene pass hands the shader - the camera's
+        // latitude, not each tile's, because one uniform scales every tile's ground channel.
+        var exaggerationNow = TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0;
         return BuildingPicker.At(tiles, ray, maxT,
-            TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0);
+            MercatorElevation.UnitsPerMetre(Camera.CenterY) * exaggerationNow);
     }
 
     /// <summary>

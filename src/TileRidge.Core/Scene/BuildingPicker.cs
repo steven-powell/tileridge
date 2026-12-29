@@ -50,9 +50,14 @@ public static class BuildingPicker
     ///
     /// <paramref name="maxT"/> is normally the distance along the ray at which the terrain was
     /// struck, so ground in front of a building hides it.
+    ///
+    /// <paramref name="groundUnitsPerMetre"/> must be the scene's own, which the engine takes
+    /// from the <em>camera's</em> latitude and not from each tile's: the mesh's ground channel is
+    /// in metres and one uniform scales every tile's. The building's own height is in map units
+    /// baked at the tile's latitude, so the two factors here are deliberately different.
     /// </summary>
     public static MapBuildingHit? At(
-        IReadOnlyList<BuildingPickTile> tiles, Ray ray, double maxT, double exaggeration)
+        IReadOnlyList<BuildingPickTile> tiles, Ray ray, double maxT, double groundUnitsPerMetre)
     {
         ArgumentNullException.ThrowIfNull(tiles);
         if (tiles.Count == 0 || maxT <= 0) return null;
@@ -76,7 +81,7 @@ public static class BuildingPicker
                 if (!SegmentMeetsBox(ray, bestT, ox + prism.MinX, oy + prism.MinY,
                                      ox + prism.MaxX, oy + prism.MaxY)) continue;
 
-                var groundUnits = prism.GroundMetres * upm * exaggeration;
+                var groundUnits = prism.GroundMetres * groundUnitsPerMetre;
                 var baseZ = groundUnits + prism.MinHeightMetres * upm;
                 var topZ = groundUnits + prism.HeightMetres * upm;
                 if (topZ <= baseZ) continue;

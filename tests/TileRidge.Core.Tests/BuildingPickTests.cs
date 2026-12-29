@@ -72,7 +72,7 @@ public class BuildingPickTests
         var cam = Camera(extent, 1200, 1200, resolution: 0.5, pitch: 0);
 
         var ray = cam.ScreenToRay(600, 400);
-        var hit = BuildingPicker.At([tile], ray, ToGround(ray), exaggeration: 1.0);
+        var hit = BuildingPicker.At([tile], ray, ToGround(ray), groundUnitsPerMetre: OshawaUnitsPerMetre);
 
         Assert.NotNull(hit);
         Assert.True(hit!.Value.OnRoof, "straight down onto a flat top is a roof hit");
@@ -113,7 +113,7 @@ public class BuildingPickTests
             if (t <= 0) continue;
             var gx = ray.Origin.X + ray.Direction.X * t;
             var gy = ray.Origin.Y + ray.Direction.Y * t;
-            var hit = BuildingPicker.At([tile], ray, t, exaggeration: 1.0);
+            var hit = BuildingPicker.At([tile], ray, t, groundUnitsPerMetre: OshawaUnitsPerMetre);
             if (hit is null || hit.Value.OnRoof) continue;
             if (!Outside(gx, gy)) continue;
             wallHit = hit;
@@ -140,9 +140,9 @@ public class BuildingPickTests
         var ray = cam.ScreenToRay(600, 400);
         var full = ToGround(ray);
 
-        Assert.NotNull(BuildingPicker.At([tile], ray, full, exaggeration: 1.0));
+        Assert.NotNull(BuildingPicker.At([tile], ray, full, groundUnitsPerMetre: OshawaUnitsPerMetre));
         // A hillside struck a tenth of the way along stops the ray before the roof.
-        Assert.Null(BuildingPicker.At([tile], ray, full * 0.1, exaggeration: 1.0));
+        Assert.Null(BuildingPicker.At([tile], ray, full * 0.1, groundUnitsPerMetre: OshawaUnitsPerMetre));
     }
 
     /// <summary>
@@ -158,8 +158,8 @@ public class BuildingPickTests
         var cam = Camera(extent, 1200, 1200, resolution: 0.5, pitch: 0);
         var ray = cam.ScreenToRay(600, 400);
 
-        var flat = BuildingPicker.At([tile], ray, 1e9, exaggeration: 1.0);
-        var stretched = BuildingPicker.At([tile], ray, 1e9, exaggeration: 2.0);
+        var flat = BuildingPicker.At([tile], ray, 1e9, groundUnitsPerMetre: OshawaUnitsPerMetre);
+        var stretched = BuildingPicker.At([tile], ray, 1e9, groundUnitsPerMetre: OshawaUnitsPerMetre * 2);
 
         Assert.NotNull(flat);
         Assert.NotNull(stretched);
@@ -194,12 +194,12 @@ public class BuildingPickTests
         var at = 10 * OshawaUnitsPerMetre;                 // ten metres up: under the overhang
         var under = new CameraGeometry.Ray(
             (extent.MinX + 600, extent.MinY + 1200, at), (1, 0, 0));
-        Assert.Null(BuildingPicker.At([tile], under, 1e9, exaggeration: 1.0));
+        Assert.Null(BuildingPicker.At([tile], under, 1e9, groundUnitsPerMetre: OshawaUnitsPerMetre));
 
         // Thirty metres up, through the middle of it, is a wall hit on the near face.
         var through = new CameraGeometry.Ray(
             (extent.MinX + 600, extent.MinY + 1200, 30 * OshawaUnitsPerMetre), (1, 0, 0));
-        var hit = BuildingPicker.At([tile], through, 1e9, exaggeration: 1.0);
+        var hit = BuildingPicker.At([tile], through, 1e9, groundUnitsPerMetre: OshawaUnitsPerMetre);
         Assert.NotNull(hit);
         Assert.False(hit!.Value.OnRoof);
         Assert.Equal(40.0, hit.Value.RoofMetres, 1);
@@ -215,8 +215,8 @@ public class BuildingPickTests
         var cam = Camera(extent, 2000, 2000, resolution: 0.5, pitch: 0);
         var ray = cam.ScreenToRay(600, 400);
 
-        Assert.Null(BuildingPicker.At([tile], ray, ToGround(ray), exaggeration: 1.0));
-        Assert.Null(BuildingPicker.At([], ray, ToGround(ray), exaggeration: 1.0));
+        Assert.Null(BuildingPicker.At([tile], ray, ToGround(ray), groundUnitsPerMetre: OshawaUnitsPerMetre));
+        Assert.Null(BuildingPicker.At([], ray, ToGround(ray), groundUnitsPerMetre: OshawaUnitsPerMetre));
     }
 
     /// <summary>
@@ -234,7 +234,7 @@ public class BuildingPickTests
                         heightMetres: 60, groundMetres: 100);
         var cam = Camera(extent, 1200, 1200, resolution: 0.5, pitch: 0);
         var ray = cam.ScreenToRay(600, 400);
-        var hit = BuildingPicker.At([tile], ray, 1e9, exaggeration: 1.0);
+        var hit = BuildingPicker.At([tile], ray, 1e9, groundUnitsPerMetre: OshawaUnitsPerMetre);
         Assert.NotNull(hit);
 
         const double mast = 3;
