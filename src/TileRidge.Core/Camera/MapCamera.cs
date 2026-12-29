@@ -55,7 +55,25 @@ public sealed class MapCamera
     public MapBounds? Bounds
     {
         get => _bounds;
-        set { _bounds = value; HoldInsideBounds(); BoundsChanged?.Invoke(); }
+        set
+        {
+            // Refused here rather than stored and tripped over later. A rectangle with no area -
+            // the same corner twice, or the corners the wrong way round - leaves the clamp below
+            // with a lower bound above its upper one, and Math.Clamp throws on that. Stored, it
+            // would throw on the next camera move instead: on the next drag, the next wheel
+            // notch, the next frame that sets the viewport size. The caller would see a map that
+            // had stopped working somewhere a long way from the line that broke it.
+            if (value is { } b && !b.IsUsable)
+                throw new ArgumentException(
+                    $"bounds ({b.MinLongitude}, {b.MinLatitude}) to ({b.MaxLongitude}, {b.MaxLatitude}) "
+                    + "cannot hold a camera: they need finite corners the right way round, with at "
+                    + "least a metre of ground between them, and latitudes inside the poles.",
+                    nameof(value));
+
+            _bounds = value;
+            HoldInsideBounds();
+            BoundsChanged?.Invoke();
+        }
     }
     private MapBounds? _bounds;
 
@@ -90,8 +108,17 @@ public sealed class MapCamera
 
         var halfX = Math.Min(_resolution * Width / 2, spanX / 2);
         var halfY = Math.Min(_resolution * Height / 2, spanY / 2);
-        _centerX = Math.Clamp(_centerX, minX + halfX, maxX - halfX);
-        _centerY = Math.Clamp(_centerY, minY + halfY, maxY - halfY);
+        // Clamp against the middle when the rectangle is narrower than the view rather than
+        // against a lower bound above its upper one, which is what Math.Clamp throws on. The
+        // setter refuses a degenerate rectangle outright, so this is belt and braces - but this
+        // method runs from every setter that can move the view, Width and Height included, and
+        // an exception from one of those surfaces during a drag rather than at the call that
+        // caused it.
+        _centerX = Clamped(_centerX, minX + halfX, maxX - halfX, (minX + maxX) / 2);
+        _centerY = Clamped(_centerY, minY + halfY, maxY - halfY, (minY + maxY) / 2);
+
+        static double Clamped(double value, double low, double high, double middle)
+            => low <= high ? Math.Clamp(value, low, high) : middle;
     }
 
     /// <summary>Map rotation (bearing) in degrees, clockwise. Matches Mapsui's <c>Viewport.Rotation</c>.</summary>

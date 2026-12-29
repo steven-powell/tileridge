@@ -183,4 +183,57 @@ public class MapBoundsTests
         var ground = width * Math.Cos(43.6532 * Math.PI / 180) / 1000;
         Assert.InRange(ground, 28, 32);
     }
+
+    [Theory]
+    // The same corner twice: no width and no height.
+    [InlineData(-79.0, 43.0, -79.0, 43.0)]
+    // Corners the wrong way round, which is the easiest one to type by accident.
+    [InlineData(-78.0, 44.0, -79.0, 43.0)]
+    // A rectangle too small to hold anything: about four centimetres of ground.
+    [InlineData(-79.0, 43.0, -78.9999996, 43.0000003)]
+    // Reaching the pole, where Web Mercator is infinite.
+    [InlineData(-79.0, 43.0, -78.0, 90.0)]
+    [InlineData(-79.0, 43.0, -78.0, double.NaN)]
+    public void Bounds_that_cannot_hold_a_camera_are_refused_when_they_are_set(
+        double minLon, double minLat, double maxLon, double maxLat)
+    {
+        var camera = new MapCamera { Width = 800, Height = 600, Resolution = 5 };
+
+        // Refused here, not stored and tripped over later. A rectangle with no area leaves the
+        // clamp with a lower bound above its upper one, which is what Math.Clamp throws on - so
+        // before this, setting one of these succeeded and the map then threw on the next drag,
+        // the next wheel notch, or the next frame that set the viewport size. The caller saw a
+        // map that had stopped working a long way from the line that broke it.
+        Assert.Throws<ArgumentException>(() =>
+            camera.Bounds = new MapBounds(minLon, minLat, maxLon, maxLat));
+
+        // And nothing was kept: the camera is still unbounded and still works.
+        Assert.Null(camera.Bounds);
+        camera.CenterX = 1_000_000;
+        camera.Resolution = 20;
+        camera.Width = 1920;
+        Assert.Equal(1_000_000, camera.CenterX);
+    }
+
+    [Fact]
+    public void A_rectangle_narrower_than_the_view_holds_the_camera_in_its_middle()
+    {
+        // The clamp used to be a bare Math.Clamp, which throws when the rectangle is narrower
+        // than the view and the low bound passes the high one. The setter refuses the degenerate
+        // cases above, but this method also runs from Width and Height - which the renderer sets
+        // every frame - so an exception here would surface during a drag rather than at the call
+        // that caused it. A metre-wide strip is legal; it just cannot be panned about in.
+        var camera = new MapCamera { Width = 1600, Height = 1200, Resolution = 50 };
+        var strip = new MapBounds(-79.0000, 43.0000, -79.0000 + 0.00005, 43.0000 + 0.00005);
+
+        camera.Bounds = strip;                       // about five metres of ground: legal
+        var (minX, minY, maxX, maxY) = strip.ToProjected();
+
+        camera.Width = 3000;                         // the renderer, on a resize
+        camera.Height = 2000;
+        camera.CenterX = 9_000_000;                  // and somebody panning a long way off
+
+        Assert.InRange(camera.CenterX, minX, maxX);
+        Assert.InRange(camera.CenterY, minY, maxY);
+    }
 }
