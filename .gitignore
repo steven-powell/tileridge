@@ -22,6 +22,7 @@ publish/
 /gl*.png
 /vk*.png
 
-# dotnet pack output. The packages are build products: they are rebuilt by
-# `dotnet pack -c Release -o artifacts/nuget` and published from there.
+# dotnet pack output. The packages are build products, rebuilt by `dotnet pack`.
+# `artifacts/nuget` is the local feed and keeps every version ever packed;
+# `artifacts/publish/<version>` is what publish-nuget.ps1 stages and pushes.
 artifacts/

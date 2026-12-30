@@ -23,7 +23,22 @@ dotnet test TileRidge.sln
 dotnet run --project tools/TileRidge.Shoot -- shots           # offscreen render checks
 dotnet run --project tools/TileRidge.VulkanCheck -c Release -- shots/vk --validate
 dotnet pack TileRidge.sln -c Release -o artifacts/nuget
+pwsh tools/scripts/publish-nuget.ps1                          # dry run: pack and list a release
+pwsh tools/scripts/publish-nuget.ps1 -Push                    # publish it to nuget.org
 ```
+
+**A release is one `dotnet nuget push`, not one upload per package.** `push` takes many paths at
+once and sends each `.snupkg` alongside its own `.nupkg` unless `--no-symbols`, so naming the
+symbol packages as well pushes each one twice. Two things it will do that are not undoable:
+`artifacts/nuget` accumulates **every** version ever packed, so a wildcard over it publishes all
+of them, and a version on nuget.org can be unlisted but never deleted; and the first publish of an
+ID claims it for good, which matters because `TileRidge.Render` and the eight packages it resolves
+to have never been published. `publish-nuget.ps1` exists for both: it packs into
+`artifacts/publish/<version>`, which holds one version by construction, and holds the Render
+packages back unless asked. It reads the key from `NUGET_API_KEY` — never as an argument, and
+never in a `NuGet.config`, because this repository is public. NuGet's own globbing does not accept
+a version in the pattern (`artifacts/nuget/*.0.3.2.nupkg` is reported as a file that does not
+exist); let the shell expand it, or select the files first.
 
 A single test, verified on both test projects (one is xunit, one xunit.v3; the syntax is the same):
 
