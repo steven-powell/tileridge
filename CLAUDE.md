@@ -27,18 +27,27 @@ pwsh tools/scripts/publish-nuget.ps1                          # dry run: pack an
 pwsh tools/scripts/publish-nuget.ps1 -Push                    # publish it to nuget.org
 ```
 
-**A release is one `dotnet nuget push`, not one upload per package.** `push` takes many paths at
-once and sends each `.snupkg` alongside its own `.nupkg` unless `--no-symbols`, so naming the
-symbol packages as well pushes each one twice. Two things it will do that are not undoable:
-`artifacts/nuget` accumulates **every** version ever packed, so a wildcard over it publishes all
-of them, and a version on nuget.org can be unlisted but never deleted; and the first publish of an
-ID claims it for good, which matters because `TileRidge.Render` and the eight packages it resolves
-to have never been published. `publish-nuget.ps1` exists for both: it packs into
-`artifacts/publish/<version>`, which holds one version by construction, and holds the Render
-packages back unless asked. It reads the key from `NUGET_API_KEY` — never as an argument, and
-never in a `NuGet.config`, because this repository is public. NuGet's own globbing does not accept
-a version in the pattern (`artifacts/nuget/*.0.3.2.nupkg` is reported as a file that does not
-exist); let the shell expand it, or select the files first.
+**A release is one `dotnet nuget push`, not one upload per package.** It takes many paths at once,
+and its `--no-symbols` flag exists because it otherwise sends each `.snupkg` to the symbol server
+alongside its own `.nupkg` — so naming the symbol packages as well would upload each one twice. A
+folder source has no symbol server, so that part cannot be rehearsed locally and rests on the
+documentation, not on a measurement here.
+
+`publish-nuget.ps1` wraps it for the things that cannot be undone. **A version on nuget.org can be
+unlisted but never deleted and never replaced**, so the script asks the flat container which
+packages already exist at `<Version>` and refuses to push a version that is wholly or partly live;
+and `artifacts/nuget` accumulates **every** version ever packed, so it packs into
+`artifacts/publish/<version>`, which holds one version by construction, records the commit beside
+the packages, and refuses if anything else is in there. The Render packages are held back by
+default on size (about 160 MB against about 1 MB). The key is read from `NUGET_API_KEY`, never as
+an argument and never in a `NuGet.config`, because this repository is public.
+
+**NuGet's own wildcard expansion needs backslashes on Windows.** Measured against a folder source,
+15 packages staged: `artifacts\publish\0.3.2\*.nupkg` pushes 15, and the same path written with
+forward slashes reports `File does not exist` and pushes nothing, absolute or relative. A forward
+slash is fine for a literal filename — only the glob breaks — and a version in the pattern
+(`*.0.3.2.nupkg`) is accepted either way. Selecting the files before the call, as the script does,
+avoids the question.
 
 A single test, verified on both test projects (one is xunit, one xunit.v3; the syntax is the same):
 
