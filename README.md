@@ -925,8 +925,9 @@ Phobos, Vesta, Ceres, Io, Europa, Ganymede, Titan and Enceladus. `PlanetaryBodie
 them, each with the mosaics that were verified to serve tiles and the deepest level the service
 actually published.
 
-Nothing in the engine is planet-aware. Map space is 2 pi R across for every world, so a smaller
-body is not a smaller globe - it is the same globe with more of its own metres wrapped onto it.
+No drawing path is planet-aware - not the pyramid, the camera, the terrain or any of the three
+backends. Map space is 2 pi R across for every world, so a smaller body is not a smaller globe:
+it is the same globe with more of its own metres wrapped onto it.
 What a body changes is the one conversion between map units and real metres:
 
 ```csharp
