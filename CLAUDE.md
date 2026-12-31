@@ -306,8 +306,13 @@ and the alternative to skipping is a marker hanging in space beside the planet. 
 London: flat draws 1 marker and 24,000 instances, the globe draws 0 and 0; the sky draws at pitch
 70 on the flat map and not on the globe. The sky is the one worth arguing about - a blue frame
 would hide the silhouette the globe is a disc against, which is most of what makes it read as a
-planet. **The Mapsui vector layer is the exception and needs no guard**: it is sampled per tile
-through `uVector` in the tile shader, so it curves with the ground for free.
+planet. **The Mapsui vector layer is the exception and needs no guard**: it is sampled per tile through
+`uVector` in the tile shader, from `vVectorUv` built out of `aGrid`, so it is painted onto the
+tile's own geometry and curves with it. Across the seam it is still right, because `RasterLayer`
+requests by `TilePyramid.TryGetExtent(Source.Schema, key, ...)` - the *unshifted* extent - so
+`MapsuiVectorSource` rasterises the tile's true ground and only the placement moves. That is
+read from the code rather than seen in a frame; a vector feature across 180 degrees has not
+actually been rendered on the globe.
 
 `Drag` and `ZoomAt` deliberately keep the flat `ScreenToSurface` - they need an answer on every
 frame of a gesture, including mid-morph where there is no honest one, and null would stop a drag
