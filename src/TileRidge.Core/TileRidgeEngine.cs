@@ -2694,9 +2694,10 @@ public sealed class TileRidgeEngine : IDisposable
         int uploadedVector = _vector.Upload(MaxUploadsPerFrame);
         int uploadedNight = _night.Upload(MaxUploadsPerFrame);
         int uploadedData = _data.Upload(MaxUploadsPerFrame);
-        int uploaded = uploadedBase + uploadedOverlay + uploadedVector + uploadedNight;
+        int uploaded = uploadedBase + uploadedOverlay + uploadedVector + uploadedNight + uploadedData;
         if (uploadedBase >= MaxUploadsPerFrame || uploadedOverlay >= MaxUploadsPerFrame
-            || uploadedVector >= MaxUploadsPerFrame || uploadedNight >= MaxUploadsPerFrame)
+            || uploadedVector >= MaxUploadsPerFrame || uploadedNight >= MaxUploadsPerFrame
+            || uploadedData >= MaxUploadsPerFrame)
             InvalidateRequested?.Invoke();
         var uploadMs = phase.Elapsed.TotalMilliseconds; phase.Restart();
 
@@ -2925,7 +2926,15 @@ public sealed class TileRidgeEngine : IDisposable
             // in this repository and in anything consuming it waits on this number, and a tile
             // whose pixels have not landed is drawn by its coarser ancestor — so without this a
             // view reads as settled while the picture is still about to change under it.
+            // The city lights and the data field belong in this sum as much as the rest. Left
+            // out, a settle loop calls the view finished while their tiles are still being
+            // fetched - so a render check photographs a field that is still arriving, and an
+            // on-demand host draws one frame per tile that lands instead of one at the end.
+            // Measured: the field check read 91.73% of its painted half rather than 100, and a
+            // live view over Ontario came out in rectangles, which looked like the basemap's
+            // fault and was this.
             _base.InFlight + _overlay.InFlight + _vector.InFlight + _terrainProvider.InFlight
+                + _night.InFlight + _data.InFlight
                 + device.TextureUploadsPending,
             _base.TextureCount, sw.Elapsed.TotalMilliseconds, _overlay.TextureCount, withOverlay,
             new FramePhases(selectMs, uploadMs, terrainMs, requestMs, buildMs, drawMs, sceneMs),

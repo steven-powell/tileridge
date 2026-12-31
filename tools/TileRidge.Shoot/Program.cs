@@ -5394,7 +5394,7 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
         idleChange < 0.01, $"{idleChange:P2} of the frame changed when nothing was shown");
 
     failures += Check("the half of the field with numbers in it is drawn",
-        westChange > 0.80, $"only {westChange:P2} of the painted half changed");
+        westChange > 0.98, $"only {westChange:P2} of the painted half changed");
 
     failures += Check("and it is drawn in the colour its ramp gives",
         wr > 150 && wb > 150 && wg < wr * 0.6,
@@ -5457,10 +5457,10 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
         whileWaiting < 0.01, $"{whileWaiting:P2} of the frame changed with no numbers to draw");
 
     failures += Check("and it appears once the numbers do",
-        afterArriving > 0.80, $"only {afterArriving:P2} of the painted half came back");
+        afterArriving > 0.98, $"only {afterArriving:P2} of the painted half came back");
 
     failures += Check("replacing the numbers redraws the field rather than leaving the old one",
-        eastAfterSwap > 0.80 && westAfterSwap < 0.02,
+        eastAfterSwap > 0.98 && westAfterSwap < 0.02,
         $"after swapping the halves, west {westAfterSwap:P2} and east {eastAfterSwap:P2} - "
         + "the painted half should have moved to the other side");
 
