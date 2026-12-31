@@ -695,6 +695,29 @@ that coming back.
 recognises the mark, so a raw tile works in the basemap slot as well as the data slot - and one
 reprojection can be stacked on another.
 
+### Only one Avalonia-on-Vulkan sample draws at a time
+
+Start a second one while the first is open and its window is **entirely white** - not a blank
+map, the whole UI: no combo boxes, no buttons, no status line, and not even the window's own
+black background. The process is alive and burning CPU the whole time, stderr is empty, and
+`Unavailable` is not set, so nothing anywhere says what happened.
+
+Measured rather than guessed at: with one instance already up, a fresh **Miami** - the sample
+that has worked for weeks - comes up just as white. So it is the platform option, not the
+sample. `Win32PlatformOptions { RenderingMode = [Win32RenderingMode.Vulkan] }` is required for
+these (Avalonia's ANGLE compositor only takes Direct3D 11 handles, and a Vulkan image is not
+one), and a second process asking for it gets a window that never presents.
+
+Two consequences:
+
+- **Close the one that is running before launching another**, and before trying to build - the
+  running instance also locks its own `bin`, which fails the build and `dotnet publish` alike.
+- A white window is not evidence about the code under test. `CopyFromScreen` and `PrintWindow`
+  with `PW_RENDERFULLCONTENT` both return the same white, so no capture trick gets round it.
+
+This says nothing about two controls in **one** process, which is a different question and the
+one the NVR work actually asks.
+
 ## The demos' panel
 
 One scrolling column of open groups, with a Presets box at the top. It was a settings window

@@ -235,10 +235,18 @@ class App : Application
             : $"{Math.Abs(LatitudeNow()):F1}\u00b0{(LatitudeNow() >= 0 ? 'N' : 'S')} "
               + $"{Math.Abs(LongitudeNow()):F1}\u00b0{(LongitudeNow() >= 0 ? 'E' : 'W')}";
 
+        // Whether the backend came up at all, said plainly. A Vulkan control that cannot get a
+        // device draws nothing and the window is simply blank, which looks exactly like a map
+        // that has not loaded - so the one thing that tells them apart belongs on screen.
+        var backend = _map.Unavailable is { } why
+            ? $"  VULKAN UNAVAILABLE: {why}"
+            : _map.PresentFailures > 0 ? $"  present failures {_map.PresentFailures}" : "";
+
         _status.Text =
             $"{_body.Name.ToUpperInvariant()}   r {_body.RadiusMetres / 1000:N0} km   "
             + $"{scale}   {place}   globe {blend:F2}   "
-            + $"names {_labels?.Count ?? 0}   tiles {_map.Engine.LastFrame.TilesDrawn} drawn, {_map.Engine.LastFrame.TilesInFlight} in flight";
+            + $"names {_labels?.Count ?? 0}   tiles {_map.Engine.LastFrame.TilesDrawn} drawn, {_map.Engine.LastFrame.TilesInFlight} in flight"
+            + $"   frames {_map.PresentedFrames}{backend}";
     }
 
     private double LongitudeNow() => _map.Camera.CenterX / GlobeOptions.EarthRadiusMetres * 180.0 / Math.PI;
