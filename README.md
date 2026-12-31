@@ -921,8 +921,9 @@ PlanetView.Show(engine, PlanetaryBodies.Moon, PlanetaryBodies.Moon.Layers[1]);  
 ```
 
 Twelve bodies, all keyless, from NASA's Solar System Treks: Mercury, Venus, the Moon, Mars,
-Phobos, Vesta, Ceres, Io, Europa, Ganymede, Titan and Enceladus. `PlanetaryBodies.All` lists them, each with the mosaics
-that were verified to serve tiles and the deepest level the service actually published.
+Phobos, Vesta, Ceres, Io, Europa, Ganymede, Titan and Enceladus. `PlanetaryBodies.All` lists
+them, each with the mosaics that were verified to serve tiles and the deepest level the service
+actually published.
 
 Nothing in the engine is planet-aware. Map space is 2 pi R across for every world, so a smaller
 body is not a smaller globe - it is the same globe with more of its own metres wrapped onto it.
@@ -949,12 +950,18 @@ engine.SetTileSource(new EquirectangularSource(trek, "Mars", sourceMaxLevel: 7, 
 up to 1,500 features a body, largest first.
 
 ```csharp
-foreach (var f in PlanetaryNames.Worth(PlanetaryBodies.Mars, camera.GroundResolution, limit: 24))
-    Console.WriteLine($"{f.Name}  {f.Longitude}, {f.Latitude}  {f.DiameterKm} km");
+foreach (var f in PlanetaryNames.Worth(PlanetaryBodies.Mars, camera.GroundResolution))
+{
+    if (drawn >= 28) break;                       // cap on what is on screen, not before
+    ...
+}
 ```
 
 `Worth` keeps what is bigger than its own label and smaller than the frame, so a whole-planet view
-names the great basins and a close one names the craters in them, from one table and one rule.
+names the great basins and a close one names the craters in them, from one table and one rule. It
+returns them largest first and takes no limit by default, deliberately: cap it here and you get
+the largest in the band *anywhere on the body*, which on a close view is a list of things over the
+horizon - so the frame comes back with no names at all.
 
 To place a name on the ground, use `SurfaceProjector` rather than `GroundProjector`: it runs the
 tile shader's own globe warp forward, and reports a point round the far side as not visible - which
