@@ -13,9 +13,13 @@ namespace TileRidge.Weather;
 /// same numbers.</para>
 ///
 /// <para>Free, keyless, and global, with cross-origin headers so the browser head can call it
-/// too. The free tier asks for attribution and non-commercial use under ten thousand calls a
-/// day; one call covers a whole view, so a session is a handful. See
-/// <see cref="Attribution"/>.</para>
+/// too. The free tier is non-commercial and asks for attribution; its published limits are
+/// 10,000 calls a day, 5,000 an hour and 600 a minute, and their own rule for what counts as
+/// more than one call is more than ten variables or more than two weeks of data - this asks for
+/// six variables and the current hour, so one request. Their pricing calculator does have a
+/// locations input, so do not take a hundred places in one request to be free; it is at least
+/// the one call. A view costs one request and <see cref="WeatherOverlay.MinGapBetweenFetches"/>
+/// holds a drag to one every ten seconds, which is a few hundred in a long session.</para>
 /// </summary>
 public sealed class OpenMeteoClient : IDisposable
 {

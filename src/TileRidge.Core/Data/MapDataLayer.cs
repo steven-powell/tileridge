@@ -67,6 +67,20 @@ public sealed class MapDataLayer
     /// <summary>A sentence for a tooltip or a legend caption.</summary>
     public string? Description { get; set; }
 
+    /// <summary>
+    /// How many times the layer has been told its tiles are out of date.
+    ///
+    /// <para>A tile layer whose server answers differently over time - radar, which moves on
+    /// every scan - has no way to say so: the source object is the same one, its tiles are
+    /// still there, and nothing downstream can tell they are now a picture of ten minutes ago.
+    /// <see cref="Refresh"/> is how the holder says it, and the engine drops the layer's tiles
+    /// when this moves. A grid layer says the same thing by replacing its numbers.</para>
+    /// </summary>
+    public int Version { get; private set; }
+
+    /// <summary>Says the tiles drawn from this layer are out of date and should be fetched again.</summary>
+    public void Refresh() => Version++;
+
     /// <summary>Whether this layer wants to be drawn at this scale.</summary>
     /// <remarks>
     /// A field built from numbers that has none yet is not ready, and saying so here is what

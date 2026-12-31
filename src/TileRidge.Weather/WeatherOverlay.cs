@@ -44,6 +44,8 @@ public sealed class WeatherOverlay : IDisposable
     private bool _disposed;
     private double _symbolsBuiltAt;             // the resolution the marks on screen were sized for
     private DateTimeOffset _lastAttempt;        // including the ones that came back with nothing
+    private double _fetchedSpanLon;             // how wide the box of the last fetch was
+    private DateTimeOffset _radarFrame;         // which scan the radar layer's tiles came from
 
     public WeatherOverlay(TileRidgeEngine engine,
                           OpenMeteoClient? meteo = null,
@@ -122,6 +124,7 @@ public sealed class WeatherOverlay : IDisposable
             if (field == value) return;
             field = value;
             RebuildSymbols();
+            FetchIfNeeded();        // as with Show: turning marks on is not a view change
         }
     }
 
@@ -156,8 +159,53 @@ public sealed class WeatherOverlay : IDisposable
         ? OpenMeteoClient.Attribution
         : $"{OpenMeteoClient.Attribution} | {RainViewerRadar.Attribution}";
 
-    /// <summary>Shows one field, or none.</summary>
-    public void Show(WeatherField? field) => _engine.DataLayers.Show(field is null ? null : FieldName(field.Value));
+    /// <summary>
+    /// Shows one field, or none, and fetches for it if what is in hand will not do.
+    ///
+    /// The fetch matters: nothing else would ask for one. The readings are fetched when the
+    /// view changes, and switching a field on is not a view change - so on a map nobody has
+    /// touched since it opened, picking a field would otherwise show an empty one until
+    /// somebody panned.
+    /// </summary>
+    public void Show(WeatherField? field)
+    {
+        _engine.DataLayers.Show(field is null ? null : FieldName(field.Value));
+        FetchIfNeeded();
+    }
+
+    /// <summary>
+    /// Fetches for the view as it stands if the readings in hand are missing, stale, or were
+    /// taken across a much wider view than this one. Does nothing if they will do.
+    /// </summary>
+    public void FetchIfNeeded()
+    {
+        if (_disposed) return;
+        if (!FetchWhenHidden && Shown is null && Symbols == WeatherSymbolKind.None) return;
+        if (DateTimeOffset.UtcNow - _lastAttempt < MinGapBetweenFetches) return;
+        var view = _engine.View;
+        if (!NeedsFetch(view)) return;
+        _ = Fetch(view, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// Whether the readings in hand will do for this view.
+    ///
+    /// <para>Three ways they will not. There are none. They are older than <see cref="MaxAge"/>.
+    /// Or they were taken for a much wider view: containment alone is not enough, because a
+    /// fetch made with the whole planet in frame has posts tens of degrees apart, and zooming
+    /// from that to one province stays inside the box it covered while the readings under it
+    /// become an interpolation across half a continent.</para>
+    /// </summary>
+    private bool NeedsFetch(TileRidge.Camera.CameraView view)
+    {
+        var snapshot = Latest;
+        if (snapshot is null || DateTimeOffset.UtcNow - snapshot.Taken > MaxAge) return true;
+        var (west, south, east, north) = Box(view);
+        if (!snapshot.Covers(west, south, east, north)) return true;
+        // Three times narrower than what was fetched for, which at nine posts across is the
+        // point where a post is no longer inside the frame it is meant to describe.
+        return _fetchedSpanLon > 0 && east - west < _fetchedSpanLon / 3.0;
+    }
 
     /// <summary>Which field is on screen, if any.</summary>
     public WeatherField? Shown
@@ -202,14 +250,11 @@ public sealed class WeatherOverlay : IDisposable
         // Nothing of the weather on screen is nothing to fetch for.
         if (!FetchWhenHidden && Shown is null && Symbols == WeatherSymbolKind.None) return;
 
-        var snapshot = Latest;
-        var (west, south, east, north) = Box(view);
-        var stale = snapshot is null
-                 || DateTimeOffset.UtcNow - snapshot.Taken > MaxAge
-                 || !snapshot.Covers(west, south, east, north);
-
-        if (stale && DateTimeOffset.UtcNow - _lastAttempt >= MinGapBetweenFetches)
-            _ = Fetch(view, CancellationToken.None);
+        if (NeedsFetch(view))
+        {
+            if (DateTimeOffset.UtcNow - _lastAttempt >= MinGapBetweenFetches)
+                _ = Fetch(view, CancellationToken.None);
+        }
         else if (Symbols != WeatherSymbolKind.None
                  && (_symbolsBuiltAt <= 0 || view.MetresPerPixel / _symbolsBuiltAt is > 1.6 or < 0.62))
             RebuildSymbols();
@@ -234,6 +279,15 @@ public sealed class WeatherOverlay : IDisposable
             if (snapshot is null || _disposed) return;
 
             Latest = snapshot;
+            _fetchedSpanLon = snapshot.StepLon * Math.Max(snapshot.Columns - 1, 1);
+
+            // Radar comes from a tile server whose answer moves with the clock, so the layer has
+            // to be told its tiles are a picture of the last scan rather than this one.
+            if (_radarLayer is not null && _radar?.FrameTime is { } frame && frame != _radarFrame)
+            {
+                _radarFrame = frame;
+                _radarLayer.Refresh();
+            }
             // Each field is a different reading of the same fetch, so all of them are refreshed
             // whichever one happens to be on screen: switching between them should not wait for
             // another call, and the engine only draws tiles for the one that is showing.

@@ -2103,7 +2103,9 @@ public sealed class MapSamplePanel
             _map.Engine.InvalidateNow();
             UpdateAttribution();
         }
-        fieldBox.SelectionChanged += (_, _) => { ApplyRealWeather(); _ = realWeather.RefreshAsync(); };
+        // No explicit refresh: Show fetches when what is in hand will not do, and asking
+        // outright on every change of the dropdown spent a call per flick through the list.
+        fieldBox.SelectionChanged += (_, _) => ApplyRealWeather();
         fieldOpacity.PropertyChanged += (_, e) =>
         {
             if (e.Property != RangeBase.ValueProperty) return;

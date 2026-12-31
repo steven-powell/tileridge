@@ -88,6 +88,7 @@ public sealed class TileRidgeEngine : IDisposable
     private readonly RasterLayer _data;
     private MapDataLayer? _activeData;
     private int _dataGeneration = -1;
+    private int _dataVersion = -1;
     private IReadOnlyList<SelectedTile> _selected = [];
     private SelectionKey _selectionKey;
     private bool _hasSelection;
@@ -2181,11 +2182,18 @@ public sealed class TileRidgeEngine : IDisposable
             _activeData = want;
             _data.SetSource(want?.Source);
             _dataGeneration = want?.GridSource?.Generation ?? -1;
+            _dataVersion = want?.Version ?? -1;
             return;
         }
-        if (want?.GridSource is { } grid && grid.Generation != _dataGeneration)
+        // Either the numbers behind a grid layer were replaced, or the holder of any layer at
+        // all said its tiles are out of date - which is the only way a tile server whose answer
+        // moves with the clock, like radar, can be noticed from in here.
+        var gridMoved = want?.GridSource is { } g && g.Generation != _dataGeneration;
+        var versionMoved = want is not null && want.Version != _dataVersion;
+        if (gridMoved || versionMoved)
         {
-            _dataGeneration = grid.Generation;
+            _dataGeneration = want?.GridSource?.Generation ?? -1;
+            _dataVersion = want?.Version ?? -1;
             _data.RequestClear();
             // The textures are only half of it. A tile the loader could not make from the old
             // numbers is remembered as failed, and a failure outlives the tiles it was about -
