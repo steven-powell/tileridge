@@ -5098,8 +5098,11 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
                         + $"top tenth {summer.Top:F1} -> {winter.Top:F1} (x{topRatio:F2}), "
                         + $"bottom tenth {summer.Bottom:F1} -> {winter.Bottom:F1} (x{bottomRatio:F2})");
 
+        // 1.3, not 1.5. Healthy reads 1.69 and the two broken arms read 1.00 and 0.52, so the
+        // gap below is wide and the one above is not; a threshold a sixth under the healthy
+        // value would fail on a bad day without anything being wrong.
         failures += Check("the arctic end of the frame is lit in June and dark in December",
-            topRatio > 1.5,
+            topRatio > 1.3,
             $"the top tenth changed by x{topRatio:F2} between the solstices");
 
         failures += Check("and the other end of the same frame does the opposite",

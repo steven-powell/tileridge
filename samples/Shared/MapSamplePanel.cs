@@ -247,6 +247,16 @@ public sealed class MapSamplePanel
 
     public MapSamplePanel(ITileRidgeView map) => _map = map;
 
+    /// <summary>
+    /// Whether <see cref="Build"/> applies the Medium preset as it finishes. True in the demos,
+    /// so the box at the top of the panel is telling the truth about what is on.
+    ///
+    /// Tests turn it off. Medium ticks World buildings, which goes to OpenFreeMap for its tile
+    /// URL, and a headless test has no business making a network call -- nor any business
+    /// failing when that call does.
+    /// </summary>
+    public bool ApplyStartupPreset { get; set; } = true;
+
     /// <summary>Says when the city is rebuilding, which both building switches cause.</summary>
     private TextBlock? _buildingStatus;
 
@@ -2101,7 +2111,7 @@ public sealed class MapSamplePanel
         // imagery, the relief shading and the camera, and no preset owns any of those. That is
         // not free, though: the sky switch tilts the view up when a person ticks it, which would
         // have thrown away --start's pitch here, so that courtesy stands down under the guard.
-        presetBox.SelectedIndex = 1;
+        if (ApplyStartupPreset) presetBox.SelectedIndex = 1;
 
         // The panel outgrew the window once terrain controls arrived.
         var panelScroll = new ScrollViewer

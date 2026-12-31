@@ -26,6 +26,10 @@ public class SamplePanelTests
     {
         var map = new TileRidgeControl { Width = 800, Height = 600 };
         var panel = new MapSamplePanel(map);
+        // No startup preset: Medium ticks World buildings, which goes to OpenFreeMap for its
+        // tile URL. A headless test should not make a network call, and should certainly not
+        // fail when one does. The tests that are about presets apply one themselves.
+        panel.ApplyStartupPreset = false;
         var root = panel.Build();
         // The drawing controls hang off a flyout, which has no tree until it is opened, so they
         // are mounted beside the panel to be walked. Everything else is in the one column now:
@@ -194,6 +198,51 @@ public class SamplePanelTests
         Assert.True(lights.IsChecked, "High should turn the city lights on");
         Assert.False(sun.IsChecked, "and it must not reach the sun on its way past");
         Assert.Equal(2, presets.SelectedIndex);
+    }
+
+    /// <summary>
+    /// What High actually does to the engine, rather than to the tick boxes.
+    ///
+    /// Every other preset test here asserts that a box is ticked, which says nothing about
+    /// whether the renderer was told. These are the settings that take effect synchronously;
+    /// the three that go through an awaited tile source -- buildings, roads and water -- are
+    /// checked at the switch, because a headless test has no network.
+    /// </summary>
+    [AvaloniaFact]
+    public void High_reaches_the_engine_and_Low_puts_it_back()
+    {
+        var (root, map) = Build();
+        var presets = Walk(root).OfType<ComboBox>()
+            .First(b => b.Items.Count == 4 && (b.Items[0] as string) == "Low");
+        var engine = map.Engine;
+
+        presets.SelectedIndex = 2;              // High
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(engine.Globe.Enabled, "High should curve the ground when zoomed out");
+        Assert.True(engine.Sky.Enabled, "High should draw the atmosphere");
+        Assert.True(engine.Trees.Enabled, "High should plant trees");
+        Assert.True(engine.Roofs.Enabled, "High should pitch the roofs");
+        Assert.True(engine.BuildingColours.Enabled, "High should colour buildings by use");
+        Assert.True(engine.HasNightLights, "High should light the cities on the night side");
+        Assert.Equal(4, engine.Gpu.Multisampling);
+        Assert.Equal(8f, engine.Gpu.Anisotropy, 3);
+        Assert.Equal(1f, engine.Gpu.BuildingFacades, 3);
+        Assert.Equal(1f, engine.Gpu.Reflections, 3);
+
+        presets.SelectedIndex = 0;              // Low
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.False(engine.Globe.Enabled, "Low should leave the ground flat");
+        Assert.False(engine.Sky.Enabled);
+        Assert.False(engine.Trees.Enabled);
+        Assert.False(engine.Roofs.Enabled);
+        Assert.False(engine.BuildingColours.Enabled);
+        Assert.False(engine.HasNightLights);
+        Assert.Equal(0, engine.Gpu.Multisampling);
+        Assert.Equal(1f, engine.Gpu.Anisotropy, 3);
+        Assert.Equal(0f, engine.Gpu.BuildingFacades, 3);
+        Assert.Equal(0f, engine.Gpu.Reflections, 3);
     }
 
     /// <summary>

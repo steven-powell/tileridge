@@ -323,7 +323,9 @@ The vertices sitting on Mercator's edge (`abs(yr) > 3.14059`, a tolerance and no
 equality, since yr is a float built from two values of order 1e7) are pulled onto the axis, which
 turns the top row of quads into a fan. That closes the geometry and leaves the top row of texels
 smeared across the cap, so the fragment shader paints over it: full strength from 86.5 degrees
-inwards, feathering out to 82, three degrees past Mercator's edge and onto real imagery.
+inwards, feathering out to 78 -- seven degrees past Mercator's edge and well onto real imagery.
+A narrower feather was tried and looked like a sticker: a basemap paints open water right up to
+85, so any crisp-edged disc dropped on it reads as a second kind of hole.
 
 `Globe.CapColour` is flat, and has to be. The first version scaled a pale ice towards the
 basemap's own brightness at each pixel, so a dark basemap would not get a glaring white disc --
@@ -435,6 +437,19 @@ usually in a shut half.
   hard-edged shadow rectangles over cities.
 - The WPF panel declares each group where its controls are built, so it sorts the column
   afterwards with `Reorder`; the Avalonia one declares them up front and does not need to.
+
+**A WPF window's constructor has no SynchronizationContext.** WPF installs its
+`DispatcherSynchronizationContext` when the dispatcher starts running, not when a window is
+built, so `SynchronizationContext.Current` is null inside the constructor and an `await` there
+resumes on the thread pool. The world-buildings switch is an async handler that awaits
+OpenFreeMap's tile URL; applying a preset from the constructor ticked it, and the continuation
+set a WPF property from a pool thread -- "the calling thread cannot access this object", before
+the first frame. Ticking it by hand was always fine. Anything the panel does to itself at
+start-up goes in `Loaded`, not in the constructor.
+
+Separately, and not from this work: on this machine the WPF window's client area captures white
+in both `CopyFromScreen` and `PrintWindow` while its title bar captures correctly, at `v0.3.3`
+as much as at HEAD. Whatever that is, it is not new.
 
 ## The browser has one thread, and the frame timings cannot see it
 
