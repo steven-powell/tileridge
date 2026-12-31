@@ -278,6 +278,13 @@ choropleth you have already rendered:
 engine.DataLayers.Add(MapDataLayer.FromTiles("Radar", source));
 ```
 
+A field stops at its own edge: the edge value holds for one post spacing beyond the grid, so the
+border is not ragged, and past that a sample is nothing and the map shows through. So a field
+fetched for one province does not paint the planet with that province's western column.
+
+For tiles that change under you - radar moves on every scan - call `layer.Refresh()`, and the
+engine fetches them again.
+
 Alpha is part of the ramp, not a separate opacity, because the useful fields fade out at one
 end: clear sky has to let the map through. `Lit` decides whether the field is part of the world
 - cloud, which goes dark when the ground does - or a reading drawn over it, which means what its

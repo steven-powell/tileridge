@@ -84,7 +84,14 @@ Notes that have each caused a wasted run:
 | WebGL2 | `src/TileRidge.Web/WebGlDevice.cs` | the same GLSL, GLES profile |
 
 **Adding anything that reaches the GPU is six changes, not one**: the interface, three devices,
-and both copies of the shader. `TileRidge.Core` has no UI dependency and the engine never knows
+and both copies of the shader. **A new raster layer is more than that**: `BeginFrame`, `Trim`,
+the uploaded total, the budget-exhausted redraw beside it, and `TilesInFlight`. The data field
+and the city lights were missing from all five. `BeginFrame` is where a pending clear is acted
+on, so a layer outside it never drops a tile it has been told to drop; `TilesInFlight` is what
+every settle loop in this repository waits on, so a layer outside that one has its tiles still
+in the air when a view is called finished. Measured: a render check photographing 91.73% of a
+half it should have painted entirely, and a live view that came out in rectangles - which
+looked like the basemap having a bad day and was this. `TileRidge.Core` has no UI dependency and the engine never knows
 which device it has — keep it that way.
 
 `tools/TileRidge.VulkanCheck` is the oracle that keeps the backends honest: it renders the same
@@ -240,6 +247,19 @@ as you like.
 coarse-ancestor borrowing, the drape over terrain and the curve onto the globe without a second
 way to draw anything. A tile costs 512 projections rather than 65,536, because longitude depends
 only on the column and latitude only on the row.
+
+**A field has to stop at its own edge.** `ValueGrid` holds its edge value for one post spacing
+and then answers `NaN`, which a ramp draws as nothing. Holding it everywhere - which is how it
+was first written, for the sound reason that a fetched field is always a shade smaller than the
+tiles drawn from it - means a field fetched for one province paints the planet with that
+province's western column. It painted Mount Rainier, two thousand kilometres outside the grid,
+solid magenta, and took four unrelated ray-traced shadow checks down with it in the backend
+comparison.
+
+**A tile layer whose server answers differently over time cannot say so by itself**: the source
+object is the same one and its tiles are still there. `MapDataLayer.Refresh()` is how the holder
+says it and `Version` is what the engine watches, next to the grid's `Generation`. The weather
+overlay calls it when RainViewer's frame time moves.
 
 **Nothing of that is visible in a test of one tile.** A field is one picture cut into tiles, and
 a wrong corner, a flipped row or the same extent for every tile still leaves each tile looking

@@ -81,6 +81,16 @@ export function wireCityLights() {
   };
 }
 
+export function wireRealWeather() {
+  const b = document.getElementById('tileridge-real-weather');
+  if (!b) return;
+  b.onclick = () => {
+    const field = exports?.Program.CycleWeatherField();
+    b.textContent = field && field !== 'none' ? field : 'Weather';
+    b.classList.toggle('on', !!field && field !== 'none');
+  };
+}
+
 export function wireSpin() {
   const b = document.getElementById('tileridge-spin');
   if (!b) return;

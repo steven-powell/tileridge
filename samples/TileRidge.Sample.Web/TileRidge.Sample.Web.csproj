@@ -19,6 +19,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\TileRidge.Web\TileRidge.Web.csproj" />
+    <ProjectReference Include="..\..\src\TileRidge.Weather\TileRidge.Weather.csproj" />
     <PackageReference Include="SkiaSharp.NativeAssets.WebAssembly" Version="4.151.2" />
   </ItemGroup>
 

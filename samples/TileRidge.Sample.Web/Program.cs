@@ -154,6 +154,37 @@ internal static partial class Program
         return on;
     }
 
+    private static TileRidge.Weather.WeatherOverlay? _weather;
+    private static int _weatherField;
+
+    /// <summary>
+    /// Steps through the weather fields: none, cloud, temperature, precipitation, wind, radar.
+    ///
+    /// Here to put a data field in front of WebGL at all. The tile record grew from 24 floats
+    /// to 28 when the field's texture went in, and the browser walks that record at a stride
+    /// written out by hand - so this is also the switch that says whether every tile on the web
+    /// is still being read from the right place.
+    /// </summary>
+    [JSExport]
+    internal static string CycleWeatherField()
+    {
+        if (_view is null) return "none";
+        _weather ??= new TileRidge.Weather.WeatherOverlay(_view.Engine);
+        _weatherField = (_weatherField + 1) % 6;
+        var field = _weatherField switch
+        {
+            1 => TileRidge.Weather.WeatherField.Cloud,
+            2 => TileRidge.Weather.WeatherField.Temperature,
+            3 => TileRidge.Weather.WeatherField.Precipitation,
+            4 => TileRidge.Weather.WeatherField.Wind,
+            5 => TileRidge.Weather.WeatherField.Radar,
+            _ => (TileRidge.Weather.WeatherField?)null,
+        };
+        _weather.Show(field);
+        _view.Engine.InvalidateNow();
+        return field?.ToString() ?? "none";
+    }
+
     [JSExport]
     internal static bool ToggleGlobe()
     {
