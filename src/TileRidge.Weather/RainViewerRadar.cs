@@ -69,19 +69,22 @@ public sealed class RainViewerRadar : ITileByteSource, IDisposable
     public async Task<byte[]?> GetTileAsync(TileInfo tileInfo, CancellationToken cancellationToken)
     {
         var frame = await CurrentFrameAsync(cancellationToken).ConfigureAwait(false);
-        if (frame is null) return null;
+        // Not "no tile here": the list of scans has not been read yet, or could not be. Saying
+        // nothing would have the loader write this tile off for good, so the first view drawn
+        // while the manifest was still in the air would have holes in it for the rest of the
+        // session. An exception with no status is what the loader retries.
+        if (frame is null) throw new HttpRequestException("the list of radar frames is not available yet");
 
         var z = tileInfo.Index.Level;
         var url = $"{frame}/256/{z}/{tileInfo.Index.Col}/{tileInfo.Index.Row}/{ColourScheme}/"
                 + $"{(Smooth ? 1 : 0)}_{(ShowSnow ? 1 : 0)}.png";
-        try
-        {
-            using var response = await _http.GetAsync(url, cancellationToken).ConfigureAwait(false);
-            if (!response.IsSuccessStatusCode) return null;
-            return await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) { throw; }
-        catch (HttpRequestException) { return null; }
+        // Let the status code out rather than answering with nothing. The loader reads nothing
+        // as a tile that does not exist and never asks again, which is right for a 404 and
+        // quite wrong for a rate limit or a server having a bad minute - and it tells those
+        // apart by the exception. EnsureSuccessStatusCode carries the code along.
+        using var response = await _http.GetAsync(url, cancellationToken).ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
     }
 
     private async Task<string?> CurrentFrameAsync(CancellationToken cancellationToken)
