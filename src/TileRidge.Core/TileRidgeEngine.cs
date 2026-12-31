@@ -2637,6 +2637,14 @@ public sealed class TileRidgeEngine : IDisposable
         _base.BeginFrame();
         _overlay.BeginFrame();
         _vector.BeginFrame();
+        // The city lights and the data field belong here too, and the night layer has been
+        // missing since it was added. This is where a layer's pending clear is acted on and
+        // where its texture store's frame counter moves, so a layer left out of it never drops
+        // a tile it has been told to drop and cannot tell a texture used this frame from one
+        // last seen a thousand frames ago. For the data field that was the whole of why a new
+        // grid did not reach the screen: the clear was requested and never performed.
+        _night.BeginFrame();
+        _data.BeginFrame();
         _heights?.BeginFrame();
         if (_heights is not null) _heights.Capacity = _base.Capacity;
 
@@ -2902,6 +2910,8 @@ public sealed class TileRidgeEngine : IDisposable
         _base.Trim();
         _overlay.Trim();
         _vector.Trim();
+        _night.Trim();
+        _data.Trim();
         _heights?.Trim();
 
         return LastFrame = new FrameStats(

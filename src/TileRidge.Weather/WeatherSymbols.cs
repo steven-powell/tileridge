@@ -57,13 +57,38 @@ public static class WeatherSymbols
     /// units. Pass the camera's; a mark sized in metres and left alone would be a dot at one
     /// zoom and cover a country at the next.
     /// </param>
-    public static IEnumerable<IFeature> For(WeatherSnapshot snapshot, WeatherSymbolKind kinds, double metresPerPixel)
+    /// <param name="maxMarks">
+    /// The most posts to put a mark at. The field wants as many readings as the service will
+    /// give; the marks want to be legible, and those are different numbers - a hundred icons
+    /// across a frame touch each other. Posts are skipped evenly in both directions, so what is
+    /// drawn is a coarser lattice of the same readings rather than a crowded corner of them.
+    /// </param>
+    public static IEnumerable<IFeature> For(WeatherSnapshot snapshot, WeatherSymbolKind kinds,
+                                            double metresPerPixel, int maxMarks = 48)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         if (kinds == WeatherSymbolKind.None || metresPerPixel <= 0) yield break;
 
-        foreach (var reading in snapshot.Readings)
+        // How many posts to step over, the same in both directions so the lattice stays square.
+        var stride = 1;
+        if (maxMarks > 0 && snapshot.Readings.Count > maxMarks)
         {
+            var columns = Math.Max(1, snapshot.Columns);
+            var rows = Math.Max(1, snapshot.Rows);
+            while (stride < Math.Max(columns, rows)
+                   && CeilDiv(columns, stride) * CeilDiv(rows, stride) > maxMarks)
+                stride++;
+        }
+
+        for (var index = 0; index < snapshot.Readings.Count; index++)
+        {
+            if (stride > 1)
+            {
+                var column = index % Math.Max(1, snapshot.Columns);
+                var row = index / Math.Max(1, snapshot.Columns);
+                if (column % stride != 0 || row % stride != 0) continue;
+            }
+            var reading = snapshot.Readings[index];
             if (double.IsNaN(reading.TemperatureC)) continue;
             var centre = GeoJson.ToMercator(reading.Lon, reading.Lat);
             double x = centre.X, y = centre.Y;
@@ -91,6 +116,8 @@ public static class WeatherSymbols
             if (lines.Count > 0)
                 yield return Label(x, y - unit * 26, string.Join('\n', lines));
         }
+
+        static int CeilDiv(int a, int b) => (a + b - 1) / b;
     }
 
     /// <summary>A short shaft with a head, pointing the way the wind is going.</summary>
