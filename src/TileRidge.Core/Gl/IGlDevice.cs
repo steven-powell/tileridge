@@ -79,7 +79,7 @@ public readonly record struct TileFrameUniforms(
     /// built from it is open at both ends; the warp closes the geometry and this is the colour
     /// that goes over the join. Appended, like everything above it.
     /// </summary>
-    float PolarR = 0.78f, float PolarG = 0.83f, float PolarB = 0.89f);
+    float PolarR = 0.66f, float PolarG = 0.73f, float PolarB = 0.81f);
 
 /// <summary>
 /// The GL work the map needs, as the engine actually uses it.

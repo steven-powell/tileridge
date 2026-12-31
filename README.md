@@ -176,7 +176,7 @@ Web Mercator stops at 85.051 degrees, so the sphere it builds would be open at b
 caps are closed and painted:
 
 ```csharp
-engine.Globe.CapColour = (0.78f, 0.83f, 0.89f);   // pale ice, the default
+engine.Globe.CapColour = (0.66f, 0.73f, 0.81f);   // pale ice, the default
 ```
 
 ### Day and night

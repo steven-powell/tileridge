@@ -171,7 +171,7 @@ void main()
     if (frame.globe.x > 0.0)
     {
         float sinLat = dot(geo, vec3(0.0, 1.0 / cosh(frame.globe.z), tanh(frame.globe.z)));
-        float cap = smoothstep(0.9903, 0.9981, abs(sinLat)) * frame.globe.x;
+        float cap = smoothstep(0.9781, 0.9981, abs(sinLat)) * frame.globe.x;
         if (cap > 0.0)
         {
             rgb = mix(rgb, frame.polar.rgb, cap);

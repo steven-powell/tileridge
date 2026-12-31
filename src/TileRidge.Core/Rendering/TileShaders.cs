@@ -222,15 +222,16 @@ public static class TileShaders
             // over. So: flat, caller's choice, defaulting to polar ice.
             //
             // Full strength from 86.5 degrees inwards, which covers the whole fan, feathering
-            // out to 82 -- three degrees past Mercator's edge and onto real imagery. Stopping
-            // the feather at the edge instead leaves a disc with a rim, which trades a hole in
-            // the planet for a sticker on it; running it on over the imagery is the soft fade
-            // into haze that an atmosphere would give anyway. Mixed into c.rgb as well as into
+            // out to 78 -- seven degrees past Mercator's edge and well onto real imagery.
+            // Stopping the feather at the edge leaves a disc with a rim, which trades a hole in
+            // the planet for a sticker on it, and even a narrow feather still reads as one
+            // against an ocean a basemap has painted open water right up to 85. The long fade
+            // is the haze an atmosphere would give anyway. Mixed into c.rgb as well as into
             // rgb, so the night tint below carries the cap into darkness with everything else.
             if (uGlobe > 0.0)
             {
                 float sinLat = dot(geo, vec3(0.0, 1.0 / cosh(uGlobeYr), tanh(uGlobeYr)));
-                float cap = smoothstep(0.9903, 0.9981, abs(sinLat)) * uGlobe;
+                float cap = smoothstep(0.9781, 0.9981, abs(sinLat)) * uGlobe;
                 if (cap > 0.0)
                 {
                     rgb = mix(rgb, uPolarCap, cap);

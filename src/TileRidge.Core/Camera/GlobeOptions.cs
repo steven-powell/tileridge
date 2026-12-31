@@ -74,7 +74,7 @@ public sealed class GlobeOptions
     /// on purpose: a colour that followed the imagery underneath would reproduce the very
     /// streaking it exists to cover, which is what the first attempt did.
     /// </summary>
-    public (float R, float G, float B) CapColour { get; set; } = (0.78f, 0.83f, 0.89f);
+    public (float R, float G, float B) CapColour { get; set; } = (0.66f, 0.73f, 0.81f);
 
     /// <summary>
     /// How far the warp has run at a given ground resolution: 0 flat, 1 sphere.
