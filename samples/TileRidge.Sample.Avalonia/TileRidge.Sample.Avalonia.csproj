@@ -11,6 +11,7 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="../../src/TileRidge.Avalonia/TileRidge.Avalonia.csproj" />
+    <ProjectReference Include="../../src/TileRidge.Weather/TileRidge.Weather.csproj" />
   </ItemGroup>
 
   <!-- The baked district of buildings and streets, shared by every sample. -->

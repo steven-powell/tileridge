@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>TileRidge.Weather</RootNamespace>
+    <Description>Real weather for the TileRidge 3D map: cloud, temperature, precipitation and wind as data fields over the ground, from Open-Meteo and RainViewer. Also the worked example of TileRidge's data-layer framework, which takes any numbers you have.</Description>
+    <PackageTags>map;maps;3d;weather;forecast;radar;cloud;temperature;wind;open-meteo;rainviewer;tiles;gis</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TileRidge.Core/TileRidge.Core.csproj" />
+  </ItemGroup>
+</Project>

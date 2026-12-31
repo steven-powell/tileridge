@@ -7,7 +7,9 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
 using TileRidge.Avalonia;
+using TileRidge.Data;
 using TileRidge.Gl;
+using TileRidge.Weather;
 using System.IO;
 using TileRidge.Camera;
 using TileRidge.Scene;
@@ -30,6 +32,7 @@ namespace TileRidge.Samples;
 public sealed class MapSamplePanel
 {
     private readonly ITileRidgeView _map;
+    private WeatherOverlay? _realWeather;
     private bool _loggedDepth;
     private readonly TextBlock _stats = new() { Foreground = Brushes.White, FontFamily = new FontFamily("Consolas"), FontSize = 12 };
     private readonly TextBlock _attribution = new() { Foreground = Brushes.LightGray, FontSize = 10, TextWrapping = TextWrapping.Wrap };
@@ -386,6 +389,7 @@ public sealed class MapSamplePanel
         panel.Group(UiText.CityTitle, UiText.CityTip);
         panel.Group("Trees", UiText.TreesTip);
         panel.Group(UiText.WeatherTitle, UiText.WeatherTip);
+        panel.Group(UiText.RealWeatherTitle, UiText.RealWeatherTip);
         panel.Group(UiText.SkyTitle, UiText.SkyTip);
         panel.Group("Markers & vector layers", UiText.MarkersTip);
         panel.Group(UiText.GpuTitle, UiText.GpuTip);
@@ -656,6 +660,9 @@ public sealed class MapSamplePanel
         // The attribution builder is declared further down, with the basemap table it reads;
         // this is a forward handle so turning the buildings on can refresh the credit line.
         Action? refreshAttribution = null;
+        // Assigned where the weather group is built, which is far below the compass switch that
+        // also needs it. There is one vector slot and two things that want to draw into it.
+        Action? updateVectorSource = null;
         var worldBuildingsLabel = new TextBlock
         {
             Foreground = Brushes.White, FontSize = 11, Margin = new Thickness(0, 0, 0, 4),
@@ -986,8 +993,12 @@ public sealed class MapSamplePanel
             if (vectorCheck.IsChecked != true)
             {
                 engine.ClearVectorSource();
+                if (_compass is not null && _realWeather is { } weather)
+                    foreach (var roseLayer in _compass.Map.Layers.ToList())
+                        weather.Map.Layers.Remove(roseLayer);
                 _compass?.Dispose();
                 _compass = null;
+                updateVectorSource?.Invoke();
                 vectorLabel.Text = "Off. Mapsui styles these; this engine composites them.";
             }
             else
@@ -997,7 +1008,13 @@ public sealed class MapSamplePanel
                 // when it was switched on.
                 _compass?.Dispose();
                 _compass = new TileRidge.Overlays.CompassRoseLayer(engine);
-                engine.SetVectorSource(new TileRidge.Interop.MapsuiVectorSource(_compass.Map));
+                // Into the panel's one Mapsui map rather than a map of its own. There is a
+                // single vector slot, so a rose that replaced the source would take the
+                // weather's icons and arrows off the screen with it.
+                if (_realWeather is { } weather)
+                    foreach (var roseLayer in _compass.Map.Layers.ToList())
+                        weather.Map.Layers.Add(roseLayer);
+                updateVectorSource?.Invoke();
                 vectorLabel.Text =
                     $"On. {_compass.Map.UnsupportedLayers().Count} Mapsui layer(s) drawn by Mapsui.";
             }
@@ -1777,6 +1794,9 @@ public sealed class MapSamplePanel
             // Without this the credit disappeared the moment a fetch switched the streamed
             // buildings off, while the fetched footprints stayed on screen.
             else if (_map.Engine.Scene is not null) parts.Add(OverpassCity.Attribution);
+            // Whoever the field on screen belongs to. From the engine rather than from the
+            // panel's own switches, so a layer an application added itself is credited too.
+            if (_map.Engine.DataAttribution is { Length: > 0 } data) parts.Add(data);
             _attribution.Text = string.Join("  |  ", parts);
         }
         refreshAttribution = UpdateAttribution;
@@ -2018,6 +2038,101 @@ public sealed class MapSamplePanel
         panel.Add(weatherAmountLabel);
         panel.Add(weatherAmount);
         panel.Add(weatherNote);
+
+        // ---- real weather ----------------------------------------------------------
+        //
+        // The data-layer framework with real numbers in it. The fields are the engine's; this
+        // overlay only fetches for the view and keeps them fed.
+        panel.Into(UiText.RealWeatherTitle);
+        var realWeather = new WeatherOverlay(_map.Engine);
+        _realWeather = realWeather;
+
+        // One Mapsui map for the panel, and the vector slot filled only while something is in
+        // it. An empty map still costs a rasterisation for every tile on screen, so leaving it
+        // connected would buy nothing and spend a Skia surface per tile per view.
+        MapsuiVectorSource? vectorSource = null;
+        updateVectorSource = () =>
+        {
+            var wanted = realWeather.Symbols != WeatherSymbolKind.None || _compass is not null;
+            if (wanted) _map.Engine.SetVectorSource(vectorSource ??= new MapsuiVectorSource(realWeather.Map));
+            else _map.Engine.SetVectorSource(null);
+            _map.Engine.InvalidateNow();
+        };
+
+        var fieldBox = new ComboBox { Width = 180, SelectedIndex = 0 };
+        ToolTip.SetTip(fieldBox, UiText.RealWeatherFieldTip);
+        foreach (var name in new[] { "None", "Cloud", "Temperature", "Precipitation", "Wind", "Radar" })
+            fieldBox.Items.Add(name);
+        var weatherNoteLive = Note("Nothing fetched yet. Pick a field, or zoom out to a region.");
+        var fieldOpacityLabel = Note("Strength 100%");
+        var fieldOpacity = new Slider { Minimum = 0.1, Maximum = 1, Value = 1, Width = 180 };
+        ToolTip.SetTip(fieldOpacity, UiText.RealWeatherOpacityTip);
+
+        var symbolRain = new CheckBox { Content = "Rain and snow marks", Foreground = Brushes.White };
+        var symbolAmounts = new CheckBox { Content = "Amounts", Foreground = Brushes.White };
+        var symbolTemp = new CheckBox { Content = "Temperatures", Foreground = Brushes.White };
+        var symbolWind = new CheckBox { Content = "Wind arrows", Foreground = Brushes.White };
+        var symbolWindSpeed = new CheckBox { Content = "Wind speeds", Foreground = Brushes.White };
+        foreach (var box in new[] { symbolRain, symbolAmounts, symbolTemp, symbolWind, symbolWindSpeed })
+            ToolTip.SetTip(box, UiText.RealWeatherSymbolTip);
+
+        void ApplyRealWeather()
+        {
+            realWeather.Show(fieldBox.SelectedIndex switch
+            {
+                1 => WeatherField.Cloud,
+                2 => WeatherField.Temperature,
+                3 => WeatherField.Precipitation,
+                4 => WeatherField.Wind,
+                5 => WeatherField.Radar,
+                _ => null,
+            });
+            foreach (var value in Enum.GetValues<WeatherField>())
+                realWeather.Layer(value).Opacity = (float)fieldOpacity.Value;
+
+            var kinds = WeatherSymbolKind.None;
+            if (symbolRain.IsChecked == true) kinds |= WeatherSymbolKind.Precipitation;
+            if (symbolAmounts.IsChecked == true) kinds |= WeatherSymbolKind.Amounts;
+            if (symbolTemp.IsChecked == true) kinds |= WeatherSymbolKind.Temperature;
+            if (symbolWind.IsChecked == true) kinds |= WeatherSymbolKind.Wind;
+            if (symbolWindSpeed.IsChecked == true) kinds |= WeatherSymbolKind.WindSpeeds;
+            realWeather.Symbols = kinds;
+            updateVectorSource();
+
+            _map.Engine.DataLayers.Invalidate();
+            _map.Engine.InvalidateNow();
+            UpdateAttribution();
+        }
+        fieldBox.SelectionChanged += (_, _) => { ApplyRealWeather(); _ = realWeather.RefreshAsync(); };
+        fieldOpacity.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != RangeBase.ValueProperty) return;
+            fieldOpacityLabel.Text = $"Strength {fieldOpacity.Value:P0}";
+            ApplyRealWeather();
+        };
+        foreach (var box in new[] { symbolRain, symbolAmounts, symbolTemp, symbolWind, symbolWindSpeed })
+            box.IsCheckedChanged += (_, _) => ApplyRealWeather();
+
+        realWeather.Updated += snapshot => Dispatcher.UIThread.Post(() =>
+        {
+            var here = snapshot.Nearest(
+                GeoJson.ToLonLat(_map.Camera.CenterX, _map.Camera.CenterY).Lon,
+                GeoJson.ToLonLat(_map.Camera.CenterX, _map.Camera.CenterY).Lat);
+            weatherNoteLive.Text = $"{snapshot.Readings.Count} readings. Here: {here.TemperatureC:0.#}\u00b0C, "
+                                 + $"cloud {here.CloudCoverPercent:0}%, wind {here.WindSpeedKmh:0} km/h"
+                                 + (here.IsWet ? $", {(here.IsSnow ? "snow" : "rain")}" : "");
+        });
+
+        panel.Add(fieldBox);
+        panel.Add(weatherNoteLive);
+        panel.Add(fieldOpacityLabel);
+        panel.Add(fieldOpacity);
+        panel.Add(symbolRain);
+        panel.Add(symbolAmounts);
+        panel.Add(symbolTemp);
+        panel.Add(symbolWind);
+        panel.Add(symbolWindSpeed);
+        panel.Add(Note("Fields need a regional view: zoom out until the scale is over 400 m/px."));
 
         // ---- sky -------------------------------------------------------------------
         panel.Into(UiText.SkyTitle);

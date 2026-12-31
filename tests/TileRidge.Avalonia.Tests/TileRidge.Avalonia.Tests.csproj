@@ -17,6 +17,7 @@
   </ItemGroup>
   <ItemGroup>
     <!-- The sample panel itself, so the demo UI can be checked without a window. -->
+    <ProjectReference Include="../../src/TileRidge.Weather/TileRidge.Weather.csproj" />
     <Compile Include="../../samples/Shared/UiText.cs" Link="Shared/UiText.cs" />
     <Compile Include="../../samples/Shared/SectionStack.cs" Link="Shared/SectionStack.cs" />
     <Compile Include="../../samples/Shared/MapSamplePanel.cs" Link="Shared/MapSamplePanel.cs" />

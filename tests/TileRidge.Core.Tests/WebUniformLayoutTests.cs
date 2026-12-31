@@ -126,12 +126,14 @@ public class WebUniformLayoutTests
         Assert.Equal(34, FloatIndexOf(new TileFrameUniforms { PolarR = Marker }));
         Assert.Equal(35, FloatIndexOf(new TileFrameUniforms { PolarG = Marker }));
         Assert.Equal(36, FloatIndexOf(new TileFrameUniforms { PolarB = Marker }));
+        Assert.Equal(37, FloatIndexOf(new TileFrameUniforms { DataOpacity = Marker }));
+        Assert.Equal(38, FloatIndexOf(new TileFrameUniforms { DataLit = Marker }));
     }
 
     [Fact]
     public void TheStructsAreTheSizeTheBrowserExpects()
     {
-        Assert.Equal(37 * 4, Unsafe.SizeOf<TileFrameUniforms>());
+        Assert.Equal(39 * 4, Unsafe.SizeOf<TileFrameUniforms>());
         Assert.Equal(42 * 4, Unsafe.SizeOf<SceneFrameUniforms>());
         Assert.Equal(16 * 4, Unsafe.SizeOf<SkyUniforms>());
     }
@@ -142,7 +144,7 @@ public class WebUniformLayoutTests
     /// </summary>
     [Fact]
     public void TheBrowserWalksTheTileRecordsAtTheStrideTheStructHas() =>
-        Assert.Equal(24 * 4, Unsafe.SizeOf<TileDrawRecord>());
+        Assert.Equal(28 * 4, Unsafe.SizeOf<TileDrawRecord>());
 
     [Fact]
     public void TheBrowserReadsTheVectorTextureFromTheSlotTheRecordPutsItIn()
@@ -154,6 +156,15 @@ public class WebUniformLayoutTests
     [Fact]
     public void TheBrowserReadsTheNightTextureFromTheSlotTheRecordPutsItIn() =>
         Assert.Equal(22, FloatIndexOf(new TileDrawRecord { NightU0 = Marker }));
+
+    /// <summary>
+    /// The data field's own slot. Its two frame uniforms were first written in front of the
+    /// polar colour rather than after it, which moved that colour two floats along and would
+    /// have painted the caps with whatever the browser found there.
+    /// </summary>
+    [Fact]
+    public void TheBrowserReadsTheDataTextureFromTheSlotTheRecordPutsItIn() =>
+        Assert.Equal(26, FloatIndexOf(new TileDrawRecord { DataU0 = Marker }));
 
     /// <summary>
     /// How far a reflection off glass is the real sky, which the browser reads. Found by its

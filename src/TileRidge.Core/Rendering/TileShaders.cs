@@ -17,6 +17,7 @@ public static class TileShaders
         uniform vec3 uOverlayUv;      // same, for the overlay texture, which may sit at a different level
         uniform vec3 uVectorUv;       // same, for the Mapsui vector layer
         uniform vec3 uNightUv;        // same, for the city lights, which stop at a far coarser level
+        uniform vec3 uDataUv;         // same, for the data field
         uniform mat4 uViewProj;
         uniform float uUnitsPerMetre; // vertical scale, including Mercator stretch and exaggeration
         uniform float uSkirtDepth;    // metres to drop the skirt ring
@@ -31,6 +32,7 @@ public static class TileShaders
         out vec2 vOverlayUv;
         out vec2 vVectorUv;
         out vec2 vNightUv;
+        out vec2 vDataUv;
         out vec3 vNormal;
         out float vFade;
         out vec3 vWorld;          // map units from the view centre, z up: what a map light is in
@@ -46,6 +48,8 @@ public static class TileShaders
                              uVectorUv.z + (1.0 - aGrid.y) * uVectorUv.x);
             vNightUv = vec2(uNightUv.y + aGrid.x * uNightUv.x,
                             uNightUv.z + (1.0 - aGrid.y) * uNightUv.x);
+            vDataUv = vec2(uDataUv.y + aGrid.x * uDataUv.x,
+                           uDataUv.z + (1.0 - aGrid.y) * uDataUv.x);
             float h = (uBaseHeight + aTerrain.x - aGrid.z * uSkirtDepth) * uUnitsPerMetre;
 
             // Slope in world units per world unit: metres of rise per unit of tile, divided by
@@ -121,6 +125,7 @@ public static class TileShaders
         in vec2 vOverlayUv;
         in vec2 vVectorUv;
         in vec2 vNightUv;
+        in vec2 vDataUv;
         in vec3 vNormal;
         in float vFade;
         in vec3 vWorld;
@@ -135,6 +140,9 @@ public static class TileShaders
         uniform float uDaylight;      // 1 by day, 0 at night
         uniform sampler2D uNight;     // city lights, drawn only where the sun has set
         uniform float uNightOpacity;
+        uniform sampler2D uData;      // the data field: weather, or whatever the caller put there
+        uniform float uDataOpacity;
+        uniform float uDataLit;       // 1 for something really there, 0 for a reading drawn over it
         uniform vec3 uSunGeo;         // the sun, unit length, in the globe normal's own frame
         uniform float uGlobe;         // 0 = the flat plane, 1 = the sphere
         uniform float uGlobeRadius;   // map units, so the geocentric normal can be recovered
@@ -273,6 +281,17 @@ public static class TileShaders
 
             vec4 o = texture(uOverlay, vOverlayUv) * uOverlayOpacity;
             rgb = rgb * (1.0 - o.a) + o.rgb;
+
+            // The data field over the ground and its roads, and under the caller's own
+            // graphics, so a weather icon or a legend drawn through the vector layer lands on
+            // top of the field it is labelling. Premultiplied, like the two either side of it.
+            //
+            // uDataLit decides whether the field is part of the world or a reading drawn over
+            // it. Cloud is really there and goes dark with the ground; a heat map means what
+            // its legend says at midnight as much as at noon. The floor is the same moonlight
+            // the ground gets, so lit cloud at night is dim rather than gone.
+            vec4 d = texture(uData, vDataUv) * uDataOpacity;
+            rgb = rgb * (1.0 - d.a) + d.rgb * mix(1.0, max(day, 0.12), uDataLit);
 
             // Mapsui's vector layers last, so a polygon or a label the caller added sits on top of
             // the road overlay rather than under it. Premultiplied like the overlay, and lit by

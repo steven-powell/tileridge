@@ -5,6 +5,7 @@ using Silk.NET.Windowing;
 using SkiaSharp;
 using TileRidge;
 using TileRidge.Camera;
+using TileRidge.Data;
 using TileRidge.Interop;
 using System.Text;
 using System.Globalization;
@@ -5272,6 +5273,124 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     engine.Globe.Enabled = false;
     engine.TileOptions.MaxLevel = levelWas;
     engine.TerrainOptions.Enabled = globeTerrainWas;
+    (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution,
+        engine.Camera.Pitch, engine.Camera.Bearing, engine.Camera.Projection) = camWas;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+}
+
+// --- a field of data drawn over the ground ---
+//
+// The framework the weather is built on, checked without the weather: a grid of numbers this
+// file makes up, so the check needs no network and cannot drift with the forecast.
+//
+// The field is deliberately one-sided - opaque over the west of its ground, nothing at all over
+// the east - because the two halves check different things in one frame. The west says the
+// numbers reached the screen; the east says a value of nothing really is nothing, which is what
+// lets a map be read through a cloud field. A field that painted everything would pass a
+// "something changed" check just as well.
+{
+    var camWas = (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution,
+                  engine.Camera.Pitch, engine.Camera.Bearing, engine.Camera.Projection);
+    var dataTerrainWas = engine.TerrainOptions.Enabled;
+
+    Console.WriteLine();
+    Console.WriteLine("--- a field of data over the ground ---");
+
+    var centre = ToMercator(-79.0, 44.0);
+    engine.Camera.CenterX = centre.X;
+    engine.Camera.CenterY = centre.Y;
+    engine.Camera.Resolution = 3000;        // a regional view, where a model field belongs
+    engine.Camera.Pitch = 0;
+    engine.Camera.Bearing = 0;
+    engine.Camera.Projection = ProjectionMode.Perspective;
+    engine.TerrainOptions.Enabled = false;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+
+    var withoutField = Path.Combine(outDir, "data-field-off.png");
+    SavePng(gl, width, height, withoutField);
+
+    // Opaque magenta at and below 0, nothing at and above 1: a step, so the halves are crisp
+    // and a smear would show as a band between them rather than hiding.
+    var ramp = new ColourRamp(
+        (0.0, 1f, 0f, 1f, 1f),
+        (1.0, 1f, 0f, 1f, 0f));
+    // Four posts across, two down. Column 0 and 1 are the painted half, 2 and 3 the clear one.
+    var grid = new ValueGrid(-100, 30, 14.0, 20.0, 4, 2,
+        new double[] { 0, 0, 1, 1,
+                       0, 0, 1, 1 });
+    var field = MapDataLayer.FromGrid("check", ramp, grid);
+    field.Attribution = "a grid this check invented";
+    engine.DataLayers.Add(field);
+
+    // Registered but not shown: nothing may change yet, or the layer would be drawing itself
+    // into the frame the comparison treats as "before".
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var registered = Path.Combine(outDir, "data-field-registered.png");
+    SavePng(gl, width, height, registered);
+
+    engine.DataLayers.Show("check");
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var shown = Path.Combine(outDir, "data-field-on.png");
+    SavePng(gl, width, height, shown);
+
+    var idleChange = ChangedFraction(registered, withoutField);
+    var westChange = ChangedFractionInRegion(shown, withoutField, 0.02, 0.40);
+    var eastChange = ChangedFractionInRegion(shown, withoutField, 0.60, 0.98);
+
+    // What colour the painted half actually went, which says the ramp arrived rather than some
+    // other colour: a magenta field has to read magenta.
+    static (double R, double G, double B) MeanIn(string path, double lo, double hi)
+    {
+        using var bmp = SKBitmap.Decode(path);
+        if (bmp is null) return (0, 0, 0);
+        double r = 0, g = 0, b = 0;
+        long n = 0;
+        var from = (int)(bmp.Width * lo);
+        var to = (int)(bmp.Width * hi);
+        for (var y = 0; y < bmp.Height; y++)
+            for (var x = from; x < to; x++)
+            {
+                var c = bmp.GetPixel(x, y);
+                r += c.Red; g += c.Green; b += c.Blue; n++;
+            }
+        return n == 0 ? (0, 0, 0) : (r / n, g / n, b / n);
+    }
+    var (wr, wg, wb) = MeanIn(shown, 0.02, 0.40);
+
+    Console.WriteLine($"  registered but hidden: {idleChange:P2} of the frame moved");
+    Console.WriteLine($"  shown: west {westChange:P2}, east {eastChange:P2}, "
+                      + $"west mean rgb {wr:F0},{wg:F0},{wb:F0}");
+
+    failures += Check("a registered field that is not shown draws nothing",
+        idleChange < 0.01, $"{idleChange:P2} of the frame changed when nothing was shown");
+
+    failures += Check("the half of the field with numbers in it is drawn",
+        westChange > 0.80, $"only {westChange:P2} of the painted half changed");
+
+    failures += Check("and it is drawn in the colour its ramp gives",
+        wr > 150 && wb > 150 && wg < wr * 0.6,
+        $"the painted half reads {wr:F0},{wg:F0},{wb:F0}, and a magenta field should be high red and blue");
+
+    failures += Check("the half the ramp makes transparent leaves the map alone",
+        eastChange < 0.02, $"{eastChange:P2} of the clear half changed, and it should be untouched");
+
+    // And it goes away again, which is what a switch in a panel does.
+    engine.DataLayers.Show(null);
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var hidden = Path.Combine(outDir, "data-field-hidden.png");
+    SavePng(gl, width, height, hidden);
+    var afterHiding = ChangedFraction(hidden, withoutField);
+    Console.WriteLine($"  hidden again: {afterHiding:P2} of the frame differs from before it existed");
+    failures += Check("hiding the field puts the map back",
+        afterHiding < 0.01, $"{afterHiding:P2} of the frame is still changed");
+
+    engine.DataLayers.Remove("check");
+    engine.TerrainOptions.Enabled = dataTerrainWas;
     (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution,
         engine.Camera.Pitch, engine.Camera.Bearing, engine.Camera.Projection) = camWas;
     Volatile.Write(ref dirty, true);

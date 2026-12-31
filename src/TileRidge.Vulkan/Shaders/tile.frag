@@ -12,6 +12,7 @@ layout(location = 3) in float vFade;
 layout(location = 4) in vec3 vWorld;
 layout(location = 5) in vec2 vVectorUv;
 layout(location = 6) in vec2 vNightUv;
+layout(location = 7) in vec2 vDataUv;
 
 layout(set = 0, binding = 0) uniform TileFrame {
     mat4 viewProj;
@@ -22,6 +23,7 @@ layout(set = 0, binding = 0) uniform TileFrame {
     vec4 globe;        // x = blend, y = radius in map units, z = centre y over R, w = 1/R
     vec4 sun;          // xyz = the sun, unclamped, in the tangent frame; w = city-lights opacity
     vec4 polar;        // rgb = what the hole at each pole is filled with
+    vec4 data;         // x = data-field opacity, y = whether it takes the light
 } frame;
 
 // Pushed per tile rather than allocated per tile: the textures change on every draw and a
@@ -87,6 +89,7 @@ layout(set = 1, binding = 0) uniform sampler2D uTexture;
 layout(set = 1, binding = 1) uniform sampler2D uOverlay;
 layout(set = 1, binding = 2) uniform sampler2D uVector;
 layout(set = 1, binding = 3) uniform sampler2D uNight;
+layout(set = 1, binding = 4) uniform sampler2D uData;
 
 // Returns 1 where the sun reaches this point and 1 - strength where something stands in the way.
 float sunlight(vec3 n)
@@ -208,6 +211,13 @@ void main()
     // overlay is premultiplied, so fading it scales colour and coverage together.
     vec4 o = texture(uOverlay, vOverlayUv) * frame.fade.w;
     rgb = rgb * (1.0 - o.a) + o.rgb;
+
+    // The data field over the ground and its roads, under the caller's own graphics, so a
+    // weather icon drawn through the vector layer lands on top of the field it labels.
+    // frame.data.y decides whether the field is part of the world - cloud, which goes dark with
+    // the ground - or a reading drawn over it, which means what its legend says at any hour.
+    vec4 d = texture(uData, vDataUv) * frame.data.x;
+    rgb = rgb * (1.0 - d.a) + d.rgb * mix(1.0, max(day, 0.12), frame.data.y);
 
     // Mapsui's vector layers last, so the caller's own graphics sit on top of the road overlay.
     // Lit by neither the hillshade nor the night tint: they are not ground.

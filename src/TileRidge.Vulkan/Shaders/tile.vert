@@ -15,9 +15,10 @@ layout(set = 0, binding = 0) uniform TileFrame {
     vec4 globe;        // x = blend, y = radius in map units, z = centre y over R, w = 1/R
     vec4 sun;          // declared only to reach what follows it; the fragment stage reads it
     vec4 polar;        // likewise
+    vec4 data;         // x = data-field opacity, y = whether it takes the light
 } frame;
 
-// 96 bytes, which fits the 128 every Vulkan implementation guarantees.
+// 112 bytes, which fits the 128 every Vulkan implementation guarantees.
 layout(push_constant) uniform TilePush {
     vec4 rect;         // xy = origin, zw = size, relative to the render origin
     vec4 colorUv;      // x = scale, yz = offset
@@ -25,6 +26,7 @@ layout(push_constant) uniform TilePush {
     vec4 params;       // x = units per metre, y = skirt depth, z = base height
     vec4 vectorUv;     // Mapsui's vector layer, on the same terms as the overlay
     vec4 nightUv;      // the city lights, likewise; they stop at a far coarser level
+    vec4 dataUv;       // the data field, likewise
 } tile;
 
 layout(location = 0) out vec2 vUv;
@@ -34,6 +36,7 @@ layout(location = 3) out float vFade;
 layout(location = 4) out vec3 vWorld;      // render-origin space, where a shadow ray starts
 layout(location = 5) out vec2 vVectorUv;
 layout(location = 6) out vec2 vNightUv;
+layout(location = 7) out vec2 vDataUv;
 
 void main()
 {
@@ -47,6 +50,8 @@ void main()
                      tile.vectorUv.z + (1.0 - aGrid.y) * tile.vectorUv.x);
     vNightUv = vec2(tile.nightUv.y + aGrid.x * tile.nightUv.x,
                     tile.nightUv.z + (1.0 - aGrid.y) * tile.nightUv.x);
+    vDataUv = vec2(tile.dataUv.y + aGrid.x * tile.dataUv.x,
+                   tile.dataUv.z + (1.0 - aGrid.y) * tile.dataUv.x);
     float h = (tile.params.z + aTerrain.x - aGrid.z * tile.params.y) * tile.params.x;
 
     vec2 slope = aTerrain.yz * tile.params.x / max(tile.rect.zw, vec2(1e-6));

@@ -29,6 +29,8 @@ public struct TileDrawRecord
     public float VectorScale, VectorU0, VectorV0;
     public uint Night;                // city-lights texture handle, 0 for none
     public float NightScale, NightU0, NightV0;
+    public uint Data;                 // data-field texture handle, 0 for none
+    public float DataScale, DataU0, DataV0;
 }
 
 /// <summary>State shared by every tile in a frame, so it is set once rather than per tile.</summary>
@@ -79,7 +81,23 @@ public readonly record struct TileFrameUniforms(
     /// built from it is open at both ends; the warp closes the geometry and this is the colour
     /// that goes over the join. Appended, like everything above it.
     /// </summary>
-    float PolarR = 0.66f, float PolarG = 0.73f, float PolarB = 0.81f);
+    float PolarR = 0.66f, float PolarG = 0.73f, float PolarB = 0.81f,
+    /// <summary>
+    /// Opacity of the data field - weather, or whatever a caller has put there.
+    ///
+    /// Last, like everything added before it, and for the reason <c>Daylight</c> gives: the
+    /// browser reads this record as a flat run of floats indexed by hand, so a field inserted
+    /// anywhere but the end silently shifts every one after it. Putting these two in front of
+    /// the polar colour moved it from index 34 to 36 and turned the caps black, which is how
+    /// this comment comes to be here.
+    /// </summary>
+    float DataOpacity = 0f,
+    /// <summary>
+    /// Whether the data field takes the light: 1 for something that is really there and should
+    /// go dark at night, like cloud; 0 for a reading drawn over the map, like a heat map or a
+    /// choropleth, whose colours mean what the legend says whatever the hour.
+    /// </summary>
+    float DataLit = 0f);
 
 /// <summary>
 /// The GL work the map needs, as the engine actually uses it.

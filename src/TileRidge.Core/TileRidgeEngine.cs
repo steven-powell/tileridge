@@ -2,6 +2,7 @@ using BruTile;
 using Mapsui;
 using Silk.NET.OpenGL;
 using TileRidge.Camera;
+using TileRidge.Data;
 using TileRidge.Gl;
 using TileRidge.Rendering;
 using TileRidge.ModelFiles;
@@ -84,6 +85,9 @@ public sealed class TileRidgeEngine : IDisposable
     private readonly RasterLayer _overlay;
     private readonly RasterLayer _vector;
     private readonly RasterLayer _night;
+    private readonly RasterLayer _data;
+    private MapDataLayer? _activeData;
+    private int _dataGeneration = -1;
     private IReadOnlyList<SelectedTile> _selected = [];
     private SelectionKey _selectionKey;
     private bool _hasSelection;
@@ -107,6 +111,14 @@ public sealed class TileRidgeEngine : IDisposable
 
     /// <summary>Whether the ground curves onto a globe when the camera pulls back. Off by default.</summary>
     public GlobeOptions Globe { get; } = new();
+
+    /// <summary>
+    /// Fields of data drawn over the map: weather, or anything else with a value everywhere.
+    ///
+    /// <para>Register as many as you like and show one. See <see cref="DataLayerCollection"/>
+    /// for why one, and <see cref="MapDataLayer"/> for the two ways to build them.</para>
+    /// </summary>
+    public DataLayerCollection DataLayers { get; } = new();
 
     /// <summary>
     /// Whether the last frame actually drew a sky. Not the same as <c>Sky.Enabled</c>: the pass
@@ -580,6 +592,11 @@ public sealed class TileRidgeEngine : IDisposable
         // 8 -- the whole world at that level is a few hundred tiles, and at any deeper zoom every
         // key clamps to the same handful.
         _night = new RasterLayer(ImageTileDecoder.Decode, OnTileReady) { Capacity = 96 };
+        // One raster layer for whichever data field is on screen. The decoder takes either a
+        // PNG from a weather service or pixels a grid rendered here, so switching between the
+        // two kinds needs no rebuilding.
+        _data = new RasterLayer(GridFieldSource.Decode, OnTileReady) { Capacity = 160 };
+        DataLayers.Changed = () => { _activeData = null; InvalidateRequested?.Invoke(); };
         _vector = new RasterLayer(ImageTileDecoder.DecodePremultiplied, OnTileReady)
         {
             Capacity = 128,
@@ -1839,6 +1856,7 @@ public sealed class TileRidgeEngine : IDisposable
         _overlay.InitializeGl(device);
         _vector.InitializeGl(device);
         _night.InitializeGl(device);
+        _data.InitializeGl(device);
         _heights = new TileHeightBuffers(device, TextureCacheSize);
         // The palette lives on the device, so a new one has not been told it.
         _palettePending = true;
@@ -1878,6 +1896,7 @@ public sealed class TileRidgeEngine : IDisposable
         _overlay.Forget();
         _vector.Forget();
         _night.Forget();
+        _data.Forget();
         _heights?.Forget();
         _device?.Forget();
         _heights = null;
@@ -1915,6 +1934,7 @@ public sealed class TileRidgeEngine : IDisposable
         _overlay.ShutdownGl();
         _vector.ShutdownGl();
         _night.ShutdownGl();
+        _data.ShutdownGl();
         _heights?.Dispose();
         _device?.Dispose();
         _heights = null;
@@ -2131,6 +2151,39 @@ public sealed class TileRidgeEngine : IDisposable
     // The camera computes this itself, from the same GlobeOptions, so that geometry taken
     // between frames cannot disagree with the frame about how round the ground is.
     private double GlobeBlendNow() => Camera.GlobeBlend;
+
+    /// <summary>Whoever the data on screen belongs to, so an application can credit them.</summary>
+    public string? DataAttribution => _activeData?.Attribution;
+
+    /// <summary>The data field being drawn right now, or null. Read-only; use <c>DataLayers</c>.</summary>
+    public MapDataLayer? ActiveDataLayer => _activeData;
+
+    /// <summary>
+    /// Settles which registered field belongs on screen and points the raster layer at it.
+    ///
+    /// <para>Two things can change: which layer applies, and - for a layer drawn from numbers -
+    /// the numbers themselves. The first swaps the source, which drops the old tiles with it.
+    /// The second cannot, because the source object is the same one: a new forecast would
+    /// otherwise reach the screen only where the camera happened to move, with yesterday's
+    /// weather left wherever it did not. <see cref="GridFieldSource.Generation"/> is what makes
+    /// that visible from here, and clearing the layer is what acts on it.</para>
+    /// </summary>
+    private void UpdateDataLayer()
+    {
+        var want = DataLayers.ActiveAt(Camera.GroundResolution);
+        if (!ReferenceEquals(want, _activeData))
+        {
+            _activeData = want;
+            _data.SetSource(want?.Source);
+            _dataGeneration = want?.GridSource?.Generation ?? -1;
+            return;
+        }
+        if (want?.GridSource is { } grid && grid.Generation != _dataGeneration)
+        {
+            _dataGeneration = grid.Generation;
+            _data.RequestClear();
+        }
+    }
 
     private int DrawSky(IGlDevice device)
     {
@@ -2524,6 +2577,11 @@ public sealed class TileRidgeEngine : IDisposable
         // sky ran a frame behind the ground it sits over, which a fast clock makes visible.
         ApplySun();
 
+        // Which data field is on screen, before anything asks for tiles: the answer depends on
+        // the resolution, so it has to be settled after the camera has been sized and before the
+        // coverage request that will fetch for it.
+        UpdateDataLayer();
+
         // Render into the framebuffer the host owns, which is not necessarily 0.
         var (r, g, b, a) = BackgroundColor;
         device.BeginFrame(framebuffer, pixelWidth, pixelHeight, r, g, b, a);
@@ -2561,7 +2619,7 @@ public sealed class TileRidgeEngine : IDisposable
             var budgetMb = freeMb * Math.Clamp(Gpu.VideoMemoryBudgetFraction, 0.05, 0.9);
             // Split when an overlay is loaded, because both caches hold tiles of the same size
             // and spending the whole budget twice is how a budget stops being one.
-            var shares = 1 + (_overlay.HasSource ? 1 : 0) + (_night.HasSource ? 1 : 0);
+            var shares = 1 + (_overlay.HasSource ? 1 : 0) + (_night.HasSource ? 1 : 0) + (_data.HasSource ? 1 : 0);
             var affordable = (int)(budgetMb * TilesPerMegabyte / shares);
             baseCeiling = Math.Max(baseCeiling, affordable);
             overlayCeiling = Math.Max(overlayCeiling, affordable);
@@ -2617,6 +2675,7 @@ public sealed class TileRidgeEngine : IDisposable
         int uploadedOverlay = _overlay.Upload(MaxUploadsPerFrame);
         int uploadedVector = _vector.Upload(MaxUploadsPerFrame);
         int uploadedNight = _night.Upload(MaxUploadsPerFrame);
+        int uploadedData = _data.Upload(MaxUploadsPerFrame);
         int uploaded = uploadedBase + uploadedOverlay + uploadedVector + uploadedNight;
         if (uploadedBase >= MaxUploadsPerFrame || uploadedOverlay >= MaxUploadsPerFrame
             || uploadedVector >= MaxUploadsPerFrame || uploadedNight >= MaxUploadsPerFrame)
@@ -2662,6 +2721,14 @@ public sealed class TileRidgeEngine : IDisposable
             _night.RequestCoverage(_selected, wantedNight);
             _night.CancelExcept(wantedNight);
         }
+        // The data field, whichever one is on screen. Its tiles come and go with the layer, so
+        // the request goes out only while one is active and in its band.
+        if (_data.HasSource)
+        {
+            var wantedData = new HashSet<TileKey>(_selected.Count);
+            _data.RequestCoverage(_selected, wantedData);
+            _data.CancelExcept(wantedData);
+        }
         var requestMs = phase.Elapsed.TotalMilliseconds; phase.Restart();
 
         // Build the draw list. Every tile draws its own extent; a tile still waiting for its own
@@ -2698,6 +2765,12 @@ public sealed class TileRidgeEngine : IDisposable
             uint nightTex = 0;
             float niScale = 1f, niU0 = 0f, niV0 = 0f;
             if (_night.HasSource) _night.TryResolve(tile.Key, out nightTex, out niScale, out niU0, out niV0);
+
+            // And the data field, on the same terms as the cities: a grid-drawn field stops at
+            // a coarse level and every tile below it borrows the same texture.
+            uint dataTex = 0;
+            float daScale = 1f, daU0 = 0f, daV0 = 0f;
+            if (_data.HasSource) _data.TryResolve(tile.Key, out dataTex, out daScale, out daU0, out daV0);
 
             uint heightBuffer = 0;
             float skirt = 0f;
@@ -2758,6 +2831,8 @@ public sealed class TileRidgeEngine : IDisposable
                 VectorScale = vecScale, VectorU0 = vecU0, VectorV0 = vecV0,
                 Night = nightTex,
                 NightScale = niScale, NightU0 = niU0, NightV0 = niV0,
+                Data = dataTex,
+                DataScale = daScale, DataU0 = daU0, DataV0 = daV0,
             });
         }
 
@@ -2799,6 +2874,8 @@ public sealed class TileRidgeEngine : IDisposable
             // ground that is already drawn in detail. Full strength at 1:1 and above, gone by
             // four times magnification.
             NightOpacity: _night.HasSource ? _night.Opacity * NightLightsFade() : 0f,
+            DataOpacity: _activeData is null ? 0f : _activeData.Opacity,
+            DataLit: _activeData is { Lit: true } ? 1f : 0f,
             PolarR: Globe.CapColour.R, PolarG: Globe.CapColour.G, PolarB: Globe.CapColour.B);
         var drawn = device.DrawTiles(frameUniforms, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(draws));
         var drawMs = phase.Elapsed.TotalMilliseconds; phase.Restart();

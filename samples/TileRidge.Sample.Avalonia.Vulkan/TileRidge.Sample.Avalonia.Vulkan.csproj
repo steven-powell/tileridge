@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/TileRidge.Avalonia.Vulkan/TileRidge.Avalonia.Vulkan.csproj" />
     <ProjectReference Include="../../src/TileRidge.Avalonia/TileRidge.Avalonia.csproj" />
+    <ProjectReference Include="../../src/TileRidge.Weather/TileRidge.Weather.csproj" />
     <Compile Include="../Shared/*.cs" Link="Shared/%(Filename)%(Extension)" />
     <Content Include="..\Shared\cities\*.json" Link="cities\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

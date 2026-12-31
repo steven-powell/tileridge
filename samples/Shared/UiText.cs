@@ -19,6 +19,17 @@ public static class UiText
     public const string GoToTip =
         "Type a few letters of a town or city anywhere in the world, or pick one of the landmarks.";
 
+    public const string RealWeatherTitle = "Real weather";
+    public const string RealWeatherTip =
+        "Live weather over the map, from Open-Meteo and RainViewer. The fields are drawn at a "
+        + "regional view and above, where a forecast model has something to say.";
+    public const string RealWeatherFieldTip =
+        "Which reading is painted over the ground. Radar is what is actually falling; the rest "
+        + "are the forecast model's.";
+    public const string RealWeatherSymbolTip =
+        "Marks at each post of the grid the readings were fetched on.";
+    public const string RealWeatherOpacityTip = "How strongly the field is painted over the map.";
+
     public const string PresetTitle = "Presets";
     public const string PresetTip =
         "Sets most of this panel at once. Low is bare terrain for a slow machine, Medium is the "
