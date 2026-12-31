@@ -4859,6 +4859,258 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     failures += Check("the planet is round rather than an ellipse",
         Math.Abs(onAspect - 1.0) < 0.04, $"height over width {onAspect:F3}");
 
+    // --- the hole at the pole ---
+    //
+    // Web Mercator stops at 85.051 degrees, so a sphere built from its tiles is open at both
+    // ends. Colour cannot find that hole: there is no back-face culling, so what shows through
+    // it is the INSIDE of the far hemisphere, in ordinary map colours. An instrument that
+    // looked for background reported exactly the same count with the fix deleted as with it in,
+    // because it was reading dark ocean elsewhere on the planet and never saw the pole at all.
+    //
+    // Depth does see it. Through a closed cap the nearest surface is the cap, a touch nearer
+    // than the ground a little way off it; through a hole it is the far side of the globe, most
+    // of a diameter further away. Measured: a gap of +0.001773 with the fix removed against
+    // -0.000024 with it in, and the sign matters -- the apex of a cap IS nearer than a ring
+    // drawn around it.
+    unsafe float[] GlobeDepth()
+    {
+        engine.RenderFrame(0, width, height, 1.0, 1.0 / 60);
+        gl.Finish();
+        var buf = new float[width * height];
+        fixed (float* q = buf)
+            gl.ReadPixels(0, 0, (uint)width, (uint)height, PixelFormat.DepthComponent, PixelType.Float, q);
+        return buf;
+    }
+
+    foreach (var (poleName, poleLat) in new[] { ("north", 70.0), ("south", -70.0) })
+    {
+        var at = ToMercator(0, poleLat);
+        engine.Camera.CenterX = at.X;
+        engine.Camera.CenterY = at.Y;
+        var r = 6378137.0 * MercatorElevation.UnitsPerMetre(engine.Camera.CenterY);
+        engine.Camera.Resolution = 2 * r / (height * 0.8);
+        engine.TileOptions.MaxLevel = null;
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+
+        // Where the pole lands on screen: the warp builds in the view centre's tangent frame,
+        // and the pole's own normal there is (0, cos, sin) of that latitude, signed by hemisphere.
+        var yr = engine.Camera.CenterY / 6378137.0;
+        var sign = poleLat > 0 ? 1.0 : -1.0;
+        var nrm = new System.Numerics.Vector3(0f, (float)(1.0 / Math.Cosh(yr) * sign), (float)(Math.Tanh(yr) * sign));
+        var world = new System.Numerics.Vector3((float)(r * nrm.X), (float)(r * nrm.Y), (float)(r * (nrm.Z - 1)));
+        var clip = System.Numerics.Vector4.Transform(new System.Numerics.Vector4(world, 1f),
+                                     engine.Camera.GetViewProjection((engine.Camera.CenterX, engine.Camera.CenterY)));
+        var poleX = (int)((clip.X / clip.W * 0.5 + 0.5) * width);
+        var poleY = (int)((clip.Y / clip.W * 0.5 + 0.5) * height);
+
+        var depth = GlobeDepth();
+        float DepthAt(int x, int y) => (uint)x < width && (uint)y < height ? depth[y * width + x] : 1f;
+
+        float deepest = 0;
+        for (var dy = -6; dy <= 6; dy++)
+            for (var dx = -6; dx <= 6; dx++)
+                deepest = Math.Max(deepest, DepthAt(poleX + dx, poleY + dy));
+        var ring = new List<float>();
+        for (var a = 0; a < 360; a += 10)
+            ring.Add(DepthAt(poleX + (int)(70 * Math.Cos(a * Math.PI / 180)),
+                             poleY + (int)(70 * Math.Sin(a * Math.PI / 180))));
+        ring.Sort();
+        var ringDepth = ring[ring.Count / 2];
+        var gap = deepest - ringDepth;
+
+        Console.WriteLine($"  {poleName} pole at ({poleX},{poleY}): depth {deepest:F6}, "
+                        + $"ring {ringDepth:F6}, gap {gap:+0.000000;-0.000000}");
+
+        // The pole must be on screen at all, or the check above is reading empty frame.
+        failures += Check($"the {poleName} pole is in the frame it is being measured in",
+            poleX > 60 && poleX < width - 60 && poleY > 60 && poleY < height - 60 && ringDepth < 0.9999,
+            $"pole at ({poleX},{poleY}) with the ground around it at depth {ringDepth:F6}");
+
+        failures += Check($"the {poleName} pole is closed rather than open to the far side",
+            gap < 0.0005, $"the surface at the pole is {gap:F6} deeper than the ground 70px away");
+    }
+
+    // --- the terminator ---
+    //
+    // A whole-frame mean cannot check this, and it is worth being clear why, because three
+    // earlier versions of this check were means.
+    //
+    // The view centre's own normal is (0,0,1), so a mean over the disc is dominated by the UP
+    // component of the sun and barely sees the other two. The one daylight value the flat map
+    // uses -- which is exactly what this feature replaced -- passes a mean test perfectly, and
+    // so does a terminator with its east or its north sign reversed. What distinguishes them is
+    // WHERE on the disc the light is, so both checks below compare one part of the frame
+    // against another in the same frame.
+    //
+    // Masked by depth, not by colour: at night the dark side of the planet and the space around
+    // it are the same near-black, so a background test throws away the very pixels being
+    // checked. That fault read 212 against 174 and looked like a terminator barely working.
+    {
+        var sunWas = engine.Sun.Enabled;
+        var scaleWas = engine.Sun.TimeScale;
+
+        unsafe (double Left, double Right, double Top, double Bottom, int Pixels) Quarters(string name)
+        {
+            Volatile.Write(ref dirty, true);
+            SettleFully();
+
+            var z = new float[width * height];
+            fixed (float* q = z)
+                gl.ReadPixels(0, 0, (uint)width, (uint)height, PixelFormat.DepthComponent,
+                              PixelType.Float, q);
+
+            var path = Path.Combine(outDir, name + ".png");
+            SavePng(gl, width, height, path);
+            using var bmp = SKBitmap.Decode(path);
+            if (bmp is null) return (-1, -1, -1, -1, 0);
+
+            // Where the planet is, before anything is banded. The bands are measured against
+            // the DISC, not the frame: at this framing the limb lands at about 0.31 of the frame
+            // height rather than the 0.4 the arithmetic suggests, and bands taken as a fraction
+            // of the frame fell outside the planet entirely and read zero pixels at both ends.
+            var discLow = bmp.Height; var discHigh = -1;
+            for (var y = 0; y < bmp.Height; y++)
+                for (var x = 0; x < bmp.Width; x++)
+                    if (z[(height - 1 - y) * width + x] < 0.99999f)
+                    {
+                        if (y < discLow) discLow = y;
+                        if (y > discHigh) discHigh = y;
+                        break;
+                    }
+            var span = Math.Max(discHigh - discLow, 1);
+            // The outer tenth at each end. What tells north from south at local midnight is the
+            // midnight sun, which lives above the arctic circle -- from the equator that is the
+            // outermost few percent of the disc, and a wider band drowns it in the dark middle
+            // latitudes beside it.
+            var topTo = discLow + span / 10;
+            var bottomFrom = discHigh - span / 10;
+
+            double[] sum = new double[4];
+            int[] n = new int[4];
+            for (var y = 0; y < bmp.Height; y++)
+                for (var x = 0; x < bmp.Width; x++)
+                {
+                    // SavePng flips to a top-left origin; the depth buffer is bottom-left.
+                    if (z[(height - 1 - y) * width + x] >= 0.99999f) continue;
+                    var c = bmp.GetPixel(x, y);
+                    var lum = (c.Red * 299 + c.Green * 587 + c.Blue * 114) / 1000.0;
+                    var half = x < bmp.Width / 2 ? 0 : 1;
+                    sum[half] += lum; n[half]++;
+                    var band = y <= topTo ? 2 : y >= bottomFrom ? 3 : -1;
+                    if (band >= 0) { sum[band] += lum; n[band]++; }
+                }
+            // Printed because a band with nothing in it is how this check last went wrong, and
+            // a mean of -1 reads like a number until someone looks.
+            Console.WriteLine($"   {name}: {n[0] + n[1]} px of planet in rows {discLow}..{discHigh}, "
+                            + $"top band {n[2]} px, bottom band {n[3]} px");
+            return (n[0] > 0 ? sum[0] / n[0] : -1, n[1] > 0 ? sum[1] / n[1] : -1,
+                    n[2] > 0 ? sum[2] / n[2] : -1, n[3] > 0 ? sum[3] / n[3] : -1,
+                    n[0] + n[1]);
+        }
+
+        // Where the sun is overhead, from the library's own solar model: the shader has to agree
+        // with the model the hillshade already uses, so that is what to compare it against.
+        static (double Lon, double Lat) Subsolar(DateTimeOffset utc)
+        {
+            double bestLon = 0, bestLat = 0, best = -999;
+            for (double lat = -89; lat <= 89; lat += 1)
+                for (double lon = -180; lon < 180; lon += 1)
+                {
+                    var a = TileRidge.Sun.SolarPosition.At(utc, lat, lon).AltitudeDegrees;
+                    if (a > best) { best = a; bestLat = lat; bestLon = lon; }
+                }
+            return (bestLon, bestLat);
+        }
+
+        void Frame(double lon, double lat)
+        {
+            var at = ToMercator(lon, Math.Clamp(lat, -84, 84));
+            engine.Camera.CenterX = at.X;
+            engine.Camera.CenterY = at.Y;
+            engine.Camera.Bearing = 0;
+            engine.Camera.Pitch = 0;
+            engine.Camera.Resolution =
+                2 * (6378137.0 * MercatorElevation.UnitsPerMetre(engine.Camera.CenterY))
+                / (height * 0.8);
+        }
+
+        // 1. East against west, as each half against ITSELF twelve hours later.
+        //
+        // Comparing the two halves of a single frame is not enough, and it took a second look to
+        // see why: at a quarter turn east of the equinox sun the west half of the disc is African
+        // desert and the east half is Pacific ocean, so the bright half is the bright half
+        // whatever the light is doing. Comparing the same pixels at two times cancels albedo
+        // exactly -- same place, same imagery, only the sun has moved. The two halves must move
+        // in OPPOSITE directions, which one light level for the whole frame cannot do and a
+        // reversed east-west sign gets backwards.
+        var equinox = new DateTimeOffset(2026, 3, 20, 12, 0, 0, TimeSpan.Zero);
+        engine.Sun.SetTime(equinox);          // before Enabled: a clock told to run before
+        engine.Sun.TimeScale = 0;             // anyone says what time it is starts from now
+        engine.Sun.Enabled = true;
+        var (sunLon, _) = Subsolar(equinox);
+        var eastOfSun = sunLon + 90 > 180 ? sunLon - 270 : sunLon + 90;
+        Frame(eastOfSun, 0);
+        var duskA = Quarters("globe-terminator-ew-a");
+        engine.Sun.SetTime(equinox.AddHours(12));
+        var duskB = Quarters("globe-terminator-ew-b");
+
+        var westRatio = duskB.Left > 0 ? duskA.Left / duskB.Left : 0;
+        var eastRatio = duskB.Right > 0 ? duskA.Right / duskB.Right : 0;
+        Console.WriteLine($"  from {eastOfSun:F0} lon on the equator, sun overhead at {sunLon:F0}: "
+                        + $"west half {duskA.Left:F1} -> {duskB.Left:F1} (x{westRatio:F2}), "
+                        + $"east half {duskA.Right:F1} -> {duskB.Right:F1} (x{eastRatio:F2})");
+
+        failures += Check("the globe is drawing enough of a planet to check the terminator on",
+            duskA.Pixels > width * height / 20,
+            $"only {duskA.Pixels} pixels of planet, which is an empty frame");
+
+        failures += Check("the half of the globe the sun leaves goes dark",
+            westRatio > 2.0,
+            $"the west half changed by x{westRatio:F2} over twelve hours; one light level for "
+            + "the whole frame moves both halves together and a reversed sign moves this one up");
+
+        failures += Check("and the other half comes into the light at the same time",
+            eastRatio < 0.5,
+            $"the east half changed by x{eastRatio:F2} over twelve hours, against x{westRatio:F2} "
+            + "for the west half; they have to move in opposite directions");
+
+        // 2. North against south, which the east-west pair cannot see. June against December at
+        //    one place: the arctic end of the frame is in midnight sun in June and never rises in
+        //    December, and the far end of the same frame does the opposite.
+        var june = new DateTimeOffset(2026, 6, 21, 12, 0, 0, TimeSpan.Zero);
+        engine.Sun.SetTime(june);
+        var (junLon, _) = Subsolar(june);
+        var midnightLon = junLon > 0 ? junLon - 180 : junLon + 180;
+        // From the equator, not from 45 north. The whole midnight meridian is at local
+        // midnight, so the only part of it a season can change is where the sun does not set at
+        // all -- and from 45 north the frame does not reach the antarctic, so its southern end
+        // is simply dark in both. Measured that way the bottom third moved by x1.00: a check
+        // that could not fail in one direction. From the equator both polar caps are in frame.
+        Frame(midnightLon, 0);
+        var summer = Quarters("globe-terminator-june");
+        engine.Sun.SetTime(new DateTimeOffset(2026, 12, 21, 12, 0, 0, TimeSpan.Zero));
+        var winter = Quarters("globe-terminator-december");
+
+        var topRatio = winter.Top > 0 ? summer.Top / winter.Top : 0;
+        var bottomRatio = winter.Bottom > 0 ? summer.Bottom / winter.Bottom : 0;
+        Console.WriteLine($"  midnight meridian {midnightLon:F0} lon, from the equator: "
+                        + $"top tenth {summer.Top:F1} -> {winter.Top:F1} (x{topRatio:F2}), "
+                        + $"bottom tenth {summer.Bottom:F1} -> {winter.Bottom:F1} (x{bottomRatio:F2})");
+
+        failures += Check("the arctic end of the frame is lit in June and dark in December",
+            topRatio > 1.5,
+            $"the top tenth changed by x{topRatio:F2} between the solstices");
+
+        failures += Check("and the other end of the same frame does the opposite",
+            bottomRatio < 0.9,
+            $"the bottom tenth changed by x{bottomRatio:F2}, against x{topRatio:F2} for the top; "
+            + "a reversed north-south sign swaps these two");
+
+        engine.Sun.Enabled = sunWas;
+        engine.Sun.TimeScale = scaleWas;
+    }
+
     engine.Globe.Enabled = false;
     engine.TileOptions.MaxLevel = levelWas;
     engine.TerrainOptions.Enabled = globeTerrainWas;

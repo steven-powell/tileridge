@@ -186,6 +186,25 @@ void Configure(TileRidgeEngine engine)
         // frame - which agrees with itself perfectly and printed VULKAN MATCHES OPENGL.
         engine.Camera.Resolution = 2 * 6378137.0
             * MercatorElevation.UnitsPerMetre(engine.Camera.CenterY) / (Height * 0.8);
+
+        // The sun, frozen. Both backends have their own engine and their own clock, so a clock
+        // that is running puts them at two different instants and the terminator falls in two
+        // different places -- which would read as a backend disagreeing about the shader when
+        // all that differed was the time. SetTime before Enabled: a clock told to run before
+        // anyone has said what time it is starts from now instead.
+        engine.Sun.SetTime(new DateTimeOffset(2026, 3, 20, 9, 0, 0, TimeSpan.Zero));
+        engine.Sun.TimeScale = 0;
+        engine.Sun.Enabled = true;
+
+        // And the city lights, which are a fourth sampler and a fourth descriptor binding: the
+        // part of this feature most likely to differ between the two backends, and invisible
+        // unless something is actually bound to it. --globe-dark leaves the source off instead,
+        // which is the case where an unbound descriptor would show up under validation.
+        if (!args.Contains("--globe-dark"))
+        {
+            engine.SetNightLightsSource(Basemaps.NasaBlackMarble(Ua));
+            engine.NightLightsOpacity = 1f;
+        }
     }
 
     if (water)
