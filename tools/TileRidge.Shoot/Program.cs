@@ -4997,7 +4997,7 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
                           + $"radius {sr2:F1}px was {lr:F1}px");
 
         failures += Check("turning the view on the globe moves the surface across the screen",
-            shift >= 8 && shift <= 28, $"the best match is a shift of {shift}px, and 6 degrees is about 16");
+            shift >= 8 && shift <= 28, $"the best match is a shift of {shift}px, where six degrees is 14 at this framing");
 
         failures += Check("turning the globe does not roll it about the line of sight",
             Math.Abs(engine.Camera.Bearing - spinBearing) < 1e-9,
