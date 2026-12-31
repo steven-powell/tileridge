@@ -62,6 +62,16 @@ export function wireGround() {
   paintGround();
 }
 
+export function wireGlobe() {
+  const b = document.getElementById('tileridge-globe');
+  if (!b) return;
+  b.onclick = () => {
+    const on = exports?.Program.ToggleGlobe();
+    b.textContent = on ? 'Back to the map' : 'Globe';
+    b.classList.toggle('on', !!on);
+  };
+}
+
 export function wireSpin() {
   const b = document.getElementById('tileridge-spin');
   if (!b) return;

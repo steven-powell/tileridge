@@ -119,6 +119,10 @@ public static class UiText
     public const string PerspectiveTip = "Jump between a flat map, a gentle tilt and a steep one.";
     public const string PitchTip = "Tilt, in degrees from straight down. The ceiling keeps the camera above ground.";
     public const string BearingTip = "Which compass direction is up the screen.";
+    public const string GlobeTip =
+        "Curve the ground onto a sphere once the view is wide enough to need it. Zoom out past a "
+        + "couple of thousand metres a pixel and the horizon rolls over; closer in, nothing changes.";
+    public const string GlobeFitTip = "Pull the camera back until the whole planet is in frame.";
     public const string SpinTip = "Turn the view continuously, to see the relief from every side.";
     public const string SpinRateTip = "Degrees of turn per second.";
     public const string SearchTip = "Type at least two letters. Accents are ignored, so \"zurich\" finds Zürich.";

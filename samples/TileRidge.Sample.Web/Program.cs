@@ -120,6 +120,36 @@ internal static partial class Program
         if (_view is not null) _view.Engine.Gpu.Anisotropy = (float)level;
     }
 
+    /// <summary>
+    /// Curve the ground onto a globe, and pull the camera back far enough to see it.
+    ///
+    /// Returns whether the globe is now on. The camera move comes with it because the warp only
+    /// does anything past a couple of thousand ground metres a pixel, and a switch that appears
+    /// to do nothing at a city view is worse than no switch at all.
+    /// </summary>
+    [JSExport]
+    internal static bool ToggleGlobe()
+    {
+        if (_view is null) return false;
+        var engine = _view.Engine;
+        var on = !engine.Globe.Enabled;
+        engine.Globe.Enabled = on;
+        if (on)
+        {
+            var cam = engine.Camera;
+            var radius = 6378137.0 * TileRidge.Terrain.MercatorElevation.UnitsPerMetre(cam.CenterY);
+            cam.Resolution = 2 * radius / (Math.Max(cam.Height, 1) * 0.8);
+            cam.Pitch = 0;
+            engine.TileOptions.MaxLevel = 4;
+        }
+        else
+        {
+            engine.TileOptions.MaxLevel = null;
+        }
+        engine.InvalidateNow();
+        return on;
+    }
+
     /// <summary>Measure GPU time per frame, where the browser exposes a timer query.</summary>
     [JSExport]
     internal static void SetGpuTiming(bool on)

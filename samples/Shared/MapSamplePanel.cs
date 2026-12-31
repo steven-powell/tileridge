@@ -1153,6 +1153,33 @@ public sealed class MapSamplePanel
         // is an accident of the order this method builds things in, not a reason to file turning
         // the camera under which imagery is underneath it.
         panel.Into(UiText.ViewTitle);
+        panel.Add(Header("Globe"));
+        var globeCheck = new CheckBox { Content = "Curve the ground when zoomed out", Foreground = Brushes.White };
+        ToolTip.SetTip(globeCheck, UiText.GlobeTip);
+        var globeFit = new Button { Content = "Show the whole planet", Margin = new Thickness(0, 2, 0, 0) };
+        ToolTip.SetTip(globeFit, UiText.GlobeFitTip);
+        globeCheck.IsCheckedChanged += (_, _) =>
+        {
+            _map.Engine.Globe.Enabled = globeCheck.IsChecked == true;
+            _map.Engine.InvalidateNow();
+        };
+        globeFit.Click += (_, _) =>
+        {
+            globeCheck.IsChecked = true;
+            var cam = _map.Engine.Camera;
+            // The radius in map units at this latitude, which is what the warp uses: Mercator
+            // inflates by sec(latitude), so a resolution that frames the planet at the equator
+            // frames a patch of it near the pole.
+            var radius = 6378137.0 * MercatorElevation.UnitsPerMetre(cam.CenterY);
+            cam.Resolution = 2 * radius / (Math.Max(cam.Height, 1) * 0.8);
+            cam.Pitch = 0;
+            // Deeper than this is a great many tiles for a planet that is 720 pixels across.
+            _map.Engine.TileOptions.MaxLevel = 4;
+            _map.Engine.InvalidateNow();
+        };
+        panel.Add(globeCheck);
+        panel.Add(globeFit);
+
         panel.Add(Header("Spin"));
         var spinCheck = new CheckBox { Content = "Rotate the view", Foreground = Brushes.White };
         ToolTip.SetTip(spinCheck, UiText.SpinTip);
