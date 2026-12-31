@@ -177,6 +177,27 @@ class App : Application
         _clock = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(80) };
         _clock.Tick += (_, _) => Tick();
         _clock.Start();
+
+        // Say out loud, once, whether the backend came up. A Vulkan control that cannot present
+        // leaves a window that looks exactly like a map which has not loaded, and the status
+        // line that would tell you is itself on the surface that is not being drawn.
+        if (Environment.GetEnvironmentVariable("TILERIDGE_REPORT") is not null)
+        {
+            var report = new DispatcherTimer { Interval = TimeSpan.FromSeconds(8) };
+            report.Tick += (_, _) =>
+            {
+                report.Stop();
+                Console.WriteLine($"unavailable: {_map.Unavailable ?? "no"}");
+                Console.WriteLine($"presented frames: {_map.PresentedFrames}");
+                Console.WriteLine($"present failures: {_map.PresentFailures}");
+                Console.WriteLine($"camera: {_map.Camera.Width}x{_map.Camera.Height} res {_map.Camera.Resolution:F1}");
+                Console.WriteLine($"last frame: {_map.Engine.LastFrame}");
+                if (Environment.GetEnvironmentVariable("TILERIDGE_SHOT") is { } shot) SaveFrame(shot);
+                Console.Out.Flush();
+                if (Environment.GetEnvironmentVariable("TILERIDGE_SWEEP") is { } dir) Sweep(dir);
+            };
+            report.Start();
+        }
     }
 
     private void ShowBody(PlanetaryBody body, PlanetaryLayer layer)
@@ -208,17 +229,79 @@ class App : Application
     {
         var camera = _map.Camera;
         // The control has no size until it has been laid out, and the window's Opened fires
-        // before that: fitting then divides by a frame one pixel wide and leaves the planet a
-        // dot in the middle of the screen. Remember that it is still wanted and do it on the
-        // first tick that has a frame to fit into.
+        // before that. BodyView.Fit refuses a frame that small rather than dividing by it, so
+        // ask again on the first tick that has one.
         if (camera.Width <= 2 || camera.Height <= 2) { _fitWanted = true; return; }
         _fitWanted = false;
-        camera.CenterX = 0;
-        camera.CenterY = 0;
-        var radiusUnits = camera.GlobeRadiusUnits;
-        var wanted = Math.Min(camera.Width, camera.Height) * 0.4;
-        camera.Resolution = radiusUnits / Math.Max(wanted, 1);
+        BodyView.Face(_map.Engine, BodyOrientation.Front);
+        BodyView.Fit(_map.Engine, 0.8);
         _map.Engine.InvalidateNow();
+    }
+
+    /// <summary>
+    /// Writes the frame as the renderer has it, read back off the card.
+    ///
+    /// <para>Not a convenience: on this machine a screen grab of a Vulkan client area comes back
+    /// white, chrome and all other windows intact, while the application is demonstrably drawing
+    /// - 245 frames presented, no failures. Reading the image back from the device is the only
+    /// way to see what is actually on screen.</para>
+    /// </summary>
+    private void SaveFrame(string path)
+    {
+        var device = _map.Device;
+        if (device is null) { Console.WriteLine("save: no device"); return; }
+        var w = device.Target.Width;
+        var h = device.Target.Height;
+        if (w == 0) { Console.WriteLine("save: nothing rendered yet"); return; }
+
+        var pixels = new byte[w * h * 4];
+        device.Readback(pixels);
+        var info = new SkiaSharp.SKImageInfo(w, h, SkiaSharp.SKColorType.Rgba8888, SkiaSharp.SKAlphaType.Unpremul);
+        using var bmp = new SkiaSharp.SKBitmap();
+        var pin = System.Runtime.InteropServices.GCHandle.Alloc(pixels, System.Runtime.InteropServices.GCHandleType.Pinned);
+        try
+        {
+            bmp.InstallPixels(info, pin.AddrOfPinnedObject(), w * 4);
+            using var image = SkiaSharp.SKImage.FromBitmap(bmp);
+            using var data = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 95);
+            using var fs = File.Create(path);
+            data.SaveTo(fs);
+        }
+        finally { pin.Free(); }
+        Console.WriteLine($"saved {w}x{h} -> {path}");
+    }
+
+    /// <summary>
+    /// Walks every body and every layer, waiting for each to settle and writing the frame.
+    ///
+    /// <para>Here because a screen grab of this window comes back white on this machine while
+    /// the application is demonstrably drawing, so the only way to see twelve worlds is to have
+    /// the sample show them to itself. It exercises exactly the path the picker does - the same
+    /// ShowBody, the same fit, the same sources.</para>
+    /// </summary>
+    private async void Sweep(string directory)
+    {
+        Directory.CreateDirectory(directory);
+        foreach (var body in PlanetaryBodies.All)
+        {
+            foreach (var layer in body.Layers)
+            {
+                ShowBody(body, layer);
+                // Long enough for the reprojection to fetch and build; it is doing real work.
+                for (var i = 0; i < 60 && _map.Engine.LastFrame.TilesInFlight > 0 || i < 12; i++)
+                    await Task.Delay(500);
+
+                var name = $"{body.Name}-{layer.Label}".Replace(' ', '-').Replace('/', '-').ToLowerInvariant();
+                var frame = _map.Engine.LastFrame;
+                Console.WriteLine($"{body.Name,-10} {layer.Label,-26} drawn {frame.TilesDrawn,3}  " +
+                                  $"in flight {frame.TilesInFlight}  names {_labels?.Count ?? 0}  " +
+                                  $"{_map.Camera.GroundResolution / 1000:N1} km/px");
+                SaveFrame(Path.Combine(directory, name + ".png"));
+                Console.Out.Flush();
+            }
+        }
+        Console.WriteLine("SWEEP DONE");
+        Console.Out.Flush();
     }
 
     private void Tick()

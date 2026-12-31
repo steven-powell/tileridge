@@ -915,6 +915,8 @@ engine.SetVectorSource(new CompositeTileSource(pictures, new MapsuiVectorSource(
 
 ## Other worlds
 
+![Twelve bodies, every published mosaic, drawn by the sample](docs/planets-worlds.png)
+
 ```csharp
 PlanetView.Show(engine, PlanetaryBodies.Mars);                       // imagery, size, polar colour
 PlanetView.Show(engine, PlanetaryBodies.Moon, PlanetaryBodies.Moon.Layers[1]);   // a different mosaic
@@ -1556,7 +1558,7 @@ whole panel hides.
 dotnet run --project samples/TileRidge.Sample.Planets
 ```
 
-![Mars as a sphere, with named features labelled](docs/planets-mars.png)
+![Mars, read back off the card](docs/planets-mars.png)
 
 Another world in the same renderer, on Vulkan. Pick a body, drag to look around it, pull back
 until it rolls up into a sphere. No buildings, no roads, no weather, because none of them is on
