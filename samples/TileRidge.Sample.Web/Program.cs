@@ -127,6 +127,33 @@ internal static partial class Program
     /// does anything past a couple of thousand ground metres a pixel, and a switch that appears
     /// to do nothing at a city view is worse than no switch at all.
     /// </summary>
+    /// <summary>
+    /// NASA's Black Marble over the night side. Returns whether it is now on.
+    ///
+    /// Turns the sun on with it: the lights are drawn where the sun has set, so with a fixed
+    /// light there is no night anywhere and ticking this would appear to do nothing.
+    /// </summary>
+    [JSExport]
+    internal static bool ToggleCityLights()
+    {
+        if (_view is null) return false;
+        var engine = _view.Engine;
+        var on = !engine.HasNightLights;
+        if (on)
+        {
+            engine.SetNightLightsSource(TileRidge.Tiles.Basemaps.NasaBlackMarble(Basemaps.DefaultUserAgent));
+            engine.NightLightsOpacity = 1f;
+            engine.Sun.Enabled = true;
+        }
+        else
+        {
+            engine.NightLightsOpacity = 0f;
+            engine.SetNightLightsSource(null);
+        }
+        engine.InvalidateNow();
+        return on;
+    }
+
     [JSExport]
     internal static bool ToggleGlobe()
     {

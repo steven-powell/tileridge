@@ -19,6 +19,22 @@ public static class UiText
     public const string GoToTip =
         "Type a few letters of a town or city anywhere in the world, or pick one of the landmarks.";
 
+    public const string PresetTitle = "Presets";
+    public const string PresetTip =
+        "Sets most of this panel at once. Low is bare terrain for a slow machine, Medium is the "
+        + "everyday map, High turns on everything this renderer can draw. Touch any switch "
+        + "below and this drops to Custom, which changes nothing by itself. The sun and the "
+        + "time of day are left alone: those are what you are looking at, not a quality setting.";
+
+    public const string NightLightsTip =
+        "NASA's Black Marble: the earth's artificial light seen from orbit, drawn only where the "
+        + "sun has set. Needs the sun to be followed, and reads best on the globe.";
+
+    public const string CapColourTip =
+        "What fills the hole at each pole. Web Mercator stops at 85 degrees, so a globe built "
+        + "from its tiles is open at both ends; this is the colour that closes it. Pale ice by "
+        + "default, which is what is actually there.";
+
     public const string TerrainTitle = "Terrain & basemap";
     public const string TerrainTip =
         "3-D ground from elevation tiles. Exaggeration stretches the heights; real relief is "

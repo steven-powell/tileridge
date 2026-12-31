@@ -72,6 +72,15 @@ export function wireGlobe() {
   };
 }
 
+export function wireCityLights() {
+  const b = document.getElementById('tileridge-city-lights');
+  if (!b) return;
+  b.onclick = () => {
+    const on = exports?.Program.ToggleCityLights();
+    b.classList.toggle('on', !!on);
+  };
+}
+
 export function wireSpin() {
   const b = document.getElementById('tileridge-spin');
   if (!b) return;

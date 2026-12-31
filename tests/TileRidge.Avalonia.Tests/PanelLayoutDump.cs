@@ -20,15 +20,15 @@ public class PanelLayoutDump(Xunit.ITestOutputHelper output)
         var root = new MapSamplePanel(map).Build();
         new Window { Width = 900, Height = 700, Content = root }.Show();
 
-        foreach (var group in Walk(root).OfType<Expander>())
+        foreach (var group in Walk(root).OfType<PanelGroup>())
         {
-            output.WriteLine($"[{group.Header}]");
+            output.WriteLine($"[{group.Title}]");
             foreach (var child in Walk(group))
             {
                 var label = (child as ContentControl)?.Content as string
                             ?? (child as TextBlock)?.Text
                             ?? (child as TextBox)?.PlaceholderText;
-                if (!string.IsNullOrWhiteSpace(label) && child.FindLogicalAncestorOfType<Expander>() == group)
+                if (!string.IsNullOrWhiteSpace(label) && child.FindLogicalAncestorOfType<PanelGroup>() == group)
                     output.WriteLine($"    {child.GetType().Name,-10} {label.Split('\n')[0]}");
             }
         }

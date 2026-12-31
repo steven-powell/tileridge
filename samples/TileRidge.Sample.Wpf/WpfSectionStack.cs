@@ -5,7 +5,38 @@ using System.Windows.Media;
 namespace TileRidge.Samples;
 
 /// <summary>
-/// The same column of collapsible groups the Avalonia samples use, in WPF.
+/// One group of controls in the WPF demo: a small heading and the things under it.
+///
+/// The Avalonia twin is <c>PanelGroup</c>, and the reasoning is there. Nothing collapses in
+/// either any more.
+/// </summary>
+public sealed class WpfPanelGroup : ContentControl
+{
+    public WpfPanelGroup(string title, StackPanel body)
+    {
+        Title = title;
+        Body = body;
+        var heading = new TextBlock
+        {
+            Text = title.ToUpperInvariant(),
+            Foreground = new SolidColorBrush(Color.FromRgb(0x8E, 0xA6, 0xC0)),
+            FontSize = 10,
+            FontWeight = FontWeights.SemiBold,
+            Margin = new Thickness(0, 7, 0, 2),
+        };
+        var stack = new StackPanel { Orientation = Orientation.Vertical };
+        stack.Children.Add(heading);
+        stack.Children.Add(body);
+        Content = stack;
+    }
+
+    public string Title { get; }
+
+    public StackPanel Body { get; }
+}
+
+/// <summary>
+/// The same column of named groups the Avalonia samples use, in WPF.
 ///
 /// A separate class rather than a shared one because the two toolkits' controls are unrelated
 /// types. What <em>is</em> shared is <see cref="UiText"/>: the titles and the tooltip under each
@@ -22,7 +53,7 @@ public sealed class WpfSectionStack
         _root = new StackPanel
         {
             Orientation = Orientation.Vertical,
-            Margin = new Thickness(8),
+            Margin = new Thickness(8, 4, 8, 8),
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
             Background = new SolidColorBrush(Color.FromArgb(205, 18, 22, 28)),
@@ -32,27 +63,40 @@ public sealed class WpfSectionStack
     }
 
     public StackPanel Root => _root;
-    public List<Expander> Groups { get; } = new();
 
-    public void Group(string title, string? tooltip = null, bool expanded = false)
+    public List<WpfPanelGroup> Groups { get; } = new();
+
+    public void Group(string title, string? tooltip = null)
     {
-        var body = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(4, 2, 0, 4) };
-        var expander = new Expander
-        {
-            Header = title,
-            IsExpanded = expanded,
-            Content = body,
-            Foreground = Brushes.White,
-            Margin = new Thickness(0, 1, 0, 1),
-            FontSize = 12,
-        };
-        if (tooltip is not null) expander.ToolTip = tooltip;
-        _root.Children.Add(expander);
-        Groups.Add(expander);
+        var body = new StackPanel { Orientation = Orientation.Vertical, Margin = new Thickness(2, 0, 0, 2) };
+        var group = new WpfPanelGroup(title, body);
+        if (tooltip is not null) group.ToolTip = tooltip;
+        _root.Children.Add(group);
+        Groups.Add(group);
         _current = body;
     }
 
     public void Add(UIElement control) => _current.Children.Add(control);
+
+    /// <summary>
+    /// Puts the named groups at the top, in the order given; anything unnamed keeps its place
+    /// behind them.
+    ///
+    /// This panel declares each group where its controls are built, and the order things are
+    /// built in is not the order they should be read in -- the search box is made two thirds of
+    /// the way down because it needs the basemap list. Sorting afterwards is how the column
+    /// comes out in a sensible order without moving six hundred lines of construction about.
+    /// </summary>
+    public void Reorder(params string[] titles)
+    {
+        for (var i = titles.Length - 1; i >= 0; i--)
+        {
+            var group = Groups.Find(g => g.Title == titles[i]);
+            if (group is null) continue;
+            _root.Children.Remove(group);
+            _root.Children.Insert(0, group);
+        }
+    }
 
     /// <summary>
     /// Reopens a group made earlier, so controls built further down the file can still be put in
@@ -61,7 +105,7 @@ public sealed class WpfSectionStack
     public void Into(string title)
     {
         foreach (var g in Groups)
-            if ((g.Header as string) == title && g.Content is StackPanel body) { _current = body; return; }
+            if (g.Title == title) { _current = g.Body; return; }
         throw new ArgumentException($"no group called \"{title}\"", nameof(title));
     }
 }

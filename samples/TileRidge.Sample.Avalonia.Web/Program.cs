@@ -10,6 +10,7 @@ using Avalonia.Themes.Fluent;
 using TileRidge.Camera;
 using TileRidge.Terrain;
 using TileRidge.Tiles;
+using TileRidge.Samples;
 using TileRidge.Web;
 
 internal static class Program
@@ -124,6 +125,51 @@ public class ControlPanel : UserControl
             ? $"{engine.Sun.Now:yyyy-MM-dd HH:mm} UTC   daylight {engine.Daylight:F2}"
             : "";
         sunTimer.Start();
+
+        // ---- the globe, and the lights on its night side ----
+        panel.Children.Add(Header("Globe"));
+        var globeCheck = new CheckBox { Content = "Curve the ground when zoomed out", Foreground = Brushes.White };
+        ToolTip.SetTip(globeCheck, UiText.GlobeTip);
+        var globeFit = new Button { Content = "Show the whole planet" };
+        ToolTip.SetTip(globeFit, UiText.GlobeFitTip);
+        globeCheck.IsCheckedChanged += (_, _) =>
+        {
+            engine.Globe.Enabled = globeCheck.IsChecked == true;
+            engine.InvalidateNow();
+        };
+        globeFit.Click += (_, _) =>
+        {
+            globeCheck.IsChecked = true;
+            var cam = engine.Camera;
+            cam.Resolution = 2 * 6378137.0 * TileRidge.Terrain.MercatorElevation.UnitsPerMetre(cam.CenterY)
+                           / (Math.Max(cam.Height, 1) * 0.8);
+            cam.Pitch = 0;
+            engine.InvalidateNow();
+        };
+        panel.Children.Add(globeCheck);
+        panel.Children.Add(globeFit);
+
+        var cityLights = new CheckBox { Content = "City lights at night", Foreground = Brushes.White };
+        ToolTip.SetTip(cityLights, UiText.NightLightsTip);
+        cityLights.IsCheckedChanged += (_, _) =>
+        {
+            if (cityLights.IsChecked == true)
+            {
+                engine.SetNightLightsSource(TileRidge.Tiles.Basemaps.NasaBlackMarble(Basemaps.DefaultUserAgent));
+                engine.NightLightsOpacity = 1f;
+                // No night anywhere with a fixed light, so the lights would never show.
+                sunCheck.IsChecked = true;
+            }
+            else
+            {
+                engine.NightLightsOpacity = 0f;
+                engine.SetNightLightsSource(null);
+            }
+            engine.InvalidateNow();
+        };
+        panel.Children.Add(cityLights);
+        panel.Children.Add(Note("NASA's Black Marble, over the dark side of the world. "
+                              + TileRidge.Tiles.Basemaps.NasaBlackMarbleAttribution));
 
         panel.Children.Add(Header("Sky"));
         var skyCheck = new CheckBox { Content = "Atmosphere", Foreground = Brushes.White };
@@ -411,7 +457,14 @@ public class ControlPanel : UserControl
         panel.Children.Add(basemapBox);
         panel.Children.Add(attribution);
 
-        Content = new ScrollViewer { Content = panel };
+        // Explicit rather than left to the default: the column is longer than the browser
+        // window, and a scroll bar that only appears when the layout happens to ask for one is
+        // how the bottom of a panel goes missing.
+        Content = new ScrollViewer
+        {
+            Content = panel,
+            VerticalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+        };
     }
 
     private static TextBlock Header(string text) => new()

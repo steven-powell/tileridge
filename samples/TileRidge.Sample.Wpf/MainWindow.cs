@@ -251,7 +251,59 @@ public class MainWindow : Window
         bearingSlider.ValueChanged += (_, e) => _map.Engine.SetBearing(e.NewValue);
 
         var panel = new WpfSectionStack(width: 292);
-        panel.Group(UiText.ViewTitle, UiText.ViewTip, expanded: true);
+
+        // ---- the presets ------------------------------------------------------------
+        //
+        // The Avalonia twin of this is in MapSamplePanel, and the reasoning is there: one box
+        // that sets most of the panel, a guard so that applying one does not read as a person
+        // moving each switch in turn, and the sun deliberately left out of it.
+        var presetBox = new ComboBox { Width = 180, ToolTip = UiText.PresetTip };
+        foreach (var label in new[] { "Low", "Medium", "High", "Custom" }) presetBox.Items.Add(label);
+
+        var applyingPreset = false;
+        var presetSetters = new List<Action<int>>();
+
+        void MarkCustom()
+        {
+            if (!applyingPreset) presetBox.SelectedIndex = 3;
+        }
+
+        /// <summary>
+        /// Runs something that writes the panel's own controls without a person having touched
+        /// them -- the card's auto-configure, or a launcher flag -- so the preset box does not
+        /// read it as a person changing a setting. The Avalonia twin carries the reasoning.
+        /// </summary>
+        void PanelIsWriting(Action write)
+        {
+            var was = applyingPreset;
+            applyingPreset = true;
+            try { write(); }
+            finally { applyingPreset = was; }
+        }
+
+        void Own(CheckBox box, bool low, bool medium, bool high)
+        {
+            presetSetters.Add(level => box.IsChecked = level switch { 0 => low, 1 => medium, _ => high });
+            box.Checked += (_, _) => MarkCustom();
+            box.Unchecked += (_, _) => MarkCustom();
+        }
+
+        void OwnSlider(Slider slider, double low, double medium, double high)
+        {
+            presetSetters.Add(level => slider.Value = level switch { 0 => low, 1 => medium, _ => high });
+            slider.ValueChanged += (_, _) => MarkCustom();
+        }
+
+        presetBox.DropDownClosed += (_, _) => _map.Focus();
+        presetBox.SelectionChanged += (_, _) =>
+        {
+            var level = presetBox.SelectedIndex;
+            if (level < 0 || level > 2) return;   // Custom describes what is on; it sets nothing
+            applyingPreset = true;
+            try { foreach (var set in presetSetters) set(level); }
+            finally { applyingPreset = false; }
+        };
+        panel.Group(UiText.ViewTitle, UiText.ViewTip);
 
         var buttons = new WrapPanel();
         foreach (var (label, p) in new (string, MapPerspective)[]
@@ -281,7 +333,7 @@ public class MainWindow : Window
         panel.Add(Header("Bearing"));
         panel.Add(bearingSlider);
         // ---- terrain ----
-        panel.Group(UiText.TerrainTitle, UiText.TerrainTip, expanded: false);
+        panel.Group(UiText.TerrainTitle, UiText.TerrainTip);
 
         var terrainCheck = new CheckBox { Content = "3D ground", IsChecked = true, Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
         terrainCheck.ToolTip = UiText.TerrainOnTip;
@@ -300,6 +352,7 @@ public class MainWindow : Window
         exagSlider.ValueChanged += (_, _) => ApplyTerrain();
 
         panel.Add(terrainCheck);
+        Own(terrainCheck, low: false, medium: true, high: true);
         panel.Add(exagLabel);
         panel.Add(exagSlider);
 
@@ -362,7 +415,7 @@ public class MainWindow : Window
         };
 
         // ---- sky ----
-        panel.Group(UiText.SkyTitle, UiText.SkyTip, expanded: false);
+        panel.Group(UiText.SkyTitle, UiText.SkyTip);
 
         var skyCheck = new CheckBox
         {
@@ -384,7 +437,10 @@ public class MainWindow : Window
             _map.Engine.Sky.Enabled = skyCheck.IsChecked == true;
             // Tilt into it, or turning the sky on shows nothing: below about 67 degrees the whole
             // frame is ground and the atmosphere is drawn entirely behind it.
-            if (_map.Engine.Sky.Enabled && _map.Camera.Pitch < 72) _map.Engine.SetPitch(72);
+            // Not while a preset is being applied: a quality choice should not move the camera,
+            // let alone over a pitch the launcher asked for. The Avalonia twin carries the note.
+            if (!applyingPreset && _map.Engine.Sky.Enabled && _map.Camera.Pitch < 72)
+                _map.Engine.SetPitch(72);
             _map.Engine.Sky.Haze = skyHaze.Value;
             _map.Engine.Sky.ReflectionStrength = skyReflect.Value;
             skyHazeLabel.Text = $"Haze {skyHaze.Value:F1}";
@@ -395,13 +451,14 @@ public class MainWindow : Window
         skyHaze.ValueChanged += (_, _) => ApplySky();
         skyReflect.ValueChanged += (_, _) => ApplySky();
         panel.Add(skyCheck);
+        Own(skyCheck, low: false, medium: true, high: true);
         panel.Add(skyHazeLabel);
         panel.Add(skyHaze);
         panel.Add(skyReflectLabel);
         panel.Add(skyReflect);
         panel.Add(skyNote);
 
-        panel.Group(UiText.GoToTitle, UiText.GoToTip, expanded: false);
+        panel.Group(UiText.GoToTitle, UiText.GoToTip);
         panel.Add(searchBox);
         panel.Add(searchResults);
         panel.Add(searchNote);
@@ -432,7 +489,7 @@ public class MainWindow : Window
         trafficCheck.Unchecked += (_, _) => ApplyTraffic();
         if (city is not null)
         {
-            panel.Group(UiText.CityTitle, UiText.CityTip, expanded: false);
+            panel.Group(UiText.CityTitle, UiText.CityTip);
             panel.Add(new TextBlock
             {
                 Foreground = Brushes.White, FontSize = 11, Margin = new Thickness(0, 0, 0, 4),
@@ -440,6 +497,7 @@ public class MainWindow : Window
                        $"{city.CarCount} cars, {city.WalkerCount} on foot",
             });
             panel.Add(trafficCheck);
+            Own(trafficCheck, low: false, medium: false, high: true);
         }
 
         // ---- streamed 3D buildings -----------------------------------------
@@ -495,6 +553,7 @@ public class MainWindow : Window
 
         panel.Add(Header("World buildings"));
         panel.Add(worldBuildings);
+        Own(worldBuildings, low: false, medium: true, high: true);
         panel.Add(worldBuildingsLabel);
 
         // ---- markers -------------------------------------------------------
@@ -561,6 +620,7 @@ public class MainWindow : Window
         streamedTraffic.Checked += (_, _) => ApplyStreamedTraffic();
         streamedTraffic.Unchecked += (_, _) => ApplyStreamedTraffic();
         panel.Add(streamedTraffic);
+        Own(streamedTraffic, low: false, medium: false, high: true);
         panel.Add(streamedTrafficLabel);
 
         panel.Add(Header("Markers"));
@@ -630,7 +690,7 @@ public class MainWindow : Window
             };
         // The preset writes over the settings without touching a control, so the controls have
         // to be told, or they would show stale numbers and undo it on the next slider move.
-        _map.Engine.GpuPresetApplied += _ => Dispatcher.BeginInvoke(() =>
+        _map.Engine.GpuPresetApplied += _ => Dispatcher.BeginInvoke(() => PanelIsWriting(() =>
         {
             writingBack = true;
             try
@@ -644,7 +704,7 @@ public class MainWindow : Window
                 gpuStatus.Text = _map.Engine.GpuFeatures.Summary;
             }
             finally { writingBack = false; }
-        });
+        }));
 
         var colourByUse = new CheckBox { Content = "Colour buildings by use", Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
         colourByUse.ToolTip = UiText.BuildingColoursTip;
@@ -679,17 +739,22 @@ public class MainWindow : Window
         drawRoads.Checked += (_, _) => _map.Engine.Roads.Enabled = true;
         drawRoads.Unchecked += (_, _) => _map.Engine.Roads.Enabled = false;
 
-        panel.Group("Buildings", "What the buildings are for, and what shape their tops are.", expanded: false);
+        panel.Group("Buildings", "What the buildings are for, and what shape their tops are.");
         panel.Add(colourByUse);
+        Own(colourByUse, low: false, medium: false, high: true);
         panel.Add(pitchedRoofs);
+        Own(pitchedRoofs, low: false, medium: false, high: true);
         panel.Add(plantTrees);
+        Own(plantTrees, low: false, medium: false, high: true);
         panel.Add(drawRoads);
+        Own(drawRoads, low: false, medium: true, high: true);
 
-        panel.Group(UiText.GpuTitle, UiText.GpuTip, expanded: false);
+        panel.Group(UiText.GpuTitle, UiText.GpuTip);
         panel.Add(autoBox);
         panel.Add(msaaBox);
         panel.Add(anisoLabel);
         panel.Add(anisoSlider);
+        OwnSlider(anisoSlider, low: 1, medium: 4, high: 8);
         panel.Add(gpuTimeCheck);
         panel.Add(vramCheck);
         panel.Add(gpuStatus);
@@ -728,7 +793,11 @@ public class MainWindow : Window
 
         var basemapIndex = 0;
 
-        panel.Group(UiText.BasemapTitle, UiText.BasemapTip, expanded: false);
+        // The same group as the terrain one -- UiText.BasemapTitle is defined as
+        // TerrainTitle -- so this reopens it rather than making a second group under a name
+        // that is already taken. Declared as a second Group, it was stranded at the bottom of
+        // the column, because Reorder and Into both find the first match for a title.
+        panel.Into(UiText.TerrainTitle);
         var basemapNames = new string[basemaps.Length];
         for (int i = 0; i < basemaps.Length; i++) basemapNames[i] = basemaps[i].Label;
         var basemapBox = new ComboBox
@@ -789,7 +858,7 @@ public class MainWindow : Window
         panel.Add(basemapBox);
 
         // ---- the sun -------------------------------------------------------
-        panel.Group(UiText.LightTitle, UiText.LightTip, expanded: false);
+        panel.Group(UiText.LightTitle, UiText.LightTip);
         var sunCheck = new CheckBox { Content = "Follow the real sun", Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
         sunCheck.ToolTip = UiText.SunTip;
         var sunNote = new TextBlock
@@ -886,6 +955,7 @@ public class MainWindow : Window
         shadeSlider.ValueChanged += (_, _) => ApplyShading();
         lightSlider.ValueChanged += (_, _) => ApplyShading();
         panel.Add(shadeCheck);
+        Own(shadeCheck, low: false, medium: true, high: true);
         panel.Add(shadeLabel);
         panel.Add(shadeSlider);
         panel.Add(lightLabel);
@@ -946,7 +1016,7 @@ public class MainWindow : Window
             && double.TryParse(shade, System.Globalization.CultureInfo.InvariantCulture, out var sv))
         {
             shadeSlider.Value = Math.Clamp(sv, 0, 1);
-            shadeCheck.IsChecked = sv > 0;
+            PanelIsWriting(() => shadeCheck.IsChecked = sv > 0);
             ApplyShading();
         }
 
@@ -961,7 +1031,10 @@ public class MainWindow : Window
             _map.Focus();
         }
         detachButton.Click += async (_, _) => await DetachReattach();
-        panel.Group("Window", UiText.DetachTip, expanded: false);
+        // Not a heading of its own any more -- one button is not a topic -- but the feature
+        // stays: detaching is the only thing in either demo that makes the GL context go away
+        // and come back, which is worth being able to do by hand.
+        panel.Into(UiText.ViewTitle);
         panel.Add(detachButton);
 
         // No keyboard shortcuts: see the note in MapSamplePanel. PreviewKeyDown ran ahead of
@@ -1044,13 +1117,13 @@ public class MainWindow : Window
             RedrawPath();
         }));
 
-        panel.Group(UiText.DrawTitle, UiText.DrawTip, expanded: false);
+        panel.Group(UiText.DrawTitle, UiText.DrawTip);
         panel.Add(drawCheck);
         panel.Add(drawNote);
         panel.Add(drawButtons);
         panel.Add(drawResult);
 
-        panel.Group(UiText.ReadoutTitle, UiText.ReadoutTip, expanded: false);
+        panel.Group(UiText.ReadoutTitle, UiText.ReadoutTip);
         panel.Add(_pointerReadout);
         panel.Add(_stats);
         panel.Add(Header("Context"));
@@ -1063,8 +1136,27 @@ public class MainWindow : Window
             Margin = new Thickness(0, 8, 0, 0),
             Text = "Drag to pan · wheel to zoom · right-drag to tilt and rotate"
         });
-        panel.Group(UiText.AboutTitle, UiText.AboutTip, expanded: false);
+        panel.Group(UiText.AboutTitle, UiText.AboutTip);
         panel.Add(_attribution);
+
+        // ---- the presets, last ---------------------------------------------------------
+        //
+        // Last, because every switch they own has to exist before one can be applied.
+        panel.Group(UiText.PresetTitle, UiText.PresetTip);
+        panel.Add(presetBox);
+        panel.Add(new TextBlock
+        {
+            Foreground = Brushes.Gray, FontSize = 10, TextWrapping = TextWrapping.Wrap,
+            Text = "Sets everything below except the sun. Changing any one of them puts this "
+                 + "back to Custom.",
+        });
+        presetBox.SelectedIndex = 1;   // Medium, so the box is telling the truth about what is on
+
+        // And then the column is put in the order it should be read in, which is not the order
+        // six hundred lines of construction happen to build it in.
+        panel.Reorder(UiText.PresetTitle, UiText.GoToTitle, UiText.LightTitle, UiText.ViewTitle,
+                      UiText.TerrainTitle, UiText.CityTitle, "Buildings", UiText.SkyTitle,
+                      UiText.GpuTitle, UiText.DrawTitle, UiText.ReadoutTitle, UiText.AboutTitle);
 
         var panelScroll = new ScrollViewer
         {

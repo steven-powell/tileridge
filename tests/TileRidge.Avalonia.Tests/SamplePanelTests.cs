@@ -27,10 +27,10 @@ public class SamplePanelTests
         var map = new TileRidgeControl { Width = 800, Height = 600 };
         var panel = new MapSamplePanel(map);
         var root = panel.Build();
-        // Both roots. Half the groups now live behind the gear, in a window this test never
-        // opens; walking only the main panel would say they had vanished.
-        // The drawing controls hang off a flyout, which has no tree until it is opened.
-        var both = new StackPanel { Children = { root, panel.SettingsRoot!, panel.DrawPalette! } };
+        // The drawing controls hang off a flyout, which has no tree until it is opened, so they
+        // are mounted beside the panel to be walked. Everything else is in the one column now:
+        // there is no settings window any more.
+        var both = new StackPanel { Children = { root, panel.DrawPalette! } };
         var window = new Window { Width = 900, Height = 700, Content = both };
         window.Show();
         return (both, map);
@@ -50,8 +50,8 @@ public class SamplePanelTests
         !IsPartOfATemplate(c) && c is CheckBox or Slider or ComboBox or TextBox or ListBox or Button;
 
     /// <summary>
-    /// A control a template made — a combo box's own drop-down button, an expander's chevron — is
-    /// not something this panel wrote and cannot be given a tooltip here.
+    /// A control a template made — a combo box's own drop-down button, for one — is not
+    /// something this panel wrote and cannot be given a tooltip here.
     /// </summary>
     private static bool IsPartOfATemplate(Control c) =>
         c.FindLogicalAncestorOfType<ComboBox>() is not null
@@ -79,27 +79,159 @@ public class SamplePanelTests
     public void The_controls_are_grouped_rather_than_being_one_long_column()
     {
         var (root, _) = Build();
-        var groups = Walk(root).OfType<Expander>().ToList();
-        Assert.InRange(groups.Count, 6, 14);
-        Assert.All(groups, g => Assert.False(string.IsNullOrWhiteSpace(g.Header as string)));
+        var groups = Walk(root).OfType<PanelGroup>().ToList();
+        Assert.InRange(groups.Count, 6, 16);
+        Assert.All(groups, g => Assert.False(string.IsNullOrWhiteSpace(g.Title)));
         Assert.All(groups, g => Assert.NotNull(ToolTip.GetTip(g)));
+    }
 
-        // A few open at the start, not all of them: all open is the flat column this replaced.
-        // The panel beside the map opens on the search box and the view; the settings window
-        // opens on the first of its own.
-        Assert.InRange(groups.Count(g => g.IsExpanded), 1, 3);
+    /// <summary>
+    /// The panel is longer than any window now that nothing collapses, so the column it sits in
+    /// has to scroll. Without this the groups at the bottom -- the card, the credits -- are
+    /// simply unreachable on a laptop screen, which is how the collapsing version came about.
+    /// </summary>
+    [AvaloniaFact]
+    public void The_panel_scrolls_because_every_group_is_open()
+    {
+        var (root, _) = Build();
+        var scroller = Walk(root).OfType<ScrollViewer>().First();
+        Assert.Equal(ScrollBarVisibility.Auto, scroller.VerticalScrollBarVisibility);
+
+        // And the column really is taller than a window, or the scroll bar is decoration.
+        // Measured against an unbounded height: measuring the ScrollViewer instead returns its
+        // own constraint back, which is 600 whatever is inside it.
+        var column = (Control)scroller.Content!;
+        column.Measure(new global::Avalonia.Size(400, double.PositiveInfinity));
+        Assert.True(column.DesiredSize.Height > 700,
+            $"the column is only {column.DesiredSize.Height:F0} tall, so nothing would ever "
+            + "scroll and this test could not fail");
+    }
+
+    /// <summary>
+    /// Picking a preset must not immediately read as the person having touched one of the
+    /// switches it sets, or the box drops to Custom the moment it is used and the label is a
+    /// lie. The guard inside the panel is what stops that; this is what notices if it goes.
+    /// </summary>
+    [AvaloniaFact]
+    public void A_preset_stays_selected_after_it_has_been_applied()
+    {
+        var (root, _) = Build();
+        var presets = Walk(root).OfType<ComboBox>()
+            .First(b => b.Items.Count == 4 && (b.Items[0] as string) == "Low");
+
+        foreach (var level in new[] { 2, 0, 1 })
+        {
+            presets.SelectedIndex = level;
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(level, presets.SelectedIndex);
+        }
+    }
+
+    [AvaloniaFact]
+    public void Touching_a_switch_a_preset_owns_drops_it_to_Custom()
+    {
+        var (root, _) = Build();
+        var presets = Walk(root).OfType<ComboBox>()
+            .First(b => b.Items.Count == 4 && (b.Items[0] as string) == "Low");
+        presets.SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs();
+
+        var owned = Walk(root).OfType<CheckBox>()
+            .First(c => (c.Content as string) == "World buildings");
+        owned.IsChecked = owned.IsChecked != true;
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(3, presets.SelectedIndex);
+        Assert.Equal("Custom", presets.Items[3] as string);
+    }
+
+    /// <summary>
+    /// The sun is not a quality setting. A preset that reset the time of day would throw away
+    /// what the person had just set up to look at, so nothing it owns touches the clock.
+    /// </summary>
+    [AvaloniaFact]
+    public void The_sun_is_not_owned_by_the_presets()
+    {
+        var (root, _) = Build();
+        var presets = Walk(root).OfType<ComboBox>()
+            .First(b => b.Items.Count == 4 && (b.Items[0] as string) == "Low");
+        var sun = Walk(root).OfType<CheckBox>()
+            .First(c => (c.Content as string) == "Follow the real sun");
+
+        sun.IsChecked = true;
+        Dispatcher.UIThread.RunJobs();
+        presets.SelectedIndex = 0;              // Low: everything else off
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(sun.IsChecked, "Low turned the sun off, and no preset should touch it");
+        Assert.Equal(0, presets.SelectedIndex);
+    }
+
+    /// <summary>
+    /// And the other way round, which is the case that actually went wrong: High owns the city
+    /// lights, and the city lights turn the sun on by themselves, because lights drawn where the
+    /// sun has set would never appear with a fixed light. That is the right thing when a person
+    /// ticks the box and the wrong thing when a preset does it, so the side effect stands down
+    /// while a preset is being applied.
+    /// </summary>
+    [AvaloniaFact]
+    public void High_does_not_turn_the_sun_on_through_the_city_lights()
+    {
+        var (root, _) = Build();
+        var presets = Walk(root).OfType<ComboBox>()
+            .First(b => b.Items.Count == 4 && (b.Items[0] as string) == "Low");
+        var sun = Walk(root).OfType<CheckBox>()
+            .First(c => (c.Content as string) == "Follow the real sun");
+        var lights = Walk(root).OfType<CheckBox>()
+            .First(c => (c.Content as string) == "City lights at night");
+
+        sun.IsChecked = false;
+        Dispatcher.UIThread.RunJobs();
+
+        presets.SelectedIndex = 2;              // High, which turns the city lights on
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(lights.IsChecked, "High should turn the city lights on");
+        Assert.False(sun.IsChecked, "and it must not reach the sun on its way past");
+        Assert.Equal(2, presets.SelectedIndex);
+    }
+
+    /// <summary>
+    /// A preset is a quality choice and must leave the camera where it is.
+    ///
+    /// The sky switch tilts the view up to 72 degrees when it is ticked, which is the right
+    /// courtesy for a person clicking it and quite wrong for a preset: the panel applies one as
+    /// it is built, so it would have thrown away the pitch a launcher asked for with --start
+    /// before the first frame was drawn.
+    /// </summary>
+    [AvaloniaFact]
+    public void A_preset_leaves_the_camera_alone()
+    {
+        var (root, map) = Build();
+        var presets = Walk(root).OfType<ComboBox>()
+            .First(b => b.Items.Count == 4 && (b.Items[0] as string) == "Low");
+
+        map.Engine.SetPitch(41);
+        var before = (map.Camera.CenterX, map.Camera.CenterY, map.Camera.Resolution, map.Camera.Pitch);
+
+        foreach (var level in new[] { 2, 0, 1 })
+        {
+            presets.SelectedIndex = level;
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        Assert.Equal(before.Pitch, map.Camera.Pitch, 3);
+        Assert.Equal(before.CenterX, map.Camera.CenterX, 3);
+        Assert.Equal(before.CenterY, map.Camera.CenterY, 3);
+        Assert.Equal(before.Resolution, map.Camera.Resolution, 3);
     }
 
     [AvaloniaFact]
     public void Every_group_has_something_in_it()
     {
         var (root, _) = Build();
-        foreach (var group in Walk(root).OfType<Expander>())
-        {
-            var body = group.Content as Panel;
-            Assert.True(body is { Children.Count: > 0 },
-                $"the \"{group.Header}\" group is empty");
-        }
+        foreach (var group in Walk(root).OfType<PanelGroup>())
+            Assert.True(group.Body.Children.Count > 0, $"the \"{group.Title}\" group is empty");
     }
 
     [InlineData("Rotate the view", "View")]
@@ -122,9 +254,9 @@ public class SamplePanelTests
         var (root, _) = Build();
         var control = Walk(root).FirstOrDefault(c => (c as ContentControl)?.Content as string == content);
         Assert.True(control is not null, $"no control labelled \"{content}\"");
-        var holder = control!.FindLogicalAncestorOfType<Expander>();
+        var holder = control!.FindLogicalAncestorOfType<PanelGroup>();
         Assert.True(holder is not null, $"\"{content}\" is not in any group");
-        Assert.Equal(group, holder!.Header as string);
+        Assert.Equal(group, holder!.Title);
     }
 
     [AvaloniaFact]

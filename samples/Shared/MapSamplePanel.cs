@@ -251,12 +251,6 @@ public sealed class MapSamplePanel
     private TextBlock? _buildingStatus;
 
     /// <summary>
-    /// The groups shown in the settings window behind the gear, for a host that would rather
-    /// put them somewhere else — and for tests, which never open that window.
-    /// </summary>
-    public StackPanel? SettingsRoot { get; private set; }
-
-    /// <summary>
     /// The drawing controls, which live in a flyout behind the pen. A flyout's content is not
     /// in the tree until it is opened, so this is how anything else reaches them.
     /// </summary>
@@ -370,24 +364,106 @@ public sealed class MapSamplePanel
         // do with where they belong: the spin slider is made next to the basemap list, the
         // facade switch next to the sun. Everything below routes into a group by name.
         //
-        // The main panel holds what you touch while looking at the map. Everything that is set
-        // once and left alone goes in the settings window behind the gear.
-        panel.Group(UiText.GoToTitle, UiText.GoToTip, expanded: true);
-        panel.Group(UiText.ViewTitle, UiText.ViewTip, expanded: true);
-        panel.Group(UiText.WeatherTitle, UiText.WeatherTip, expanded: false);
-        panel.Group(UiText.SkyTitle, UiText.SkyTip, expanded: false);
-        panel.Group(UiText.ReadoutTitle, UiText.ReadoutTip, expanded: false);
+        // The presets first, because one choice there sets most of what follows. Then the
+        // search box. Then the sun, which the presets deliberately do not touch -- the time of
+        // day is something you are choosing to look at, not a quality setting -- and then
+        // everything else.
+        panel.Group(UiText.PresetTitle, UiText.PresetTip);
+        panel.Group(UiText.GoToTitle, UiText.GoToTip);
+        panel.Group(UiText.LightTitle, UiText.LightTip);
+        panel.Group(UiText.ViewTitle, UiText.ViewTip);
+        panel.Group(UiText.TerrainTitle, UiText.TerrainTip);
+        panel.Group(UiText.CityTitle, UiText.CityTip);
+        panel.Group("Trees", UiText.TreesTip);
+        panel.Group(UiText.WeatherTitle, UiText.WeatherTip);
+        panel.Group(UiText.SkyTitle, UiText.SkyTip);
+        panel.Group("Markers & vector layers", UiText.MarkersTip);
+        panel.Group(UiText.GpuTitle, UiText.GpuTip);
+        panel.Group(UiText.ReadoutTitle, UiText.ReadoutTip);
+        panel.Group(UiText.AboutTitle, UiText.AboutTip);
 
-        panel.Group(UiText.TerrainTitle, UiText.TerrainTip, expanded: true, settings: true);
-        panel.Group(UiText.CityTitle, UiText.CityTip, expanded: false, settings: true);
-        panel.Group("Markers & vector layers", UiText.MarkersTip, expanded: false, settings: true);
-        panel.Group(UiText.LightTitle, UiText.LightTip, expanded: false, settings: true);
-        panel.Group("Trees", UiText.TreesTip, expanded: false, settings: true);
-        panel.Group(UiText.GpuTitle, UiText.GpuTip, expanded: false, settings: true);
-        panel.Group(UiText.AboutTitle, UiText.AboutTip, expanded: false, settings: true);
+        // ---- the presets ------------------------------------------------------------
+        //
+        // One box that sets most of the panel, because most of the panel is quality: nobody
+        // wants to tick nine things to see what the renderer can do, and nobody wants to untick
+        // nine to get a frame rate back on a laptop.
+        //
+        // Built here, at the top, and filled in from the bottom: every switch a preset owns
+        // registers itself where it is created, further down this method, which is the only way
+        // to keep the table beside the controls it names. The table IS the three values passed
+        // to Own -- low, medium, high -- so adding a feature is one more Own call rather than an
+        // edit in three places that have to agree.
+        //
+        // The sun is deliberately not in it. What time it is is something a person is choosing
+        // to look at, not a quality setting, and a preset that reset it would throw away the
+        // thing they had just set up.
+        var presetBox = new ComboBox { Width = 180 };
+        ToolTip.SetTip(presetBox, UiText.PresetTip);
+        foreach (var label in new[] { "Low", "Medium", "High", "Custom" }) presetBox.Items.Add(label);
 
+        // Raised while a preset is writing itself into the controls, so their own handlers can
+        // tell the preset's work from a person's. Without it, picking High would set the first
+        // switch, that switch would report a change, the box would drop to Custom, and the
+        // remaining switches would be set under a label reading Custom.
+        var applyingPreset = false;
+        var presetSetters = new List<Action<int>>();
+
+        void MarkCustom()
+        {
+            if (!applyingPreset) presetBox.SelectedIndex = 3;
+        }
+
+        /// <summary>
+        /// Runs something that writes the panel's own controls without a person having touched
+        /// them, so the preset box does not read it as one.
+        ///
+        /// The card's auto-configure does this -- it sets four widgets at once and the panel has
+        /// to show what it chose -- and so does the tree loader when it reports back whether the
+        /// models actually arrived. Neither is the user changing a setting, and before this both
+        /// dropped the box to Custom on their own.
+        /// </summary>
+        void PanelIsWriting(Action write)
+        {
+            var was = applyingPreset;
+            applyingPreset = true;
+            try { write(); }
+            finally { applyingPreset = was; }
+        }
+
+        // A switch the presets own. The three values are its Low, Medium and High settings.
+        void Own(CheckBox box, bool low, bool medium, bool high)
+        {
+            presetSetters.Add(level => box.IsChecked = level switch { 0 => low, 1 => medium, _ => high });
+            box.IsCheckedChanged += (_, _) => MarkCustom();
+        }
+
+        void OwnSlider(Slider slider, double low, double medium, double high)
+        {
+            presetSetters.Add(level => slider.Value = level switch { 0 => low, 1 => medium, _ => high });
+            slider.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) MarkCustom(); };
+        }
+
+        void OwnChoice(ComboBox box, int low, int medium, int high)
+        {
+            presetSetters.Add(level => box.SelectedIndex = level switch { 0 => low, 1 => medium, _ => high });
+            box.SelectionChanged += (_, _) => MarkCustom();
+        }
+
+        // Focus goes back to the map when the list closes. A focused ComboBox takes the wheel,
+        // so scrolling the column with the pointer over this box would step through the presets
+        // instead of scrolling.
+        presetBox.DropDownClosed += (_, _) => _map.FocusMap();
+        presetBox.SelectionChanged += (_, _) =>
+        {
+            // Custom is a label for "none of the three", not a fourth setting: picking it
+            // changes nothing on purpose, because what it describes is whatever is already on.
+            var level = presetBox.SelectedIndex;
+            if (level < 0 || level > 2) return;
+            applyingPreset = true;
+            try { foreach (var set in presetSetters) set(level); }
+            finally { applyingPreset = false; }
+        };
         panel.Into(UiText.ViewTitle);
-        SettingsRoot = panel.SettingsRoot;
 
         var buttons = new WrapPanel { Orientation = Orientation.Horizontal };
         foreach (var (label, p) in new (string, MapPerspective)[]
@@ -435,6 +511,7 @@ public sealed class MapSamplePanel
         exagSlider.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) ApplyTerrain(); };
 
         panel.Add(terrainCheck);
+        Own(terrainCheck, low: false, medium: true, high: true);
         panel.Add(exagLabel);
         panel.Add(exagSlider);
 
@@ -562,6 +639,7 @@ public sealed class MapSamplePanel
                        "Press \"Amsterdam 3D\" above to fly there.",
             });
             panel.Add(trafficCheck);
+            Own(trafficCheck, low: false, medium: false, high: true);
         }
 
         // ---- streamed 3D buildings -----------------------------------------
@@ -614,6 +692,7 @@ public sealed class MapSamplePanel
         panel.Into(UiText.CityTitle);
         panel.Add(Header("World buildings"));
         panel.Add(worldBuildings);
+        Own(worldBuildings, low: false, medium: true, high: true);
         panel.Add(worldBuildingsLabel);
 
         // ---- roads drawn as geometry ---------------------------------------
@@ -685,6 +764,7 @@ public sealed class MapSamplePanel
 
         panel.Add(Header("Roads on the ground"));
         panel.Add(roadGeometry);
+        Own(roadGeometry, low: false, medium: true, high: true);
         panel.Add(roadGeometryNote);
         panel.Add(markingsCheck);
         panel.Add(pavementsCheck);
@@ -728,6 +808,7 @@ public sealed class MapSamplePanel
 
         panel.Add(Header("Water"));
         panel.Add(waterCheck);
+        Own(waterCheck, low: false, medium: true, high: true);
         panel.Add(waterNote);
         panel.Add(poolsCheck);
 
@@ -1009,7 +1090,7 @@ public sealed class MapSamplePanel
         // The preset writes over Gpu without touching a widget, so the widgets have to be told.
         // Without this the panel would both show the wrong numbers and undo the preset the
         // moment anyone moved any one slider, because ApplyGpu sets all four at once.
-        void ReadBackGpu()
+        void ReadBackGpu() => PanelIsWriting(() =>
         {
             writingBack = true;
             try
@@ -1023,7 +1104,7 @@ public sealed class MapSamplePanel
                 foreach (var more in alsoReadBack) more();
             }
             finally { writingBack = false; }
-        }
+        });
 
         msaaBox.SelectionChanged += (_, _) => ApplyGpu();
         anisoSlider.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) ApplyGpu(); };
@@ -1041,8 +1122,13 @@ public sealed class MapSamplePanel
         panel.Into(UiText.GpuTitle);
         panel.Add(autoBox);
         panel.Add(msaaBox);
+        // 4x, not the 16x at the top of the list: past about four samples an edge is already
+        // as smooth as the pixel grid can show, and the fill rate goes on being spent. Same
+        // reasoning for anisotropy below.
+        OwnChoice(msaaBox, low: 0, medium: 1, high: 2);
         panel.Add(anisoLabel);
         panel.Add(anisoSlider);
+        OwnSlider(anisoSlider, low: 1, medium: 4, high: 8);
         panel.Add(gpuTimeCheck);
         panel.Add(vramCheck);
         panel.Add(gpuStatus);
@@ -1179,7 +1265,38 @@ public sealed class MapSamplePanel
             _map.Engine.InvalidateNow();
         };
         panel.Add(globeCheck);
+        Own(globeCheck, low: false, medium: true, high: true);
         panel.Add(globeFit);
+
+        // City lights. They work on the flat map too -- anywhere the sun has set -- but a globe
+        // is where they earn their keep, so they sit beside it.
+        Action? turnTheSunOn = null;   // assigned where the sun's own switch is built
+        var cityLights = new CheckBox { Content = "City lights at night", Foreground = Brushes.White };
+        ToolTip.SetTip(cityLights, UiText.NightLightsTip);
+        cityLights.IsCheckedChanged += (_, _) =>
+        {
+            if (cityLights.IsChecked == true)
+            {
+                _map.Engine.SetNightLightsSource(Cached(Basemaps.NasaBlackMarble(userAgent)));
+                _map.Engine.NightLightsOpacity = 1f;
+                // The lights are drawn where the sun has set, so with nothing following the sun
+                // there is no night anywhere and they would never appear. Turning the clock on
+                // rather than silently doing nothing is the lesser surprise.
+                // Not while a preset is running. High owns this switch, and the sun is
+                // explicitly not something a preset may touch; turning it on as a side effect
+                // would do exactly that.
+                if (!applyingPreset) turnTheSunOn?.Invoke();
+            }
+            else
+            {
+                _map.Engine.NightLightsOpacity = 0f;
+                _map.Engine.SetNightLightsSource(null);
+            }
+            UpdateAttribution();
+            _map.Engine.InvalidateNow();
+        };
+        panel.Add(cityLights);
+        Own(cityLights, low: false, medium: false, high: true);
 
         panel.Add(Header("Spin"));
         var spinCheck = new CheckBox { Content = "Rotate the view", Foreground = Brushes.White };
@@ -1278,6 +1395,7 @@ public sealed class MapSamplePanel
         panel.Add(lampLabel);
 
         var sunCheck = new CheckBox { Content = "Follow the real sun", Foreground = Brushes.White };
+        turnTheSunOn = () => { if (_map.Engine.Sun.Enabled == false) sunCheck.IsChecked = true; };
         ToolTip.SetTip(sunCheck, UiText.SunTip);
         var sunTimeLabel = Note("");
         var speedLabel = Note("Speed 1x");
@@ -1425,7 +1543,9 @@ public sealed class MapSamplePanel
             buildingStatus.Text = "rebuilding the city…";
         };
         panel.Add(colourByUse);
+        Own(colourByUse, low: false, medium: false, high: true);
         panel.Add(pitchedRoofs);
+        Own(pitchedRoofs, low: false, medium: false, high: true);
         panel.Add(buildingStatus);
         _buildingStatus = buildingStatus;
 
@@ -1465,7 +1585,7 @@ public sealed class MapSamplePanel
         };
         alsoReadBack.Add(() =>
         {
-            trees.IsChecked = _map.Engine.Trees.Enabled;
+            PanelIsWriting(() => trees.IsChecked = _map.Engine.Trees.Enabled);
             treeDensity.Value = _map.Engine.Trees.Density;
         });
         var loadModels = new Button { Content = "Load models\u2026", FontSize = 11, Margin = new Thickness(0, 4, 0, 0) };
@@ -1513,6 +1633,7 @@ public sealed class MapSamplePanel
         modelButtons.Children.Add(builtInModels);
 
         panel.Add(trees);
+        Own(trees, low: false, medium: false, high: true);
         panel.Add(modelNote);
         panel.Add(modelButtons);
         panel.Add(treeDensityLabel);
@@ -1541,6 +1662,7 @@ public sealed class MapSamplePanel
         });
         panel.Add(facadeLabel);
         panel.Add(facadeSlider);
+        OwnSlider(facadeSlider, low: 0, medium: 0, high: 1);
 
         panel.Add(Note("Glass reflects what is around it, and more of it the further round "
                               + "the wall you are looking — a pane seen face on is mostly "
@@ -1561,6 +1683,7 @@ public sealed class MapSamplePanel
         });
         panel.Add(reflectLabel);
         panel.Add(reflectSlider);
+        OwnSlider(reflectSlider, low: 0, medium: 0, high: 1);
 
         panel.Into(UiText.TerrainTitle);
         panel.Add(Header("Relief shading"));
@@ -1589,6 +1712,10 @@ public sealed class MapSamplePanel
         shadeSlider.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) ApplyShading(); };
         lightSlider.PropertyChanged += (_, e) => { if (e.Property == RangeBase.ValueProperty) ApplyShading(); };
         panel.Add(shadeCheck);
+        // Owned, as its WPF twin is. The slider beside it is not: a basemap carries its own
+        // shading strength, so switching imagery moves the slider, and a preset box that
+        // dropped to Custom every time you changed the map would be useless.
+        Own(shadeCheck, low: false, medium: true, high: true);
         panel.Add(shadeLabel);
         panel.Add(shadeSlider);
         panel.Add(lightLabel);
@@ -1642,6 +1769,7 @@ public sealed class MapSamplePanel
                 && choice.OverlayAttribution != choice.Attribution)
                 parts.Add(choice.OverlayAttribution);
             parts.Add("Elevation: AWS Terrain Tiles");
+            if (_map.Engine.HasNightLights) parts.Add(Basemaps.NasaBlackMarbleAttribution);
             // Required whenever the streamed buildings are on screen: the footprints are
             // OpenStreetMap's, under ODbL, served by OpenFreeMap.
             if (_map.Engine.BuildingTiles.HasSource) parts.Add(BuildingSources.OpenFreeMapAttribution);
@@ -1911,7 +2039,11 @@ public sealed class MapSamplePanel
             _map.Engine.Sky.Enabled = skyBox.IsChecked == true;
             // Tilt into it, so turning the sky on actually shows one. Below about 67 degrees the
             // whole frame is ground and a sky would be drawn entirely behind it.
-            if (_map.Engine.Sky.Enabled && _map.Camera.Pitch < 72)
+            //
+            // Not while a preset is being applied. A preset is a quality choice, and this would
+            // make it move the camera as well -- including over the pitch a launcher asked for
+            // with --start, at the moment the panel is first built.
+            if (!applyingPreset && _map.Engine.Sky.Enabled && _map.Camera.Pitch < 72)
             {
                 _map.Engine.SetPitch(72);
                 pitchSlider.Value = _map.Camera.Pitch;
@@ -1936,6 +2068,7 @@ public sealed class MapSamplePanel
             _map.Engine.Sky.ReflectionStrength = skyReflect.Value;
         };
         panel.Add(skyBox);
+        Own(skyBox, low: false, medium: true, high: true);
         panel.Add(skyHazeLabel);
         panel.Add(skyHaze);
         panel.Add(skyDiscLabel);
@@ -1961,6 +2094,25 @@ public sealed class MapSamplePanel
         panel.Into(UiText.AboutTitle);
         panel.Add(Header("Credits"));
         panel.Add(_attribution);
+
+        // ---- the presets go in last ---------------------------------------------------
+        //
+        // Last, because every switch the presets own has to exist before one can be applied,
+        // and they are built all the way down this method.
+        panel.Into(UiText.PresetTitle);
+        panel.Add(presetBox);
+        panel.Add(Note("Sets everything below except the sun. Changing any one of them puts "
+                     + "this back to Custom."));
+
+        // Medium at the start, so the box is telling the truth about what is on. Showing
+        // Custom instead would be honest too, but it would also mean the one control at the top
+        // of the panel did nothing until it was touched.
+        //
+        // The launcher's own flags survive it: --basemap, --shade, --bounds and --start set the
+        // imagery, the relief shading and the camera, and no preset owns any of those. That is
+        // not free, though: the sky switch tilts the view up when a person ticks it, which would
+        // have thrown away --start's pitch here, so that courtesy stands down under the guard.
+        presetBox.SelectedIndex = 1;
 
         // The panel outgrew the window once terrain controls arrived.
         var panelScroll = new ScrollViewer
@@ -1999,49 +2151,14 @@ public sealed class MapSamplePanel
         };
         ToolTip.SetTip(hideButton, UiText.HideTip);
 
-        // ---- the settings window -----------------------------------------------------
-        // Everything set once and left alone lives behind the gear, so the panel beside the map
-        // holds only what gets touched while looking at it.
-        var gearButton = new Button
-        {
-            Content = "\u2699",
-            FontSize = 15,
-            Padding = new Thickness(7, 0, 7, 2),
-            Background = Brushes.Transparent,
-            Foreground = Brushes.LightGray,
-            HorizontalAlignment = HorizontalAlignment.Left,
-        };
-        ToolTip.SetTip(gearButton, "Settings: terrain, buildings, the sun, trees and the card.");
-
-        Window? settingsWindow = null;
-        gearButton.Click += (_, _) =>
-        {
-            // One window, reopened rather than stacked up: clicking the gear twice should not
-            // leave two of them with the same controls in, each setting the same engine.
-            if (settingsWindow is not null) { settingsWindow.Activate(); return; }
-            settingsWindow = new Window
-            {
-                Title = "TileRidge settings",
-                Width = 380,
-                Height = 720,
-                Background = new SolidColorBrush(Color.FromRgb(18, 22, 28)),
-                Content = new ScrollViewer
-                {
-                    Content = panel.SettingsRoot,
-                    Padding = new Thickness(10),
-                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-                },
-            };
-            settingsWindow.Closed += (_, _) => settingsWindow = null;
-            if (TopLevel.GetTopLevel(_map.AsControl) is Window owner) settingsWindow.Show(owner);
-            else settingsWindow.Show();
-        };
-
-        var panelHeader = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 0, 0, 4) };
-        DockPanel.SetDock(gearButton, Dock.Left);
+        // There is no settings window and no gear any more. Splitting the panel in two put
+        // the thing you wanted behind a button more often than not, and a window that opens
+        // over the map to change what the map looks like is its own small joke. Everything is
+        // in one scrolling column; the Presets box at the top of it is what the gear was
+        // really for.
+        var panelHeader = new DockPanel { LastChildFill = false, Margin = new Thickness(0, 0, 0, 2) };
         DockPanel.SetDock(hideButton, Dock.Right);
         hideButton.Margin = new Thickness(0);
-        panelHeader.Children.Add(gearButton);
         panelHeader.Children.Add(hideButton);
         panel.Root.Children.Insert(0, panelHeader);
 

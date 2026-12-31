@@ -15,8 +15,11 @@
              background: rgba(16,18,22,.82); pointer-events: none; max-width: 42ch; }
     .panel b { color: #9fd0ff; }
     #tileridge-status { color: #8fdc9a; }
-    .controls { position: fixed; top: 12px; right: 12px; width: 250px; padding: 10px 12px;
-                border-radius: 6px; background: rgba(16,18,22,.86); }
+    /* The column is taller than a laptop window once every section is open, so it scrolls
+       rather than running off the bottom of the screen with the credits on it. */
+    .controls { position: fixed; top: 12px; right: 12px; bottom: 12px; width: 250px;
+                padding: 10px 12px; border-radius: 6px; background: rgba(16,18,22,.86);
+                overflow-y: auto; overscroll-behavior: contain; }
     .controls button { display: inline-block; margin: 0 4px 4px 0; padding: 3px 7px;
                        font: inherit; font-size: 11px; color: #e8e8e8; cursor: pointer;
                        background: #2a2f38; border: 1px solid #3a414d; border-radius: 4px; }
@@ -65,6 +68,8 @@
     <h4>Globe</h4>
     <button id="tileridge-globe" title="curve the ground onto a sphere and pull back far enough to see the whole planet">Globe</button>
     <div class="note">Zoomed out past a couple of thousand metres a pixel the ground curves; closer in nothing changes.</div>
+    <button id="tileridge-city-lights" title="NASA's Black Marble over the night side of the world">City lights</button>
+    <div class="note">The earth's artificial light, drawn where the sun has set. Turns the sun on with it.</div>
 
     <h4>Spin</h4>
     <button id="tileridge-spin">Spin</button>

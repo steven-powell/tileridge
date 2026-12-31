@@ -7,12 +7,52 @@ using Avalonia.Styling;
 namespace TileRidge.Samples;
 
 /// <summary>
-/// A column of collapsible groups.
+/// One group of controls: a small heading and the things under it.
 ///
-/// The panel was one long run of headings and controls, which is fine at six headings and
-/// unusable at sixteen: everything is on screen at once, nothing is related to anything, and the
-/// one control being looked for is somewhere in a list two screens long. Groups give each topic
-/// a name that can be shut.
+/// A plain <see cref="ContentControl"/> rather than an <see cref="Expander"/>, because nothing
+/// here collapses any more. It exists as a type at all so that a control can be asked which
+/// group it is in — <c>FindLogicalAncestorOfType&lt;PanelGroup&gt;()</c> — which is how the
+/// tests catch a control that has drifted into the wrong heading.
+/// </summary>
+public sealed class PanelGroup : ContentControl
+{
+    public PanelGroup(string title, StackPanel body)
+    {
+        Title = title;
+        Body = body;
+        var heading = new TextBlock
+        {
+            Text = title.ToUpperInvariant(),
+            Foreground = new SolidColorBrush(Color.FromRgb(0x8E, 0xA6, 0xC0)),
+            FontSize = 10,
+            FontWeight = FontWeight.SemiBold,
+            Margin = new global::Avalonia.Thickness(0, 7, 0, 2),
+        };
+        Content = new StackPanel
+        {
+            Orientation = Orientation.Vertical,
+            Spacing = 2,
+            Children = { heading, body },
+        };
+    }
+
+    /// <summary>The heading, as it was asked for rather than as it is drawn.</summary>
+    public string Title { get; }
+
+    /// <summary>What is in the group. <see cref="ContentControl.Content"/> also holds the heading.</summary>
+    public StackPanel Body { get; }
+}
+
+/// <summary>
+/// A column of named groups.
+///
+/// It was a run of collapsible expanders, and before that one flat column of sixteen headings.
+/// Collapsing turned out to be the wrong answer to the wrong problem: what made the panel hard
+/// to use was never its length -- a scroll bar deals with length -- it was that half of it was
+/// shut at any moment and the thing you wanted was usually in a shut one, so every change took
+/// a hunt. Everything is open now, the headings are small, and the column scrolls. The one
+/// thing that still hides is the whole panel, which is what you actually want hidden when you
+/// are looking at the map.
 ///
 /// <see cref="Add"/> puts a control in the group opened last, so the panel's own code reads the
 /// same as it did before — <c>Group</c> where it used to say <c>Header</c>.
@@ -27,8 +67,8 @@ public sealed class SectionStack
         _root = new StackPanel
         {
             Orientation = Orientation.Vertical,
-            Spacing = 2,
-            Margin = new global::Avalonia.Thickness(8),
+            Spacing = 0,
+            Margin = new global::Avalonia.Thickness(8, 4, 8, 8),
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
             Background = new SolidColorBrush(Color.FromArgb(205, 18, 22, 28)),
@@ -37,42 +77,36 @@ public sealed class SectionStack
         // Anything added before the first group goes here rather than being lost.
         _current = _root;
 
-        // The default expander header is sized for a touch screen: about sixty pixels, which for
-        // ten groups is six hundred pixels of nothing but headings. These styles reach into the
-        // template to bring that down to something a control panel can afford.
-        _root.Styles.Add(new Style(x => x.OfType<Expander>().Template().OfType<ToggleButton>())
-        {
-            Setters =
-            {
-                new Setter(Layoutable.MinHeightProperty, 0.0),
-                new Setter(TemplatedControl.PaddingProperty, new global::Avalonia.Thickness(8, 3)),
-                new Setter(TemplatedControl.FontSizeProperty, 12.0),
-            },
-        });
-        _root.Styles.Add(new Style(x => x.OfType<Expander>())
-        {
-            Setters =
-            {
-                new Setter(Layoutable.MinHeightProperty, 0.0),
-                new Setter(TemplatedControl.PaddingProperty, new global::Avalonia.Thickness(8, 2, 4, 6)),
-            },
-        });
-        // Sliders, checkboxes and buttons all default to touch-sized too.
+        // Sliders, checkboxes and buttons all default to touch sizes, which for a column this
+        // long is hundreds of pixels of padding.
         _root.Styles.Add(new Style(x => x.OfType<Slider>())
         {
             Setters = { new Setter(Layoutable.MinHeightProperty, 0.0),
-                        new Setter(Layoutable.HeightProperty, 20.0) },
+                        new Setter(Layoutable.HeightProperty, 18.0) },
         });
         _root.Styles.Add(new Style(x => x.OfType<CheckBox>())
         {
             Setters = { new Setter(Layoutable.MinHeightProperty, 0.0),
-                        new Setter(TemplatedControl.FontSizeProperty, 12.0),
-                        new Setter(TemplatedControl.PaddingProperty, new global::Avalonia.Thickness(6, 0, 0, 0)) },
+                        new Setter(TemplatedControl.FontSizeProperty, 11.5),
+                        new Setter(TemplatedControl.PaddingProperty, new global::Avalonia.Thickness(5, 0, 0, 0)) },
         });
         _root.Styles.Add(new Style(x => x.OfType<Button>())
         {
             Setters = { new Setter(Layoutable.MinHeightProperty, 0.0),
-                        new Setter(TemplatedControl.PaddingProperty, new global::Avalonia.Thickness(8, 3)) },
+                        new Setter(TemplatedControl.FontSizeProperty, 11.0),
+                        new Setter(TemplatedControl.PaddingProperty, new global::Avalonia.Thickness(7, 2)) },
+        });
+        _root.Styles.Add(new Style(x => x.OfType<ComboBox>())
+        {
+            Setters = { new Setter(Layoutable.MinHeightProperty, 0.0),
+                        new Setter(TemplatedControl.FontSizeProperty, 11.5),
+                        new Setter(TemplatedControl.PaddingProperty, new global::Avalonia.Thickness(7, 2)) },
+        });
+        _root.Styles.Add(new Style(x => x.OfType<TextBox>())
+        {
+            Setters = { new Setter(Layoutable.MinHeightProperty, 0.0),
+                        new Setter(TemplatedControl.FontSizeProperty, 11.5),
+                        new Setter(TemplatedControl.PaddingProperty, new global::Avalonia.Thickness(5, 2)) },
         });
         _root.Styles.Add(new Style(x => x.OfType<TextBlock>())
         {
@@ -82,37 +116,17 @@ public sealed class SectionStack
 
     public StackPanel Root => _root;
 
-    /// <summary>
-    /// The second column, for groups marked <c>settings: true</c>.
-    ///
-    /// One stack with two roots rather than two stacks, because the panel is built in one long
-    /// pass and the order things are declared in is not the order they are shown in: a control
-    /// built next to the basemap list may belong in a settings window three groups away.
-    /// <see cref="Into"/> finds a group wherever it lives, which only works while they are all
-    /// in one list.
-    /// </summary>
-    public StackPanel SettingsRoot { get; } = new() { Orientation = Orientation.Vertical, Spacing = 2 };
-
-    /// <summary>The groups, so a host can open or shut them.</summary>
-    public List<Expander> Groups { get; } = new();
+    /// <summary>The groups, in the order they are shown.</summary>
+    public List<PanelGroup> Groups { get; } = new();
 
     /// <summary>Opens a new group. Everything added after this goes inside it.</summary>
-    /// <param name="settings">Put it in <see cref="SettingsRoot"/> rather than on the main panel.</param>
-    public void Group(string title, string? tooltip = null, bool expanded = false, bool settings = false)
+    public void Group(string title, string? tooltip = null)
     {
-        var body = new StackPanel { Orientation = Orientation.Vertical, Spacing = 4 };
-        var expander = new Expander
-        {
-            Header = title,
-            IsExpanded = expanded,
-            Content = body,
-            Foreground = Brushes.White,
-            Margin = new global::Avalonia.Thickness(0, 1, 0, 1),
-            HorizontalAlignment = HorizontalAlignment.Stretch,
-        };
-        if (tooltip is not null) ToolTip.SetTip(expander, tooltip);
-        (settings ? SettingsRoot : _root).Children.Add(expander);
-        Groups.Add(expander);
+        var body = new StackPanel { Orientation = Orientation.Vertical, Spacing = 3 };
+        var group = new PanelGroup(title, body) { HorizontalAlignment = HorizontalAlignment.Stretch };
+        if (tooltip is not null) ToolTip.SetTip(group, tooltip);
+        _root.Children.Add(group);
+        Groups.Add(group);
         _current = body;
     }
 
@@ -132,13 +146,7 @@ public sealed class SectionStack
     public void Into(string title)
     {
         foreach (var g in Groups)
-            if ((g.Header as string) == title && g.Content is StackPanel body) { _current = body; return; }
+            if (g.Title == title) { _current = g.Body; return; }
         throw new ArgumentException($"no group called \"{title}\"", nameof(title));
-    }
-
-    /// <summary>Shuts every group but the one named, so the panel opens on one topic.</summary>
-    public void OpenOnly(string title)
-    {
-        foreach (var g in Groups) g.IsExpanded = (g.Header as string) == title;
     }
 }
