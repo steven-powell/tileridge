@@ -218,7 +218,13 @@ public static class CameraGeometry
         // Mercator northing from the sine of the latitude directly: y = R * atanh(sin lat).
         var limit = Math.PI * r;
         var my = Math.Abs(sinLat) >= 1.0 ? Math.Sign(sinLat) * limit : r * Math.Atanh(sinLat);
-        return new MPoint(cam.CenterX + dlon * r, Math.Clamp(my, -limit, limit));
+        // Wrapped, because the camera's own centre may be anywhere and dlon is measured from it:
+        // east of the seam the sum runs past 180 degrees, and a readout saying 190 east is as
+        // wrong as the flat pick it replaced.
+        var mx = cam.CenterX + dlon * r;
+        var world = 2 * limit;
+        mx -= Math.Floor((mx + limit) / world) * world;
+        return new MPoint(mx, Math.Clamp(my, -limit, limit));
     }
 
     /// <summary>

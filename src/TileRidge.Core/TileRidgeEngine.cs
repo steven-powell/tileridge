@@ -469,16 +469,11 @@ public sealed class TileRidgeEngine : IDisposable
     private MapPointerEventArgs PointerArgs(double x, double y, MapPointerButton button,
                                             int clickCount, MapModifierKeys modifiers)
     {
-        // One ground pick for the event, however many of its hit tests get read. Which surface
-        // it is taken against depends on what is drawn: the plane, the sphere, or - part way
-        // through the morph, where the two are mixed and there is nothing closed-form to
-        // intersect - nothing at all. A wrong latitude is worse than none, and an application
+        // One ground pick for the event, however many of its hit tests get read. ScreenToGround
+        // knows which surface is drawn; a wrong latitude is worse than none, and an application
         // acting on Clicked would act on it.
-        var blend = Globe.BlendAt(Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY));
-        var ground = blend <= 0 ? ScreenToGround(x, y)
-                   : blend >= 1 ? Camera.TryScreenToGlobe(x, y)
-                   : null;
-        var onGlobe = blend > 0;
+        var ground = ScreenToGround(x, y);
+        var onGlobe = Globe.BlendAt(Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY)) > 0;
         return new MapPointerEventArgs(
             x, y, ground, button, clickCount, modifiers,
             shape: ground is null || Shapes.Count == 0
@@ -814,9 +809,15 @@ public sealed class TileRidgeEngine : IDisposable
     /// Advances and draws the city, if there is one and it is close enough to be worth it.
     /// Returns the number of instances drawn.
     /// </summary>
+    // Buildings, trees, traffic and imported models. All of them stop at resolutions two orders
+    // of magnitude finer than the morph begins at, so in practice this guard never fires - it is
+    // here because a caller can raise those limits, and one that did would put a city on a plane
+    // beside a planet.
     private int DrawSceneIfVisible(IGlDevice device, double deltaSeconds,
                                    float lx, float ly, float lz, double maxGround)
     {
+        if (GlobeBlendNow() > 0) return 0;
+
         // Traffic streamed with the tiles, where it is switched on. It stands in for the baked
         // district rather than adding to it, so the one scene path below serves both.
         if (Traffic.Enabled != BuildingTiles.KeepStreets)
@@ -1177,6 +1178,8 @@ public sealed class TileRidgeEngine : IDisposable
     /// </summary>
     private int DrawShapes(IGlDevice device, float lx, float ly, float lz, double maxGround)
     {
+        // Drawn on the plane, which is no longer where the ground is. See GlobeBlendNow.
+        if (GlobeBlendNow() > 0) return 0;
         var eyeHere = EyeInSceneSpace();
         if (Shapes.Count == 0)
         {
@@ -1614,6 +1617,9 @@ public sealed class TileRidgeEngine : IDisposable
 
     private int DrawMarkers(IGlDevice device, float lx, float ly, float lz, double maxGround)
     {
+        // As the shapes: pinned to the plane, so above the plane they would hang beside the
+        // planet rather than stand on it.
+        if (GlobeBlendNow() > 0) return 0;
         var eyeHere = EyeInSceneSpace();
         if (Markers.Count == 0) return 0;
 
@@ -2036,6 +2042,19 @@ public sealed class TileRidgeEngine : IDisposable
     /// <para>Skipped in orthographic, where there is no eye to cast rays from and no horizon to
     /// put a sky above: a flat 2D map has a backdrop, not a sky.</para>
     /// </summary>
+    /// <summary>
+    /// How far the ground is wrapped onto the globe this frame.
+    ///
+    /// <para>Four passes besides the tiles ask: the sky, the weather, the markers and the shapes.
+    /// None of them has been taught the warp - they are drawn against the flat plane, in the
+    /// scene pass or in front of it - so above zero they are skipped rather than left floating
+    /// beside a planet. A sky is the clearest case: from twenty thousand kilometres up the air
+    /// is behind the camera, not in front of it, and painting the frame blue would hide the
+    /// space the globe is a disc against.</para>
+    /// </summary>
+    private double GlobeBlendNow()
+        => Globe.BlendAt(Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY));
+
     private int DrawSky(IGlDevice device)
     {
         // The sun is wanted either way: glass reflects the sky whether or not the frame is
@@ -2043,6 +2062,9 @@ public sealed class TileRidgeEngine : IDisposable
         var (sx, sy, sz) = SunDirectionForSky();
         _skySunX = sx; _skySunY = sy; _skySunZ = sz;
         _skyStrength = Sky.Enabled ? (float)Sky.ReflectionStrength : 0f;
+        // Above the atmosphere there is no sky to draw, and a blue frame would hide the planet's
+        // own silhouette. The sun direction above is still wanted, so this sits after it.
+        if (GlobeBlendNow() > 0) return 0;
 
         if (!Sky.Enabled || !Camera.HasSize) return 0;
         if (Camera.Projection == ProjectionMode.Orthographic || Camera.Pitch < 1e-9) return 0;
@@ -2094,6 +2116,10 @@ public sealed class TileRidgeEngine : IDisposable
     private int DrawWeather(IGlDevice device, double deltaSeconds)
     {
         if (!Weather.Falling) return 0;
+        // The particles live in a box a few tens of metres across that travels with the camera.
+        // On the globe the camera is twenty thousand kilometres up, so that box is far smaller
+        // than one pixel and every drop is either invisible or a stray mark across the planet.
+        if (GlobeBlendNow() > 0) return 0;
         var count = Weather.ParticleCount;
         if (count <= 0) return 0;
 
@@ -3180,7 +3206,18 @@ public sealed class TileRidgeEngine : IDisposable
     /// The ground point under a screen position, following the terrain when terrain is drawn.
     /// Null above the horizon, which is a real case on a tilted view.
     /// </summary>
-    public MPoint? ScreenToGround(double x, double y) => ScreenToSurface(x, y)?.Point;
+    public MPoint? ScreenToGround(double x, double y)
+    {
+        // Against whatever is drawn, not always the plane. Every public pick goes through here -
+        // the lat/long readout, ShapeAt, the draw tool, the hosts' own pointer listeners - so
+        // this is the one place that has to know the ground may be a sphere. Deliberately not
+        // the same path as Drag and ZoomAt, which take ScreenToSurface directly: those need an
+        // answer on every frame of a gesture, including part way through the morph where there
+        // is no honest one, and the flat answer keeps a drag working where null would stop it.
+        var blend = Globe.BlendAt(Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY));
+        if (blend <= 0) return ScreenToSurface(x, y)?.Point;
+        return blend >= 1 ? Camera.TryScreenToGlobe(x, y) : null;
+    }
 
     /// <summary>
     /// The ground point under a screen position, with the surface height there and whether the

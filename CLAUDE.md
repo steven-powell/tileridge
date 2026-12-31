@@ -293,9 +293,18 @@ have acted on it. `TryScreenToGlobe` runs the shader's own mapping backwards, so
 changes it must change with it. `BuildingAt` is suppressed on the globe rather than fixed:
 buildings stop at 12 metres a pixel and the morph starts at 2,000, so there is never one there.
 
-**Still on the plane:** the sky, markers, shapes and the Mapsui vector layer, which will float
-beside the planet rather than sit on it. `Drag` deliberately still uses the flat `ScreenToSurface`
-- it works, and routing it through the sphere would have it return nothing mid-morph and stop.
+**Every other pass stands down above zero blend**, through `GlobeBlendNow()`: the sky, the
+weather, the markers, the shapes and the whole scene pass. None of them has been taught the warp,
+and the alternative to skipping is a marker hanging in space beside the planet. Measured over
+London: flat draws 1 marker and 24,000 instances, the globe draws 0 and 0; the sky draws at pitch
+70 on the flat map and not on the globe. The sky is the one worth arguing about - a blue frame
+would hide the silhouette the globe is a disc against, which is most of what makes it read as a
+planet. **The Mapsui vector layer is the exception and needs no guard**: it is sampled per tile
+through `uVector` in the tile shader, so it curves with the ground for free.
+
+`Drag` and `ZoomAt` deliberately keep the flat `ScreenToSurface` - they need an answer on every
+frame of a gesture, including mid-morph where there is no honest one, and null would stop a drag
+dead. `ScreenToGround` is the surface-aware one, and everything public goes through it.
 
 ### The trap this feature walked into three times
 

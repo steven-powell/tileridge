@@ -366,4 +366,79 @@ public class GlobeTests
         var options = new TileSelectionOptions { MaxLevel = 12 };
         Assert.NotEmpty(TilePyramid.Select(cam, schema, options));
     }
+
+    /// <summary>
+    /// Off the axis in both directions, because a pick that mirrored longitude would pass every
+    /// test that only walks north from the centre. North-east of the centre must come back north
+    /// and east of it, and by roughly as much either way at bearing zero.
+    /// </summary>
+    [Fact]
+    public void PicksLandOnTheRightSideOfTheCentre()
+    {
+        var cam = CameraAt(-0.1276, 51.5072, 17_717);
+        var cx = cam.Width / 2;
+        var cy = cam.Height / 2;
+
+        var ne = cam.TryScreenToGlobe(cx + 120, cy - 120);
+        var sw = cam.TryScreenToGlobe(cx - 120, cy + 120);
+        Assert.NotNull(ne);
+        Assert.NotNull(sw);
+
+        var (neLon, neLat) = ToLonLat(ne!);
+        var (swLon, swLat) = ToLonLat(sw!);
+        Assert.True(neLon > -0.1276, $"north-east should be east of the centre, got {neLon:F2}");
+        Assert.True(neLat > 51.5072, $"north-east should be north of the centre, got {neLat:F2}");
+        Assert.True(swLon < -0.1276, $"south-west should be west of the centre, got {swLon:F2}");
+        Assert.True(swLat < 51.5072, $"south-west should be south of the centre, got {swLat:F2}");
+    }
+
+    /// <summary>
+    /// East of the antimeridian the longitude offset is measured from a centre that may be
+    /// anywhere, so the sum runs past 180 - and a readout saying 190 east is as wrong as the
+    /// flat pick it replaced.
+    /// </summary>
+    [Fact]
+    public void APickNearTheSeamReportsALongitudeInsideTheWorld()
+    {
+        var limit = Math.PI * GlobeOptions.EarthRadiusMetres;
+        var cam = CameraAt(175.0, 0.0, 17_717);
+        for (var px = 0; px <= 240; px += 60)
+        {
+            var hit = cam.TryScreenToGlobe(cam.Width / 2 + px, cam.Height / 2);
+            Assert.NotNull(hit);
+            Assert.InRange(hit!.X, -limit, limit);
+            var (lon, _) = ToLonLat(hit);
+            Assert.InRange(lon, -180.0, 180.0);
+        }
+    }
+
+    /// <summary>
+    /// The readout, ShapeAt and the hosts' own pointer listeners all go through ScreenToGround
+    /// rather than through the pointer events, so it is that method which has to know the ground
+    /// may be a sphere. It did not, which is how a view of Asia came to report 106 west.
+    /// </summary>
+    [Fact]
+    public void TheEnginesOwnGroundPickFollowsTheGlobe()
+    {
+        using var engine = new TileRidgeEngine();
+        var cam = engine.Camera;
+        cam.Width = 900;
+        cam.Height = 900;
+        cam.Projection = ProjectionMode.Perspective;
+        cam.Pitch = 0;
+        var fit = CameraAt(-0.1276, 51.5072, 17_717);
+        cam.CenterX = fit.CenterX;
+        cam.CenterY = fit.CenterY;
+        cam.Resolution = fit.Resolution;
+
+        engine.Globe.Enabled = false;
+        Assert.NotNull(engine.ScreenToGround(20, 20));       // the plane goes on forever
+
+        engine.Globe.Enabled = true;
+        Assert.Null(engine.ScreenToGround(20, 20));          // that corner is empty space
+        var middle = engine.ScreenToGround(450, 450);
+        Assert.NotNull(middle);
+        Assert.Equal(cam.CenterX, middle!.X, 0);
+        Assert.Equal(cam.CenterY, middle.Y, 0);
+    }
 }

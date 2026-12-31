@@ -173,8 +173,12 @@ engine.Clicked += e =>
 };
 ```
 
-Markers, shapes and the Mapsui vector layer are still drawn on the plane, so they sit beside the
-planet rather than on it.
+The Mapsui vector layer is sampled per tile, so it curves with the ground. Markers, shapes, the
+sky, the weather and the scene layers are drawn against the plane, so on the globe they stand
+down rather than float beside it, and come back as you zoom in.
+
+`Projection = Orthographic` gives the view from infinity: a full hemisphere rather than the 38
+percent a 45-degree lens can see.
 
 ## Basemaps and overlays
 
