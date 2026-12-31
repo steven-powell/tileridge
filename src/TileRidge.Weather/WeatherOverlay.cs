@@ -43,6 +43,7 @@ public sealed class WeatherOverlay : IDisposable
     private int _fetching;                      // 0 or 1, as an interlocked flag
     private bool _disposed;
     private double _symbolsBuiltAt;             // the resolution the marks on screen were sized for
+    private DateTimeOffset _lastAttempt;        // including the ones that came back with nothing
 
     public WeatherOverlay(TileRidgeEngine engine,
                           OpenMeteoClient? meteo = null,
@@ -127,6 +128,25 @@ public sealed class WeatherOverlay : IDisposable
     /// <summary>How old a fetch may be before the next view change replaces it.</summary>
     public TimeSpan MaxAge { get; set; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>
+    /// The least time between attempts, successful or not.
+    ///
+    /// Without it a fetch that fails - a service down, a network away - is retried on the very
+    /// next view change, and a view change is every frame of a drag. This is a free service with
+    /// a daily allowance, and a map nobody is even looking at the weather on should not be
+    /// spending it.
+    /// </summary>
+    public TimeSpan MinGapBetweenFetches { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Whether to fetch at all while nothing of the weather is on screen.
+    ///
+    /// Off by default, and the default is the point: an application that registers the overlay
+    /// and never shows a field should not be calling a weather service on every pan. Turn it on
+    /// to have the readings in hand the moment somebody asks for them.
+    /// </summary>
+    public bool FetchWhenHidden { get; set; }
+
     /// <summary>Posts across and up the view. Their product is capped by the client.</summary>
     public int Columns { get; set; } = 9;
     public int Rows { get; set; } = 7;
@@ -179,6 +199,8 @@ public sealed class WeatherOverlay : IDisposable
     private void OnViewChanged(TileRidge.Camera.CameraView view)
     {
         if (_disposed) return;
+        // Nothing of the weather on screen is nothing to fetch for.
+        if (!FetchWhenHidden && Shown is null && Symbols == WeatherSymbolKind.None) return;
 
         var snapshot = Latest;
         var (west, south, east, north) = Box(view);
@@ -186,7 +208,8 @@ public sealed class WeatherOverlay : IDisposable
                  || DateTimeOffset.UtcNow - snapshot.Taken > MaxAge
                  || !snapshot.Covers(west, south, east, north);
 
-        if (stale) _ = Fetch(view, CancellationToken.None);
+        if (stale && DateTimeOffset.UtcNow - _lastAttempt >= MinGapBetweenFetches)
+            _ = Fetch(view, CancellationToken.None);
         else if (Symbols != WeatherSymbolKind.None
                  && (_symbolsBuiltAt <= 0 || view.MetresPerPixel / _symbolsBuiltAt is > 1.6 or < 0.62))
             RebuildSymbols();
@@ -197,6 +220,7 @@ public sealed class WeatherOverlay : IDisposable
         // One at a time. A pan raises the view event on every frame, and a fetch for each would
         // be a hundred calls across a drag that the last one makes irrelevant anyway.
         if (Interlocked.Exchange(ref _fetching, 1) == 1) return;
+        _lastAttempt = DateTimeOffset.UtcNow;
         try
         {
             var (west, south, east, north) = Box(view);

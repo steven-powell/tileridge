@@ -5311,11 +5311,14 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     var withoutField = Path.Combine(outDir, "data-field-off.png");
     SavePng(gl, width, height, withoutField);
 
-    // Opaque magenta at and below 0, nothing at and above 1: a step, so the halves are crisp
-    // and a smear would show as a band between them rather than hiding.
+    // A step, and it has to be a step in VALUE, not in the posts. The ramp was first written
+    // to fade from opaque at 0 to clear at 1, which is a gradient fourteen degrees wide across
+    // a frame twenty-four degrees across - so the "clear" half was a third opaque at its inner
+    // edge and the check would have failed on its own fixture. Turning over between 0.49 and
+    // 0.51 puts the whole transition inside one pair of posts.
     var ramp = new ColourRamp(
-        (0.0, 1f, 0f, 1f, 1f),
-        (1.0, 1f, 0f, 1f, 0f));
+        (0.49, 1f, 0f, 1f, 1f),
+        (0.51, 1f, 0f, 1f, 0f));
     // Four posts across, two down. Column 0 and 1 are the painted half, 2 and 3 the clear one.
     var grid = new ValueGrid(-100, 30, 14.0, 20.0, 4, 2,
         new double[] { 0, 0, 1, 1,
@@ -5337,9 +5340,31 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     var shown = Path.Combine(outDir, "data-field-on.png");
     SavePng(gl, width, height, shown);
 
+    // Columns, not ChangedFractionInRegion: that one applies its bounds to x AND y, so it
+    // measures a box in the corner rather than a band down the side. The halves here are left
+    // and right, the full height of the frame.
+    static double ChangedInColumns(string a, string b, double xLo, double xHi)
+    {
+        using var ba = SKBitmap.Decode(a);
+        using var bb = SKBitmap.Decode(b);
+        if (ba is null || bb is null || ba.Width != bb.Width || ba.Height != bb.Height) return 0;
+        var x0 = (int)(ba.Width * xLo);
+        var x1 = (int)(ba.Width * xHi);
+        long changed = 0, n = 0;
+        for (var y = 0; y < ba.Height; y++)
+            for (var x = x0; x < x1; x++)
+            {
+                var p = ba.GetPixel(x, y);
+                var q = bb.GetPixel(x, y);
+                if (Math.Abs(p.Red - q.Red) + Math.Abs(p.Green - q.Green) + Math.Abs(p.Blue - q.Blue) > 18) changed++;
+                n++;
+            }
+        return n == 0 ? 0 : (double)changed / n;
+    }
+
     var idleChange = ChangedFraction(registered, withoutField);
-    var westChange = ChangedFractionInRegion(shown, withoutField, 0.02, 0.40);
-    var eastChange = ChangedFractionInRegion(shown, withoutField, 0.60, 0.98);
+    var westChange = ChangedInColumns(shown, withoutField, 0.02, 0.40);
+    var eastChange = ChangedInColumns(shown, withoutField, 0.60, 0.98);
 
     // What colour the painted half actually went, which says the ramp arrived rather than some
     // other colour: a magenta field has to read magenta.
@@ -5389,6 +5414,57 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     failures += Check("hiding the field puts the map back",
         afterHiding < 0.01, $"{afterHiding:P2} of the frame is still changed");
 
+    // --- shown before its numbers arrive, and refreshed after they do ---
+    //
+    // The order an application actually uses: register a field, show it, and the first fetch
+    // lands a second later. Then a second fetch replaces the numbers in the same source object,
+    // which is the case a raster layer cannot see for itself - its tiles are still there and
+    // still valid as far as it knows, so yesterday's weather would stay on screen everywhere
+    // the camera did not happen to move.
+    field.GridSource!.Grid = null;
+    engine.DataLayers.Show("check");
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var waiting = Path.Combine(outDir, "data-field-waiting.png");
+    SavePng(gl, width, height, waiting);
+    var whileWaiting = ChangedFraction(waiting, withoutField);
+
+    field.GridSource.Grid = grid;
+    engine.DataLayers.Invalidate();
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var arrived = Path.Combine(outDir, "data-field-arrived.png");
+    SavePng(gl, width, height, arrived);
+    var afterArriving = ChangedInColumns(arrived, withoutField, 0.02, 0.40);
+
+    // And a different set of numbers really does redraw, rather than leaving what was there.
+    var flipped = new ValueGrid(-100, 30, 14.0, 20.0, 4, 2,
+        new double[] { 1, 1, 0, 0,
+                       1, 1, 0, 0 });
+    field.GridSource.Grid = flipped;
+    engine.DataLayers.Invalidate();
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var swapped = Path.Combine(outDir, "data-field-swapped.png");
+    SavePng(gl, width, height, swapped);
+    var westAfterSwap = ChangedInColumns(swapped, withoutField, 0.02, 0.40);
+    var eastAfterSwap = ChangedInColumns(swapped, withoutField, 0.60, 0.98);
+
+    Console.WriteLine($"  shown with no numbers: {whileWaiting:P2} moved; once they arrive: {afterArriving:P2}");
+    Console.WriteLine($"  numbers replaced the other way round: west {westAfterSwap:P2}, east {eastAfterSwap:P2}");
+
+    failures += Check("a field shown before its numbers arrive draws nothing and does not break",
+        whileWaiting < 0.01, $"{whileWaiting:P2} of the frame changed with no numbers to draw");
+
+    failures += Check("and it appears once the numbers do",
+        afterArriving > 0.80, $"only {afterArriving:P2} of the painted half came back");
+
+    failures += Check("replacing the numbers redraws the field rather than leaving the old one",
+        eastAfterSwap > 0.80 && westAfterSwap < 0.02,
+        $"after swapping the halves, west {westAfterSwap:P2} and east {eastAfterSwap:P2} - "
+        + "the painted half should have moved to the other side");
+
+    engine.DataLayers.Show(null);
     engine.DataLayers.Remove("check");
     engine.TerrainOptions.Enabled = dataTerrainWas;
     (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution,

@@ -346,7 +346,9 @@ public sealed unsafe partial class VulkanGlDevice
         var writes = stackalloc WriteDescriptorSet[5];
         var vertexBuffers = stackalloc Silk.NET.Vulkan.Buffer[2];
         var offsets = stackalloc ulong[2] { 0, 0 };
-        for (uint i = 0; i < 4; i++)
+        // Five, matching the push below. Left at four when the data field was added, the fifth
+        // write was pushed uninitialised: a validation error, and whatever the stack held.
+        for (uint i = 0; i < 5; i++)
             writes[i] = new WriteDescriptorSet
             {
                 SType = StructureType.WriteDescriptorSet,

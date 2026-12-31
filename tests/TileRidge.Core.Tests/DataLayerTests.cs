@@ -140,6 +140,69 @@ public class DataLayerTests
         Assert.Null(GridFieldSource.Decode(new TileKey(0, 0, 0), new byte[] { 1, 2, 3 }));
     }
 
+    /// <summary>
+    /// Two tiles side by side have to agree along the edge they share.
+    ///
+    /// <para>A field is one picture cut into tiles, and each tile is drawn on its own from the
+    /// extent it was asked for. Get that mapping wrong - the wrong corner, a flipped row, the
+    /// same extent for every tile - and each tile still looks like a plausible smear of cloud
+    /// while the field as a whole comes apart into rectangles. That is exactly what the first
+    /// version did on screen, and no test of a single tile could see it.</para>
+    /// </summary>
+    [Fact]
+    public async Task TilesSideBySideJoinAlongTheEdgeTheyShare()
+    {
+        // A field that rises east across the whole world, so a sample's value says where it is.
+        var columns = 64;
+        var values = new double[columns];
+        for (var i = 0; i < columns; i++) values[i] = i;
+        var worldRamp = new ValueGrid(-179, 0, 358.0 / (columns - 1), 1, columns, 1, values);
+        // Grey from nothing to full, so the red channel reads the value back out.
+        var ramp = new ColourRamp((0, 1f, 1f, 1f, 0f), (columns - 1.0, 1f, 1f, 1f, 1f));
+        var source = new GridFieldSource("join", ramp) { Grid = worldRamp };
+
+        const int level = 4;
+        async Task<DecodedTile> TileAt(int col, int row)
+        {
+            var key = new TileKey(level, col, row);
+            Assert.True(TilePyramid.TryGetExtent(source.Schema, key, out var extent),
+                $"the schema has no extent for {key}");
+            var bytes = await source.GetTileAsync(
+                new TileInfo { Index = new TileIndex(col, row, level), Extent = extent }, CancellationToken.None);
+            Assert.NotNull(bytes);
+            var tile = GridFieldSource.Decode(key, bytes!);
+            Assert.NotNull(tile);
+            return tile!;
+        }
+
+        var left = await TileAt(7, 6);
+        var right = await TileAt(8, 6);
+        var below = await TileAt(7, 7);
+        var size = GridFieldSource.TileSize;
+
+        int Alpha(DecodedTile t, int x, int y) => t.Pixels[(y * size + x) * 4 + 3];
+
+        // Across the vertical seam: the last column of one tile and the first of the next are
+        // one pixel apart on the ground, so their values must be too.
+        for (var y = 0; y < size; y += 37)
+        {
+            var step = Math.Abs(Alpha(left, size - 1, y) - Alpha(right, 0, y));
+            Assert.True(step <= 4, $"the field jumps {step} across the vertical seam at row {y}");
+        }
+
+        // Across the horizontal seam, where a flipped row would show at once.
+        for (var x = 0; x < size; x += 37)
+        {
+            var step = Math.Abs(Alpha(left, x, size - 1) - Alpha(below, x, 0));
+            Assert.True(step <= 4, $"the field jumps {step} across the horizontal seam at column {x}");
+        }
+
+        // And the two tiles are not simply the same picture: the field rises east, so the right
+        // one has to be brighter throughout.
+        Assert.True(Alpha(right, size / 2, size / 2) > Alpha(left, size / 2, size / 2) + 8,
+            "both tiles drew the same thing, so the extent is not reaching the renderer");
+    }
+
     [Fact]
     public void ReplacingTheNumbersMovesTheGeneration()
     {

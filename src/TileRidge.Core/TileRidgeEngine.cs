@@ -596,7 +596,12 @@ public sealed class TileRidgeEngine : IDisposable
         // PNG from a weather service or pixels a grid rendered here, so switching between the
         // two kinds needs no rebuilding.
         _data = new RasterLayer(GridFieldSource.Decode, OnTileReady) { Capacity = 160 };
-        DataLayers.Changed = () => { _activeData = null; InvalidateRequested?.Invoke(); };
+        // Only a redraw. Forgetting which layer was active looks tidier and is wrong:
+        // UpdateDataLayer would then take the swap branch, and RasterLayer.SetSource returns
+        // early when handed the source it already has - so the generation would be marked read
+        // without the clear that goes with it, and a new forecast would never replace the
+        // tiles already on screen.
+        DataLayers.Changed = () => InvalidateRequested?.Invoke();
         _vector = new RasterLayer(ImageTileDecoder.DecodePremultiplied, OnTileReady)
         {
             Capacity = 128,

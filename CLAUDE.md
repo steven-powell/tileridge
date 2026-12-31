@@ -219,6 +219,55 @@ is nothing but the feature being absent from the control.
   a close camera that is ten screen pixels, and nothing finer than a kerb can be drawn as raster.
   Run that arithmetic before choosing between a `MapsuiVectorSource`-style rasteriser and geometry.
 
+## Data fields take the fifth texture, and a grid pretends to be a tile server
+
+`DataLayers` is a list of registered fields and exactly one is drawn, through a `uData` sampler
+the tile shader composites after the road overlay and before the Mapsui vector layer. That cost
+the usual six changes plus the Vulkan push block from 96 to 112 bytes and its texture descriptor
+set from four bindings to five. **The two new frame uniforms went in front of `PolarR` first**,
+which moved the polar colour from float 34 to 36 in a run the browser indexes by hand - the
+comment beside them had said "append last" since the night lights went in, and `DataOpacity` and
+`DataLit` are now where it says.
+
+**One field, not several, and that is a decision.** Two fields over the same ground are two
+colours over the same pixel and the second one wins, which tells you neither. Things that are
+genuinely about different subjects stack as symbols instead, through the vector layer, as deep
+as you like.
+
+**A grid of numbers is drawn by pretending to be a tile server.** `GridFieldSource` implements
+`ITileByteSource` and answers with pixels rather than a PNG, behind a four-byte mark
+(`TRG1`) so one decoder can take either. That is what buys the cache, the eviction, the
+coarse-ancestor borrowing, the drape over terrain and the curve onto the globe without a second
+way to draw anything. A tile costs 512 projections rather than 65,536, because longitude depends
+only on the column and latitude only on the row.
+
+**Nothing of that is visible in a test of one tile.** A field is one picture cut into tiles, and
+a wrong corner, a flipped row or the same extent for every tile still leaves each tile looking
+like a plausible smear - it is the seams between them that come apart.
+`TilesSideBySideJoinAlongTheEdgeTheyShare` builds a field that rises east and walks both seams
+of three neighbouring tiles; it also checks the two are not the same picture, which is what a
+stale extent would give.
+
+**A new grid cannot reach the screen by itself.** Replacing `GridFieldSource.Grid` leaves the
+layer pointing at the same source object, so nothing in the raster layer knows its tiles are now
+yesterday's weather - they would be replaced only where the camera happened to move.
+`Generation` moves on every replacement and `UpdateDataLayer` clears the layer when it does.
+
+**The samples have one Mapsui map, not one per feature.** There is a single vector slot, so the
+compass rose and the weather symbols each calling `SetVectorSource` meant whichever was switched
+on second took the other off the screen. Both now go into `WeatherOverlay.Map`, and the slot is
+filled only while something is in it: an empty Mapsui map still costs a Skia rasterisation for
+every tile on screen.
+
+**Weather is a package rather than part of the engine**, because it is the worked example of the
+framework and not a feature of it. Open-Meteo gives numbers - a hundred places in one keyless
+call, 50 KB, CORS `*` when an `Origin` header is present - which is what lets the field, the
+icons, the figures and the arrows agree: they are the same readings. RainViewer adds radar,
+whose frame path moves every ten minutes and comes from a manifest. Its `satellite.infrared`
+list was empty when this was written, so cloud comes from the numbers; keyless global cloud
+*imagery* does not really exist - NASA GIBS has GOES-East GeoColor for the Americas and daily
+products elsewhere.
+
 ## The globe is a vertex warp, and everything else assumes a plane
 
 `GlobeOptions` curves the tile mesh onto a sphere in the tile vertex shader. The warp itself is

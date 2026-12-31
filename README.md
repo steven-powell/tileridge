@@ -20,6 +20,7 @@ into an ASP.NET page), and headlessly, as a console renderer that writes video f
 | `TileRidge.Vulkan` | The Vulkan backend, and ray-traced shadows where the card has `VK_KHR_ray_query`. |
 | `TileRidge.Avalonia.Vulkan` | An Avalonia control drawing with Vulkan. |
 | `TileRidge.Web` | A WebGL2 control for WebAssembly. Ships its JavaScript as static web assets, so a host page finds it at `_content/TileRidge.Web/`. |
+| `TileRidge.Weather` | Real weather as data fields: cloud, temperature, precipitation and wind, from Open-Meteo and RainViewer. |
 | `TileRidge.Render` | The headless renderer, as a .NET tool. Needs the .NET 10 SDK to install. |
 
 ## Quick start
@@ -238,6 +239,82 @@ engine.NightLightsOpacity = 1f;
 NASA's Black Marble, drawn where the sun has set, on the globe and on the flat map alike. It
 fades out as you zoom past what the source can resolve. Show
 `Basemaps.NasaBlackMarbleAttribution` wherever it is drawn.
+
+## Fields of data over the map
+
+A data layer is a value everywhere over the ground, drawn as colour: cloud, temperature, a trade
+figure, income by county. Register as many as you like and show one.
+
+```csharp
+engine.DataLayers.Add(MapDataLayer.FromGrid("Income", ColourRamp.Temperature, grid));
+engine.DataLayers.Show("Income");
+```
+
+Two ways to build one, and they are the same thing underneath.
+
+**From numbers.** A `ValueGrid` is a rectangle of readings over longitude and latitude; a
+`ColourRamp` says what a number looks like. The engine renders them into tiles, so the field
+gets the cache, the drape over terrain and the curve onto the globe for nothing.
+
+```csharp
+var grid = new ValueGrid(west: -100, south: 30, stepLon: 2, stepLat: 2,
+                         columns: 40, rows: 20, values: readings);
+var ramp = new ColourRamp((0, 0.2f, 0.4f, 0.9f, 0.5f),      // value, r, g, b, a
+                          (100, 0.9f, 0.2f, 0.2f, 0.7f));
+var layer = MapDataLayer.FromGrid("Something", ramp, grid);
+layer.MinResolution = 400;          // ground metres a pixel: not drawn closer in than this
+layer.Lit = false;                  // a reading, so it keeps its colours after dark
+layer.Attribution = "Whoever the numbers belong to";
+```
+
+Replacing `layer.GridSource.Grid` and calling `engine.DataLayers.Invalidate()` redraws the
+field, which is how a forecast refreshes: the tiles already drawn were made from the old
+numbers, and nothing else can tell.
+
+**From tiles.** Anything that implements `ITileByteSource` - somebody's radar server, a
+choropleth you have already rendered:
+
+```csharp
+engine.DataLayers.Add(MapDataLayer.FromTiles("Radar", source));
+```
+
+Alpha is part of the ramp, not a separate opacity, because the useful fields fade out at one
+end: clear sky has to let the map through. `Lit` decides whether the field is part of the world
+- cloud, which goes dark when the ground does - or a reading drawn over it, which means what its
+legend says at any hour. `MinResolution` and `MaxResolution` are the band it is drawn in.
+
+Symbols go through [the Mapsui vector layer](#mapsui-vector-layers) rather than anything of this
+engine's own, so icons, figures and arrows drape over terrain and curve onto the globe on all
+three backends with no drawing code at all. There is one vector slot: put everything in one
+Mapsui `Map`.
+
+## Weather
+
+```csharp
+using var weather = new WeatherOverlay(engine);
+engine.SetVectorSource(new MapsuiVectorSource(weather.Map));   // for the icons and arrows
+weather.Show(WeatherField.Cloud);
+weather.Symbols = WeatherSymbolKind.Temperature | WeatherSymbolKind.Wind;
+```
+
+Five fields - `Cloud`, `Temperature`, `Precipitation`, `Wind` and `Radar` - fetched for whatever
+is on screen and kept up with it. The first four are Open-Meteo's numbers, keyless and global;
+`Radar` is RainViewer's, which is what is actually falling rather than what a model expects.
+
+Because the first four are numbers rather than pictures, the field, the icons, the figures and
+the arrows are all the same readings and cannot disagree. `weather.Latest` is the snapshot, and
+`Nearest(lon, lat)` gives the reading at a place, with an `Intensity` meant for driving
+particles.
+
+```csharp
+weather.Symbols = WeatherSymbolKind.Precipitation | WeatherSymbolKind.Amounts;
+weather.Layer(WeatherField.Cloud).Opacity = 0.7f;
+weather.MaxAge = TimeSpan.FromMinutes(5);
+```
+
+The model fields are drawn at 400 ground metres a pixel and wider, because an eleven-kilometre
+model cell has nothing to say about a street. Credit both services: `weather.Attribution` has
+the wording, and `engine.DataAttribution` gives whichever field is on screen.
 
 ## Basemaps and overlays
 
