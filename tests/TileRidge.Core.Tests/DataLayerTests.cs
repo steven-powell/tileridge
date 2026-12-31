@@ -44,16 +44,28 @@ public class DataLayerTests
     }
 
     /// <summary>
-    /// A field fetched for the view is always a shade smaller than the tiles drawn from it, so
-    /// the edge has to hold rather than fall off: a NaN margin would draw as a ragged border.
+    /// Just outside the grid the edge value holds, because a field fetched for the view is
+    /// always a shade smaller than the tiles drawn from it and a hard stop there would show as a
+    /// ragged border. Well outside it there is nothing, because the alternative is a field
+    /// fetched for one province painting the whole planet with that province's western edge.
     /// </summary>
     [Fact]
-    public void SamplingOutsideTheGridHoldsTheEdge()
+    public void TheEdgeHoldsForAStepAndThenThereIsNothing()
     {
-        var grid = Ramp();
-        Assert.Equal(0, grid.Sample(-180, 40), 9);
-        Assert.Equal(40, grid.Sample(180, 46), 9);
-        Assert.Equal(0, grid.Sample(-10, -80), 9);
+        var grid = Ramp();                       // posts 5 degrees apart east, 2 north
+        Assert.Equal(0, grid.Sample(-13, 40), 9);        // half a step west of the edge
+        Assert.Equal(40, grid.Sample(13, 46), 9);        // and east of the other one
+        Assert.True(double.IsNaN(grid.Sample(-180, 40)), "a sample a world away still had a value");
+        Assert.True(double.IsNaN(grid.Sample(180, 46)), "and so did one the other way");
+        Assert.True(double.IsNaN(grid.Sample(-10, -80)), "and one far to the south");
+    }
+
+    /// <summary>Nothing is drawn as nothing, which is what keeps the map visible beyond a field.</summary>
+    [Fact]
+    public void ARampDrawsAMissingValueAsNothingAtAll()
+    {
+        Assert.Equal((0f, 0f, 0f, 0f), ColourRamp.CloudCover.At(double.NaN));
+        Assert.Equal((0f, 0f, 0f, 0f), ColourRamp.Temperature.At(double.NaN));
     }
 
     /// <summary>A post with no reading must not drag nothing across its neighbourhood.</summary>
@@ -152,11 +164,14 @@ public class DataLayerTests
     [Fact]
     public async Task TilesSideBySideJoinAlongTheEdgeTheyShare()
     {
-        // A field that rises east across the whole world, so a sample's value says where it is.
+        // A field that rises east across the whole world, so a sample's value says where it is,
+        // and tall enough to cover the tiles being asked for: a field stops at its own edge now,
+        // so a one-degree strip would be nothing at all by the time it reached them.
         var columns = 64;
-        var values = new double[columns];
-        for (var i = 0; i < columns; i++) values[i] = i;
-        var worldRamp = new ValueGrid(-179, 0, 358.0 / (columns - 1), 1, columns, 1, values);
+        var values = new double[columns * 2];
+        for (var row = 0; row < 2; row++)
+            for (var i = 0; i < columns; i++) values[row * columns + i] = i;
+        var worldRamp = new ValueGrid(-179, -80, 358.0 / (columns - 1), 160, columns, 2, values);
         // Grey from nothing to full, so the red channel reads the value back out.
         var ramp = new ColourRamp((0, 1f, 1f, 1f, 0f), (columns - 1.0, 1f, 1f, 1f, 1f));
         var source = new GridFieldSource("join", ramp) { Grid = worldRamp };

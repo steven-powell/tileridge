@@ -49,16 +49,32 @@ public sealed class ValueGrid
     public double this[int column, int row] => _values[row * Columns + column];
 
     /// <summary>
-    /// The value at a point, mixed between the four posts around it.
+    /// How far outside the grid its edge value is still used, as a multiple of the post
+    /// spacing. Past this a sample is <see cref="double.NaN"/> - nothing, which a colour ramp
+    /// draws as nothing at all.
     ///
-    /// Outside the grid it holds the edge value rather than returning nothing, because a field
-    /// fetched for the view is always a shade smaller than the tiles drawn from it and an honest
-    /// NaN at the margin would show as a ragged border.
+    /// <para>Both halves matter. A field fetched for the view is always a shade smaller than
+    /// the tiles drawn from it, so without a margin the border would be ragged. But holding the
+    /// edge everywhere is far worse: a field fetched for one province then paints the whole
+    /// planet with whatever that province's western edge happened to read. That is not a
+    /// theoretical complaint - it painted a mountain two thousand kilometres away solid magenta
+    /// and took four unrelated render checks down with it.</para>
+    /// </summary>
+    public double Margin { get; set; } = 1.0;
+
+    /// <summary>
+    /// The value at a point, mixed between the four posts around it, or <see cref="double.NaN"/>
+    /// more than <see cref="Margin"/> steps outside the grid.
     /// </summary>
     public double Sample(double lon, double lat)
     {
-        var fx = Math.Clamp((lon - West) / StepLon, 0, Columns - 1);
-        var fy = Math.Clamp((lat - South) / StepLat, 0, Rows - 1);
+        var rawX = (lon - West) / StepLon;
+        var rawY = (lat - South) / StepLat;
+        if (rawX < -Margin || rawX > Columns - 1 + Margin) return double.NaN;
+        if (rawY < -Margin || rawY > Rows - 1 + Margin) return double.NaN;
+
+        var fx = Math.Clamp(rawX, 0, Columns - 1);
+        var fy = Math.Clamp(rawY, 0, Rows - 1);
         var x0 = (int)Math.Floor(fx);
         var y0 = (int)Math.Floor(fy);
         var x1 = Math.Min(x0 + 1, Columns - 1);

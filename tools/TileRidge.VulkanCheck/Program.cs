@@ -193,7 +193,11 @@ void Configure(TileRidgeEngine engine)
         engine.Camera.Resolution = 3000;
         engine.Camera.Pitch = 0;
         engine.Camera.Projection = ProjectionMode.Perspective;
-        engine.TerrainOptions.Enabled = false;
+        // Terrain is left alone. Switching it off here is the trap CLAUDE.md records against
+        // the globe arm and it caught this one too: the ray-traced shadow checks further down
+        // need a mountain and read whatever Configure last left set, so four of them failed
+        // with nothing wrong in either backend. A field draped over terrain is the better
+        // comparison anyway.
     }
     if (globe)
     {
