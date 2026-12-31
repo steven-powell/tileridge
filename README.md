@@ -320,7 +320,11 @@ weather.MaxAge = TimeSpan.FromMinutes(5);
 ```
 
 The model fields are drawn at 400 ground metres a pixel and wider, because an eleven-kilometre
-model cell has nothing to say about a street. Credit both services: `weather.Attribution` has
+model cell has nothing to say about a street. How much detail they have is what one call buys:
+about a hundred readings across the view, so a province is sampled every few tens of kilometres
+and the whole planet every forty degrees. At planet scale temperature still reads true, because
+it varies smoothly with latitude; cloud becomes a wash, because cloud is the detail. Raise
+`weather.Columns` and `weather.Rows` for more. Credit both services: `weather.Attribution` has
 the wording, and `engine.DataAttribution` gives whichever field is on screen.
 
 ## Basemaps and overlays

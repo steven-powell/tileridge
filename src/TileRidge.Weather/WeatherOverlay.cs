@@ -150,9 +150,20 @@ public sealed class WeatherOverlay : IDisposable
     /// </summary>
     public bool FetchWhenHidden { get; set; }
 
-    /// <summary>Posts across and up the view. Their product is capped by the client.</summary>
-    public int Columns { get; set; } = 9;
-    public int Rows { get; set; } = 7;
+    /// <summary>
+    /// Posts across and up the view. Their product is capped by the client.
+    ///
+    /// <para>These are what the field's detail is made of, and there is no getting round what
+    /// they cost: one call buys a hundred readings, so a view of one province is sampled every
+    /// few tens of kilometres and a view of the whole planet every forty-odd degrees. At that
+    /// spacing temperature still reads true - it varies smoothly with latitude, and the globe
+    /// shows the Arctic cold and the tropics warm exactly as it should - while cloud becomes a
+    /// wash, because cloud is the detail. Raise them for more, within the client's
+    /// <see cref="OpenMeteoClient.MaxPoints"/>; the marks thin themselves separately, so a
+    /// denser field does not mean a crowded one.</para>
+    /// </summary>
+    public int Columns { get; set; } = 12;
+    public int Rows { get; set; } = 8;
 
     /// <summary>Everyone who needs crediting for what is currently on screen.</summary>
     public string Attribution => _radar is null
