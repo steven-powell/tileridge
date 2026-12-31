@@ -111,6 +111,12 @@ var roads = args.Contains("--roads");
 // property of translucent geometry rather than of this shader, but it is a guess, and it is
 // written down as a guess.
 var water = args.Contains("--water");
+// The globe: the one vertex warp either backend applies to the tile mesh, and the only check
+// that two separately written copies of it - TileShaders.Vertex and Shaders/tile.vert - agree.
+// Set inside Configure, which both engines pass through, because setting it in the Vulkan
+// section alone compares a round planet with a flat one and reads as a enormous difference
+// that is nothing but the feature being absent from the control.
+var globe = args.Contains("--globe");
 // How many textures a frame may upload. The default of eight is there so an arrival burst
 // cannot stall a frame; raising it says how much of a travelling frame that cap is costing,
 // which is the question a dedicated transfer queue would be answering.
@@ -161,6 +167,27 @@ void Configure(TileRidgeEngine engine)
                 $"pin{i}", (1f, 0.2f + i * 0.06f, 0.2f)));
         }
     }
+    if (globe)
+    {
+        // Far enough out that the blend is a full 1, over London, where land and sea and the
+        // limb are all in frame. Terrain is deliberately left alone here: switching it off made
+        // the globe comparison cheaper and silently failed the three ray-traced shadow checks
+        // further down, which need a mountain and read whatever Configure last left set.
+        engine.Globe.Enabled = true;
+        engine.TileOptions.MaxLevel = 4;
+        var london = ToMercator(-0.1276, 51.5072);
+        engine.Camera.CenterX = london.X;
+        engine.Camera.CenterY = london.Y;
+        engine.Camera.Pitch = 0;
+        engine.Camera.Projection = ProjectionMode.Perspective;
+        // Height, the constant, and not engine.Camera.Height: Configure runs before the first
+        // frame has sized the camera, so the camera's own height is still zero here. Dividing by
+        // it gave an infinite resolution, nothing was selected, and both backends drew an empty
+        // frame - which agrees with itself perfectly and printed VULKAN MATCHES OPENGL.
+        engine.Camera.Resolution = 2 * 6378137.0
+            * MercatorElevation.UnitsPerMetre(engine.Camera.CenterY) / (Height * 0.8);
+    }
+
     if (water)
     {
         // Water comes off the same vector tiles, so it needs the same source.
@@ -213,12 +240,18 @@ void Configure(TileRidgeEngine engine)
         engine.Roads.Enabled = true;
         engine.Roads.MaxResolution = 4.0;
     }
-    else if (!water)
+    else if (!water && !globe)
     {
         // Not when water is on: this else belongs to the roads block, and without the guard it
         // put the camera back on Mount Rainier after the water block had aimed it at the
         // Atlantic - so the comparison was of two frames with no sea in them, which agree about
         // water perfectly and say nothing. It reported "water surfaces drawn: 0" and passed.
+        //
+        // And not when the globe is on, for the same reason and with a nastier symptom: the
+        // camera went back to Rainier at 24 metres a pixel, where the blend is zero, while the
+        // globe block's MaxLevel of 4 stayed behind. Both backends then drew one tile stretched
+        // across a mountainside, agreed about it perfectly, and reported VULKAN MATCHES OPENGL
+        // for a frame with no globe in it at all.
         engine.Camera.CenterX = rainier.X;
         engine.Camera.CenterY = rainier.Y;
         engine.Camera.Resolution = 24.0;
@@ -620,7 +653,7 @@ var vkPixels = new byte[Width * Height * 4];
     // the light, and a draped one takes the slope of the hill with it. So moving the sun at
     // midnight does change it, which is right for an annotation and makes the midnight check
     // below say something it was not written to say. Measured: 1.6% of the frame.
-    if (context.SupportsRayQuery && !scene && !movers && !shapes && !roads && !water)
+    if (context.SupportsRayQuery && !scene && !movers && !shapes && !roads && !water && !globe)
     {
         Console.WriteLine();
         Console.WriteLine("--- ray-traced shadows ---");

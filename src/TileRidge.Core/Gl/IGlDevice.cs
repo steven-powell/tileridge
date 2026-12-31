@@ -43,7 +43,20 @@ public readonly record struct TileFrameUniforms(
     /// </summary>
     float Daylight = 1f,
     /// <summary>Opacity of the Mapsui vector layer, on the same terms. Appended for the same reason.</summary>
-    float VectorOpacity = 1f);
+    float VectorOpacity = 1f,
+    /// <summary>
+    /// How far the ground is wrapped onto the globe: 0 is the flat plane and draws exactly as it
+    /// always has, 1 is the sphere, and between the two is the morph. Zero means flat on purpose,
+    /// so a backend that has not been taught the warp draws today's map rather than nothing.
+    /// Appended, with the three that follow, for the reason the two above give.
+    /// </summary>
+    float Globe = 0f,
+    /// <summary>The sphere's radius in map units: the earth's radius times the stretch at the view centre.</summary>
+    float GlobeRadius = 0f,
+    /// <summary>The view centre's Mercator y over the earth's radius, which is what fixes the latitude.</summary>
+    float GlobeYr = 0f,
+    /// <summary>One over the earth's radius in metres.</summary>
+    float GlobeInvR = 0f);
 
 /// <summary>
 /// The GL work the map needs, as the engine actually uses it.

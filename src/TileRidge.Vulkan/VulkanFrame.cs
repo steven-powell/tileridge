@@ -15,6 +15,7 @@ public sealed unsafe partial class VulkanGlDevice
         public Vector4 Fade;    // x start, y end, z opacity, w overlay opacity
         public Vector4 Shadow;  // x strength, y ray start offset, z ray length
         public Vector4 VectorParams;  // x opacity of the Mapsui vector layer
+        public Vector4 Globe;   // x blend, y radius in map units, z centre y over R, w 1/R
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -323,6 +324,7 @@ public sealed unsafe partial class VulkanGlDevice
                                  ShadowRayOffsetMetres * MathF.Max(TileUnitsPerMetre(tiles), 1e-6f),
                                  frame.FadeEnd * 1.5f, frame.Daylight),
             VectorParams = new Vector4(frame.VectorOpacity, 0, 0, 0),
+            Globe = new Vector4(frame.Globe, frame.GlobeRadius, frame.GlobeYr, frame.GlobeInvR),
         };
         *(TileFrameBlock*)_tileFrameUbo.Mapped = block;
 

@@ -129,6 +129,46 @@ A drag in the band just below the horizon is refused rather than followed, becau
 is so nearly parallel to the ground that the point it lands on is meaningless;
 `engine.MaxDragLeverage` sets where that band starts.
 
+## The globe
+
+Zoom far enough out and the ground curves onto a sphere. Off by default:
+
+```csharp
+engine.Globe.Enabled = true;
+engine.Globe.StartResolution = 2000;   // ground metres a pixel: flat at this and closer
+engine.Globe.FullResolution  = 8000;   // a full sphere at this and further
+```
+
+Between the two the plane and the sphere are mixed, so the horizon rolls over rather than
+snapping. The middle of the view does not move while it does — the sphere's radius carries the
+Mercator stretch at the view centre, and `sec(lat) · cos(lat)` is 1 — so zooming out reads as the
+edges curving away rather than the map resizing under the cursor.
+
+The resolutions are **ground** metres a pixel, not projected: Mercator inflates by `sec(lat)`,
+which is 11.5 at the top of the pyramid, so a camera over Svalbard at a projected 17 km a pixel
+is looking at a 1,400 km patch of the Arctic rather than at the planet.
+
+The tiles need no reprojection. A Web Mercator tile covers an exact box of longitude and
+latitude, which is what a quad on a sphere covers, so the pyramid wraps on unchanged. Cap the
+depth for a view of the whole world — `engine.TileOptions.MaxLevel = 4` is 1,365 tiles — and
+frame the planet with:
+
+```csharp
+var radius = 6378137.0 * MercatorElevation.UnitsPerMetre(engine.Camera.CenterY);
+engine.Camera.Resolution = 2 * radius / (engine.Camera.Height * 0.8);
+```
+
+Tilt it and the limb comes with it:
+
+```csharp
+engine.Camera.Projection = ProjectionMode.Perspective;
+engine.SetPitch(45);
+```
+
+Drawn on all three backends, from one warp written twice; `VulkanCheck --globe` holds the two
+copies together. Mercator has no poles, so the sphere is left open above 85.051 degrees: a cap of
+0.19 percent of the surface, which shows as a small dark ellipse when a pole is in frame.
+
 ## Basemaps and overlays
 
 `TileRidge.Tiles.Basemaps` has keyless sources, all 256-pixel EPSG:3857 quadtrees in OSM row

@@ -32,7 +32,11 @@ public static class TilePyramid
 
         var projector = new GroundProjector(camera);
         var maxGround = camera.DefaultMaxGroundDistance(options.MaxGroundDistanceFactor);
-        var footprint = new ConvexFootprint(camera.GetGroundPolygon(maxGround));
+        // On a globe the quad cut from the frustum by the ground plane stops well short of the
+        // limb, so the cap the camera can actually see is hulled in beside it.
+        var footprint = new ConvexFootprint(options.GlobeBlend > 0
+            ? [.. camera.GetGroundPolygon(maxGround), .. camera.GetGlobeCapPolygon()]
+            : camera.GetGroundPolygon(maxGround));
         var schemaExtent = schema.Extent;
 
         int minLevel = Math.Max(options.MinLevel, lowestLevel);

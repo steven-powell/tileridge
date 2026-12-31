@@ -162,6 +162,63 @@ public static class CameraGeometry
         return new MPoint(cam.CenterX + dx / len * maxGroundDistance, cam.CenterY + dy / len * maxGroundDistance);
     }
 
+    /// <summary>
+    /// The Mercator rectangle bounding everything the camera can see of the globe.
+    ///
+    /// On the plane the visible ground is the frustum cut by z = 0, and that is what every other
+    /// method here returns. On a sphere it is a cap instead, and the two disagree badly at the
+    /// resolutions the globe is drawn at: a view wide enough to hold a hemisphere reaches around
+    /// the limb in every direction, while the flat quad is simply the screen rectangle laid on
+    /// the map and stops wherever its corners fall. Selecting tiles against the quad alone cuts
+    /// the planet off with a straight edge part way down, which is what it looked like.
+    ///
+    /// <para>The cap's half-angle is acos(R / (R + eye height)); its latitude span follows
+    /// directly, and its longitude half-width is asin(sin(half-angle) / cos(latitude)), which is
+    /// the meridian the cap is tangent to. A cap that swallows a pole spans every longitude.</para>
+    ///
+    /// <para>The result is clamped to Web Mercator's own limits, so a view across the antimeridian
+    /// is cut rather than wrapped: the pyramid has no tiles past 180 degrees and nothing here can
+    /// invent them.</para>
+    /// </summary>
+    public static MPoint[] GetGlobeCapPolygon(this MapCamera cam)
+    {
+        const double r = GlobeOptions.EarthRadiusMetres;
+        const double limit = Math.PI * r;        // Mercator stops where y would run to infinity
+
+        var stretch = TileRidge.Terrain.MercatorElevation.UnitsPerMetre(cam.CenterY);
+        var eyeMetres = cam.Distance / Math.Max(stretch, 1e-9);
+        var theta = Math.Acos(Math.Clamp(r / (r + Math.Max(eyeMetres, 1.0)), -1.0, 1.0));
+
+        var lat0 = Math.Atan(Math.Sinh(Math.Clamp(cam.CenterY, -limit, limit) / r));
+        var low = lat0 - theta;
+        var high = lat0 + theta;
+
+        double halfLon;
+        if (high >= Math.PI / 2 || low <= -Math.PI / 2) halfLon = Math.PI;
+        else
+        {
+            var s = Math.Sin(theta) / Math.Max(Math.Cos(lat0), 1e-9);
+            halfLon = s >= 1.0 ? Math.PI : Math.Asin(s);
+        }
+
+        static double ToMercatorY(double latRadians)
+        {
+            var lat = Math.Clamp(latRadians, -1.4844222297453322, 1.4844222297453322);   // +-85.051
+            return GlobeOptions.EarthRadiusMetres * Math.Log(Math.Tan(Math.PI / 4 + lat / 2));
+        }
+
+        var minY = ToMercatorY(low);
+        var maxY = ToMercatorY(high);
+        var minX = Math.Max(cam.CenterX - halfLon * r, -limit);
+        var maxX = Math.Min(cam.CenterX + halfLon * r, limit);
+
+        return
+        [
+            new MPoint(minX, minY), new MPoint(maxX, minY),
+            new MPoint(maxX, maxY), new MPoint(minX, maxY),
+        ];
+    }
+
     /// <summary>Default ground cap: a multiple of the untilted view height, which keeps tile counts sane.</summary>
     public static double DefaultMaxGroundDistance(this MapCamera cam, double factor = 6.0)
         => Math.Max(cam.Height, 1) * cam.Resolution * factor;

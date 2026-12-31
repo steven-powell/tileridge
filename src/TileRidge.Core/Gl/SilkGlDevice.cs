@@ -670,6 +670,10 @@ public sealed class SilkGlDevice : IGlDevice
         _gl.Uniform3(_program.Uniform("uLightDir"), frame.LightX, frame.LightY, frame.LightZ);
         _gl.Uniform1(_program.Uniform("uFadeStart"), frame.FadeStart);
         _gl.Uniform1(_program.Uniform("uFadeEnd"), frame.FadeEnd);
+        _gl.Uniform1(_program.Uniform("uGlobe"), frame.Globe);
+        _gl.Uniform1(_program.Uniform("uGlobeRadius"), frame.GlobeRadius);
+        _gl.Uniform1(_program.Uniform("uGlobeYr"), frame.GlobeYr);
+        _gl.Uniform1(_program.Uniform("uGlobeInvR"), frame.GlobeInvR);
 
         var m = frame.ViewProjection;
         _gl.UniformMatrix4(_program.Uniform("uViewProj"), 1, false, (float*)&m);

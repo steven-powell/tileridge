@@ -244,7 +244,8 @@ export function createResources(vsSrc, fsSrc, gridData, indexData, stride) {
                       'uBaseHeight','uFadeStart','uFadeEnd','uTexture','uOverlay','uOpacity',
                       'uOverlayOpacity','uLightDir','uHillshade','uDaylight',
                       'uLightPos','uLightDirCone','uLightColour','uLightCount',
-                      'uVector','uVectorUv','uVectorOpacity'])
+                      'uVector','uVectorUv','uVectorOpacity',
+                      'uGlobe','uGlobeRadius','uGlobeYr','uGlobeInvR'])
     u[name] = gl.getUniformLocation(program, name);
   return 1;
 }
@@ -371,7 +372,7 @@ export function drawTiles(frame, tiles, count) {
   dropSceneCache();
   if (!program || count === 0) return 0;
 
-  const f = new Float32Array(frame.slice().buffer);        // 16 matrix floats then 10 scalars
+  const f = new Float32Array(frame.slice().buffer);        // 16 matrix floats then 14 scalars
   const raw = tiles.slice();
   // Twenty floats a record, matching TileDrawRecord field for field. A field added anywhere but
   // the end would shift every one after it, which is why they are only ever appended.
@@ -401,6 +402,10 @@ export function drawTiles(frame, tiles, count) {
   // Appended in TileFrameUniforms, so each reads one past the end of what used to be here.
   gl.uniform1f(u.uDaylight, f[24]);
   gl.uniform1f(u.uVectorOpacity, f[25]);
+  gl.uniform1f(u.uGlobe, f[26]);
+  gl.uniform1f(u.uGlobeRadius, f[27]);
+  gl.uniform1f(u.uGlobeYr, f[28]);
+  gl.uniform1f(u.uGlobeInvR, f[29]);
 
   let drawn = 0;
   for (let i = 0; i < count; i++) {

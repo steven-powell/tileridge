@@ -103,9 +103,18 @@ public class WebUniformLayoutTests
         Assert.Equal(25, FloatIndexOf(new TileFrameUniforms { VectorOpacity = Marker }));
 
     [Fact]
+    public void TheBrowserReadsTheGlobeFromTheSlotsTheStructPutsThemIn()
+    {
+        Assert.Equal(26, FloatIndexOf(new TileFrameUniforms { Globe = Marker }));
+        Assert.Equal(27, FloatIndexOf(new TileFrameUniforms { GlobeRadius = Marker }));
+        Assert.Equal(28, FloatIndexOf(new TileFrameUniforms { GlobeYr = Marker }));
+        Assert.Equal(29, FloatIndexOf(new TileFrameUniforms { GlobeInvR = Marker }));
+    }
+
+    [Fact]
     public void TheStructsAreTheSizeTheBrowserExpects()
     {
-        Assert.Equal(26 * 4, Unsafe.SizeOf<TileFrameUniforms>());
+        Assert.Equal(30 * 4, Unsafe.SizeOf<TileFrameUniforms>());
         Assert.Equal(42 * 4, Unsafe.SizeOf<SceneFrameUniforms>());
         Assert.Equal(16 * 4, Unsafe.SizeOf<SkyUniforms>());
     }

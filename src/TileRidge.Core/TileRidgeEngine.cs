@@ -104,6 +104,9 @@ public sealed class TileRidgeEngine : IDisposable
     /// <summary>Whether a sky is drawn behind the map, and what the air is like. Off by default.</summary>
     public SkyOptions Sky { get; } = new();
 
+    /// <summary>Whether the ground curves onto a globe when the camera pulls back. Off by default.</summary>
+    public GlobeOptions Globe { get; } = new();
+
     /// <summary>
     /// Whether the last frame actually drew a sky. Not the same as <c>Sky.Enabled</c>: the pass
     /// stands down in orthographic and at zero tilt, where there is no horizon to put one above.
@@ -2459,6 +2462,9 @@ public sealed class TileRidgeEngine : IDisposable
         // Selection is a pure function of the camera, the schema and the options, and it is the
         // most expensive thing in a frame. Redo it only when one of those actually changed: a
         // still camera — hovering, waiting for tiles to stream in — then costs nothing.
+        // Before the memo key is taken, because selection reads it and the key has to see it move.
+        TileOptions.GlobeBlend = Globe.BlendAt(
+            Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY));
         var key = SelectionKey.For(Camera, TileOptions, _base.Source!.Schema);
         if (!_hasSelection || !key.Equals(_selectionKey))
         {
@@ -2608,6 +2614,7 @@ public sealed class TileRidgeEngine : IDisposable
         // night once.
         var (lx, ly, lz) = TerrainOptions.LightDirection();
         var maxGround = Camera.DefaultMaxGroundDistance();
+        var globeBlend = TileOptions.GlobeBlend;
         var frameUniforms = new TileFrameUniforms(
             Camera.GetViewProjection((Camera.CenterX, Camera.CenterY)),
             Opacity: 1f,
@@ -2616,7 +2623,15 @@ public sealed class TileRidgeEngine : IDisposable
             LightX: lx, LightY: ly, LightZ: lz,
             FadeStart: (float)(maxGround * 0.65), FadeEnd: (float)maxGround,
             Daylight: Daylight,
-            VectorOpacity: _vector.Opacity);
+            VectorOpacity: _vector.Opacity,
+            Globe: (float)globeBlend,
+            // The radius carries the Mercator stretch at the view centre, which is sec(latitude).
+            // The sphere's own scale there is cos(latitude), so the two cancel and the warp leaves
+            // the middle of the view exactly where it was - the morph rolls the edges over without
+            // the map appearing to grow or shrink underneath it.
+            GlobeRadius: (float)(GlobeOptions.EarthRadiusMetres * MercatorElevation.UnitsPerMetre(Camera.CenterY)),
+            GlobeYr: (float)(Camera.CenterY / GlobeOptions.EarthRadiusMetres),
+            GlobeInvR: (float)(1.0 / GlobeOptions.EarthRadiusMetres));
         var drawn = device.DrawTiles(frameUniforms, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(draws));
         var drawMs = phase.Elapsed.TotalMilliseconds; phase.Restart();
 
@@ -2822,14 +2837,17 @@ public sealed class TileRidgeEngine : IDisposable
         double NearPlaneFactor, double FieldOfView,
         int MaxTiles, double QualityBias, double MaxGroundDistanceFactor,
         int MinLevel, int MaxLevelOrNegative, bool ScaleBudget, double MaxBudgetScale,
-        int SchemaId)
+        int SchemaId, double GlobeBlend)
     {
         public static SelectionKey For(MapCamera c, TileSelectionOptions o, ITileSchema schema) => new(
             c.CenterX, c.CenterY, c.Resolution, c.Pitch, c.Bearing, (int)c.Projection,
             c.Width, c.Height, c.GroundHeight, c.ReliefRange, c.NearPlaneFactor, c.FieldOfView,
             o.MaxTiles, o.QualityBias, o.MaxGroundDistanceFactor, o.MinLevel, o.MaxLevel ?? -1,
             o.ScaleBudgetWithViewport, o.MaxBudgetScale,
-            System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(schema));
+            System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(schema),
+            // Resolution moves the blend by itself, but switching the globe off at a still camera
+            // does not move the resolution, and without this the cut-down selection would stand.
+            o.GlobeBlend);
     }
 
     /// <summary>The imagery level roughly matching the current resolution.</summary>

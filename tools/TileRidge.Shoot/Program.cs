@@ -4760,6 +4760,105 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     SettleFully();
 }
 
+// --- the globe ---
+// Pixel counts cannot check this. A warp that curved the ground by the wrong amount, or put the
+// sphere at the wrong radius, still draws a round planet and still fills a plausible share of
+// the frame. What pins it is that the limb's radius is predictable from the camera alone: the
+// eye sits dc = distance + radius from the centre, the limb subtends asin(radius / dc), and at
+// a known field of view that lands at a known number of pixels. Measure the drawn disc and
+// compare. Nothing but a sphere of the right size in the right place passes.
+{
+    var camWas = (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution,
+                  engine.Camera.Pitch, engine.Camera.Bearing, engine.Camera.Projection);
+    var levelWas = engine.TileOptions.MaxLevel;
+    var globeTerrainWas = engine.TerrainOptions.Enabled;
+
+    Console.WriteLine();
+    Console.WriteLine("--- the globe ---");
+
+    var londonGlobe = ToMercator(-0.1276, 51.5072);
+    engine.Camera.CenterX = londonGlobe.X;
+    engine.Camera.CenterY = londonGlobe.Y;
+    engine.Camera.Pitch = 0;
+    engine.Camera.Bearing = 0;
+    engine.Camera.Projection = ProjectionMode.Perspective;
+    engine.TileOptions.MaxLevel = 4;
+    engine.TerrainOptions.Enabled = false;
+    var globeRadius = 6378137.0 * MercatorElevation.UnitsPerMetre(engine.Camera.CenterY);
+    engine.Camera.Resolution = 2 * globeRadius / (height * 0.8);
+
+    engine.Globe.Enabled = false;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var globeFlatPath = Path.Combine(outDir, "globe-off.png");
+    SavePng(gl, width, height, globeFlatPath);
+
+    engine.Globe.Enabled = true;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+    var globeOnPath = Path.Combine(outDir, "globe-on.png");
+    SavePng(gl, width, height, globeOnPath);
+
+    // What the camera says the limb should be, in pixels.
+    var dc = engine.Camera.Distance + globeRadius;
+    var predicted = height * 0.5 * Math.Tan(Math.Asin(Math.Clamp(globeRadius / dc, -1, 1)))
+                    / Math.Tan(engine.Camera.FieldOfView * Math.PI / 360.0);
+
+    static (double Radius, double Aspect, double Corners) Disc(string path)
+    {
+        using var bmp = SKBitmap.Decode(path);
+        if (bmp is null) return (0, 0, 1);
+        var sky = bmp.GetPixel(2, 2);
+        bool Background(SKColor c) => Math.Abs(c.Red - sky.Red) < 12
+                                   && Math.Abs(c.Green - sky.Green) < 12
+                                   && Math.Abs(c.Blue - sky.Blue) < 12;
+        int minX = bmp.Width, maxX = -1, minY = bmp.Height, maxY = -1;
+        for (var y = 0; y < bmp.Height; y++)
+            for (var x = 0; x < bmp.Width; x++)
+            {
+                if (Background(bmp.GetPixel(x, y))) continue;
+                if (x < minX) minX = x; if (x > maxX) maxX = x;
+                if (y < minY) minY = y; if (y > maxY) maxY = y;
+            }
+        if (maxX < 0) return (0, 0, 1);
+        var w = maxX - minX + 1.0;
+        var h = maxY - minY + 1.0;
+        // The four corners, which must be empty space: a disc that filled the frame would give
+        // the same bounding box as a flat map that filled it, and this is what tells them apart.
+        var corner = 0;
+        foreach (var (cx, cy) in new[] { (4, 4), (bmp.Width - 5, 4), (4, bmp.Height - 5), (bmp.Width - 5, bmp.Height - 5) })
+            if (Background(bmp.GetPixel(cx, cy))) corner++;
+        return (w / 2, h / w, corner / 4.0);
+    }
+
+    var (flatRadius, _, flatCorners) = Disc(globeFlatPath);
+    var (onRadius, onAspect, onCorners) = Disc(globeOnPath);
+
+    Console.WriteLine($"  predicted limb {predicted:F1}px   drawn {onRadius:F1}px   " +
+                      $"aspect {onAspect:F3}   corners empty {onCorners:P0}");
+
+    failures += Check("the flat map fills the frame when the globe is off",
+        flatCorners < 0.25, $"{flatCorners:P0} of the corners are empty, and none should be");
+
+    failures += Check("the globe leaves the corners of the frame as empty space",
+        onCorners == 1.0, $"{onCorners:P0} of the four corners are background");
+
+    failures += Check("the drawn limb is the radius the camera predicts",
+        Math.Abs(onRadius - predicted) < predicted * 0.04,
+        $"drawn {onRadius:F1}px against a predicted {predicted:F1}px");
+
+    failures += Check("the planet is round rather than an ellipse",
+        Math.Abs(onAspect - 1.0) < 0.04, $"height over width {onAspect:F3}");
+
+    engine.Globe.Enabled = false;
+    engine.TileOptions.MaxLevel = levelWas;
+    engine.TerrainOptions.Enabled = globeTerrainWas;
+    (engine.Camera.CenterX, engine.Camera.CenterY, engine.Camera.Resolution,
+        engine.Camera.Pitch, engine.Camera.Bearing, engine.Camera.Projection) = camWas;
+    Volatile.Write(ref dirty, true);
+    SettleFully();
+}
+
 Console.WriteLine(failures == 0 ? "ALL SHOTS OK" : $"{failures} CHECK(S) FAILED");
 return failures == 0 ? 0 : 2;
 

@@ -22,6 +22,10 @@ public static class TileShaders
         uniform float uBaseHeight;    // metres added to every vertex (reference plane when flat)
         uniform float uFadeStart;
         uniform float uFadeEnd;
+        uniform float uGlobe;         // 0 = the flat plane, 1 = the sphere, between = the morph
+        uniform float uGlobeRadius;   // the sphere's radius, in map units at the view centre
+        uniform float uGlobeYr;       // the view centre's Mercator y, over the earth's radius
+        uniform float uGlobeInvR;     // 1 / earth radius in metres
         out vec2 vUv;
         out vec2 vOverlayUv;
         out vec2 vVectorUv;
@@ -45,11 +49,51 @@ public static class TileShaders
             // exaggeration lights the terrain without any mesh being rebuilt. A tile with no
             // elevation supplies zeros here, which gives the flat normal and neutral shading.
             vec2 slope = aTerrain.yz * uUnitsPerMetre / max(uTileRect.zw, vec2(1e-6));
-            vNormal = vec3(-slope, 1.0);
+            vec3 pos = vec3(world, h);
+            vec3 normal = vec3(-slope, 1.0);
             float d = length(world);
-            vFade = 1.0 - clamp((d - uFadeStart) / max(uFadeEnd - uFadeStart, 1.0), 0.0, 1.0);
-            vWorld = vec3(world, h);
-            gl_Position = uViewProj * vec4(world, h, 1.0);
+            float fade = 1.0 - clamp((d - uFadeStart) / max(uFadeEnd - uFadeStart, 1.0), 0.0, 1.0);
+
+            if (uGlobe > 0.0)
+            {
+                // Web Mercator inverts without one trigonometric call on the latitude:
+                // sin(lat) = tanh(y/R) and cos(lat) = 1/cosh(y/R). The globe is built in the
+                // view centre's own tangent frame - east +X, north +Y, up +Z, the very axes the
+                // plane uses - so the centre stays at the origin and the view matrix is untouched.
+                // world is already measured from the centre, which is what keeps this precise:
+                // the longitude is a difference, and only the latitude needs an absolute value.
+                float yr = uGlobeYr + world.y * uGlobeInvR;
+                float dlon = world.x * uGlobeInvR;
+                float sinp = tanh(yr), cosp = 1.0 / cosh(yr);
+                float sin0 = tanh(uGlobeYr), cos0 = 1.0 / cosh(uGlobeYr);
+                float cd = cos(dlon), sd = sin(dlon);
+                vec3 n = vec3(cosp * sd,
+                              cos0 * sinp - sin0 * cosp * cd,
+                              sin0 * sinp + cos0 * cosp * cd);
+
+                // A radius of R * unitsPerMetre(centre) is what makes the warp leave the middle
+                // of the view alone: Mercator's scale factor there is sec(lat) and the sphere's
+                // is cos(lat), so the two cancel and the map neither grows nor shrinks as the
+                // morph runs. Height rides the normal, which carries the skirt down with it.
+                pos = mix(pos, uGlobeRadius * (n - vec3(0.0, 0.0, 1.0)) + n * h, uGlobe);
+
+                // Slope is a tangent-plane quantity. Left alone it would go on pointing at the
+                // plane's sky, and the far side of the globe would light as though it were flat.
+                vec3 axis = vec3(0.0, cos0, sin0);
+                vec3 e = cross(axis, n);
+                float el = length(e);
+                vec3 east = el > 1e-6 ? e / el : vec3(1.0, 0.0, 0.0);
+                normal = mix(normal, -slope.x * east - slope.y * cross(n, east) + n, uGlobe);
+
+                // The fade is measured across the plane, and the limb of a globe is arbitrarily
+                // far across it. Let the whole planet through rather than fading it to nothing.
+                fade = mix(fade, 1.0, uGlobe);
+            }
+
+            vNormal = normal;
+            vFade = fade;
+            vWorld = pos;
+            gl_Position = uViewProj * vec4(pos, 1.0);
         }
         """;
 

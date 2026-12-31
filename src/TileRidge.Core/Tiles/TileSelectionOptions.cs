@@ -40,4 +40,13 @@ public sealed class TileSelectionOptions
         var scale = Math.Clamp(area / ReferenceArea, 1.0, Math.Max(MaxBudgetScale, 1.0));
         return (int)Math.Round(MaxTiles * scale);
     }
+
+    /// <summary>
+    /// How far the ground is wrapped onto the globe, which decides what counts as visible.
+    ///
+    /// Above zero the flat view quad is no longer the whole story - the sphere curves away in
+    /// every direction and the quad's corners stop short of the limb - so the visible cap is
+    /// taken in as well and the two are hulled together. Zero leaves selection exactly as it was.
+    /// </summary>
+    public double GlobeBlend { get; set; }
 }

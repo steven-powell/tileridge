@@ -219,6 +219,60 @@ is nothing but the feature being absent from the control.
   a close camera that is ten screen pixels, and nothing finer than a kerb can be drawn as raster.
   Run that arithmetic before choosing between a `MapsuiVectorSource`-style rasteriser and geometry.
 
+## The globe is a vertex warp, and everything else assumes a plane
+
+`GlobeOptions` curves the tile mesh onto a sphere in the tile vertex shader. The warp itself is
+small - `sin(lat) = tanh(y/R)`, `cos(lat) = 1/cosh(y/R)`, no inverse trigonometry - and is built
+in the view centre's own tangent frame, so the centre stays at the origin and `GetViewMatrix` is
+untouched. Three things about it are not obvious:
+
+- **The radius is `R * UnitsPerMetre(CenterY)`, not `R`.** Mercator's scale factor at the centre
+  is `sec(lat)` and the sphere's is `cos(lat)`, so the two cancel and the warp is length-preserving
+  exactly at the view centre. Verified by rendering: a 90-pixel window at the centre
+  cross-correlates between the flat and round frames at **dx=0, dy=0**. With a plain `R` the map
+  would resize under the cursor as the morph ran.
+- **The blend is driven by *ground* resolution, not projected.** `Camera.Resolution /
+  UnitsPerMetre(CenterY)`. Measured in projected metres, a camera over Svalbard unrolls at 17 km
+  a pixel while looking at a 1,400 km patch - and the sphere, carrying the same stretch, comes
+  out eleven times too wide for the frame. That is what a first polar shot looked like.
+- **The default band is 2,000 to 8,000 ground metres a pixel**, which is over a hundred times
+  coarser than the 12 m/px where building tiles start. Buildings, roads, water, trees and
+  shadows therefore never meet a curved vertex, and none of them needed changing. Keep it that
+  way; `NothingCurvesAnywhereNearTheResolutionBuildingsAreBuiltAt` is the test that says so.
+
+**Tile selection needs the visible cap, and the flat quad is not a superset of it.** Over London
+with the whole globe in frame the quad reaches 115 degrees of longitude either side where the cap
+reaches 180 - that missing 65 degrees is the straight edge that cut the planet off - while the
+quad runs down to 47 degrees south where only 24 is in view. Neither contains the other, so
+`TilePyramid` hulls `GetGroundPolygon` and `GetGlobeCapPolygon` together and over-selects a band
+behind the limb rather than losing half the planet. `TileSelectionOptions.GlobeBlend` must be set
+**before** `SelectionKey.For` is taken, and is part of that key: resolution moves the blend by
+itself, but switching the globe off at a still camera does not move the resolution.
+
+**What has not been taught the globe.** Everything in `CameraGeometry` that converts between
+screen and map still intersects the flat plane, so the lat/long readout, `Clicked`, panning,
+zoom-about-cursor and the draw tool are all wrong once the blend is above zero - a pick needs
+ray-sphere, and inside the blend there is no closed form. The sky, markers, shapes and the
+Mapsui vector layer are drawn on the plane and will float beside the planet. Nothing wraps at
+the antimeridian, so a view across 180 degrees is cut rather than joined.
+
+### The trap this feature walked into three times
+
+`VulkanCheck --globe` printed **VULKAN MATCHES OPENGL** three times before it meant anything:
+
+- the `else if (!water)` chain put the camera back on Rainier while `MaxLevel = 4` stayed behind,
+  so both backends drew one tile stretched over a mountainside and agreed about it perfectly;
+- `engine.Camera.Height` is **zero inside `Configure`**, which runs before the first frame sizes
+  the camera, so dividing by it gave an infinite resolution and two empty frames;
+- and switching terrain off there silently failed the three ray-traced shadow checks further
+  down, which read whatever `Configure` last left set.
+
+Only the third announced itself. Look at `shots/vk/vk.png` before believing a pass. What finally
+made the check mean something is a prediction rather than a pixel count: the limb's radius
+follows from the camera alone - `height/2 * tan(asin(radius / (distance + radius))) /
+tan(fov/2)` - and the drawn disc matches it to a pixel, 186 against 186.1. Forcing the Vulkan
+blend to 0 then moves 94.11% of the pixels.
+
 ## The browser has one thread, and the frame timings cannot see it
 
 This is where every browser performance question has ended up, so start here rather than with the
