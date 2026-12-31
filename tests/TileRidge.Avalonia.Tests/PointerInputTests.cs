@@ -121,6 +121,43 @@ public class PointerInputTests
     }
 
     /// <summary>
+    /// The wheel is the control the levelling is actually felt through, so it is driven here
+    /// through Avalonia's own input stack rather than by setting a resolution: the host's wheel
+    /// calls <c>ZoomAt</c>, which changes the resolution and then re-casts the cursor inside the
+    /// same call, and a levelling pushed onto the camera once a frame would be stale there.
+    /// </summary>
+    [AvaloniaFact]
+    public void WheelingOutToTheGlobe_UnwindsTheTiltEvenlyAndGivesItBack()
+    {
+        var (window, map) = Build();
+        map.Engine.Globe.Enabled = true;
+        map.Camera.MaxPitch = MapCamera.PitchCeiling;
+        map.Camera.Pitch = 60;
+
+        var seen = new List<double> { map.Camera.EffectivePitch };
+        for (var i = 0; i < 40; i++)
+        {
+            window.MouseWheel(new Point(400, 300), new Vector(0, -1));   // one notch out
+            seen.Add(map.Camera.EffectivePitch);
+        }
+
+        Assert.Equal(60.0, seen[0], 6);                 // a city, tilted
+        Assert.Equal(0.0, seen[^1], 6);                 // a planet, level
+        Assert.Equal(60.0, map.Camera.Pitch, 6);        // and the tilt was never written over
+
+        var worst = 0.0;
+        for (var i = 1; i < seen.Count; i++)
+        {
+            Assert.True(seen[i] <= seen[i - 1] + 1e-9, $"the tilt went back up at notch {i}");
+            worst = Math.Max(worst, seen[i - 1] - seen[i]);
+        }
+        Assert.True(worst < 12.5, $"one notch of the wheel took {worst:F1} degrees of 60");
+
+        for (var i = 0; i < 40; i++) window.MouseWheel(new Point(400, 300), new Vector(0, 1));
+        Assert.Equal(60.0, map.Camera.EffectivePitch, 6);   // all the way back
+    }
+
+    /// <summary>
     /// On the globe the same drag turns the planet on its own axis instead of rolling it about
     /// the line of sight, and leaves the tilt the view will return to alone - otherwise every
     /// spin of the planet would quietly rewrite it.
