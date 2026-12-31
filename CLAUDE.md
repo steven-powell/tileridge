@@ -275,9 +275,16 @@ gives, 18.6% of the frame against 30.2%.
 centre - at pitch 60 its subpoint is a couple of radii off to one side, so the cap is both too
 small and in the wrong place. Nothing is missing anyway, because the flat quad at a tilt is a
 long trapezoid reaching back towards the eye and covers exactly the near side the cap gives up.
-Measured over London: pitch 0/30/45/60 select 48/50/64/84 tiles, the disc stays whole at every
-one, and bearing 0 and 90 at pitch 60 give the same 322-pixel radius. If the cap is ever changed
-to replace the quad rather than join it, this breaks.
+If the cap is ever changed to replace the quad rather than join it, this breaks.
+
+Measuring it needs a frame the whole disc fits inside. The obvious tilt shots use the same 0.8
+fit as the plan views, which pushes the near limb off the bottom - and the near side is exactly
+where a cap centred on the wrong point would come up short, so those shots cannot see the fault
+they are meant to be looking for. At a 0.4 fit, where the disc is 168 pixels of radius inside a
+900-pixel frame, the drawn area is **101% of a whole disc** at pitch 60 from the equator at
+bearing 0 and 180, from London, and from 160 degrees east at bearing 90 - 58, 58, 28 and 64
+tiles. (Over 100% because the bounding box of an antialiased edge is a shade wider than the
+circle it encloses; what matters is that nothing is missing.)
 
 **No level cap is needed at globe zoom.** Measured over London with the whole planet in frame:
 `MaxLevel` 4, 5 and uncapped all select exactly **48 tiles**. Both sample buttons used to set 4
