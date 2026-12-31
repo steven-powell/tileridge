@@ -135,6 +135,43 @@ public static class Basemaps
     }
 
     /// <summary>
+    /// Attribution for <see cref="NasaBlackMarble"/>, in the words NASA itself asks for.
+    /// </summary>
+    public const string NasaBlackMarbleAttribution =
+        "We acknowledge the use of imagery provided by services from NASA's Global Imagery "
+        + "Browse Services (GIBS), part of NASA's Earth Science Data and Information System (ESDIS).";
+
+    /// <summary>
+    /// NASA's Black Marble: the earth's artificial light at night, measured by the VIIRS
+    /// day/night band aboard Suomi NPP. Cities, roads, gas flares and fishing fleets.
+    ///
+    /// Give it to <see cref="TileRidgeEngine.SetNightLightsSource"/>, which draws it only where
+    /// the sun has set. It is imagery of light rather than of ground, so it is additive: the
+    /// black of the open ocean is the real absence of light, not a transparent hole.
+    ///
+    /// Two limits. It stops at level 8, about 600 m a pixel, which is coarse for a city and
+    /// ample for a planet - the layer exists to show where the cities are from space, and a
+    /// deeper zoom simply resamples it. And it is a composite of a particular night in 2016
+    /// rather than tonight: a settlement built since then is dark, and the date is fixed in the
+    /// path for that reason.
+    ///
+    /// Free and open, like everything NASA publishes. Show
+    /// <see cref="NasaBlackMarbleAttribution"/> wherever it is drawn.
+    /// </summary>
+    public static ITileByteSource NasaBlackMarble(
+        string userAgent = DefaultUserAgent, HttpClient? httpClient = null)
+    {
+        var schema = new GlobalSphericalMercator("png", YAxis.OSM, 0, 8, "blackmarble");
+        // GIBS orders its path {z}/{y}/{x}, row before column, which is the WMTS convention and
+        // the reverse of the slippy-map one most of these services use.
+        var source = new HttpTileSource(schema,
+            "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/VIIRS_Black_Marble/default/"
+            + "2016-01-01/GoogleMapsCompatible_Level8/{z}/{y}/{x}.png",
+            name: "VIIRS Black Marble (NASA GIBS)");
+        return new BruTileByteSource(source, httpClient, userAgent);
+    }
+
+    /// <summary>
     /// The Canada Base Map - Transportation, from Natural Resources Canada: roads, hydrography and
     /// terrain colouring for Canada, under the Open Government Licence - Canada.
     ///

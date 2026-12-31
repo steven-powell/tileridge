@@ -61,6 +61,22 @@ public sealed class GlobeOptions
     public const double EarthRadiusMetres = 6378137.0;
 
     /// <summary>
+    /// What fills the hole at each pole, as red, green and blue in 0..1.
+    ///
+    /// Web Mercator stops at 85.051 degrees, so a globe built from its tiles is open at both
+    /// ends -- 0.19% of the sphere, and conspicuous, because a hole in a planet reads as a
+    /// drawing error rather than as geography. The warp closes the geometry by pulling
+    /// Mercator's edge onto the axis, and this colour goes over the join.
+    ///
+    /// Pale ice by default, which is what is actually there: sea ice at one end and a continent
+    /// of it at the other. Set it to suit a basemap that is not photographic -- a dark
+    /// cartographic style wants something much darker, or the caps read as two lamps. It is flat
+    /// on purpose: a colour that followed the imagery underneath would reproduce the very
+    /// streaking it exists to cover, which is what the first attempt did.
+    /// </summary>
+    public (float R, float G, float B) CapColour { get; set; } = (0.78f, 0.83f, 0.89f);
+
+    /// <summary>
     /// How far the warp has run at a given ground resolution: 0 flat, 1 sphere.
     ///
     /// The argument is metres of <i>ground</i> a pixel - a camera's projected resolution divided

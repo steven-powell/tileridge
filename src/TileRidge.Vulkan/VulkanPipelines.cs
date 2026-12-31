@@ -87,11 +87,11 @@ public sealed unsafe partial class VulkanGlDevice
         };
         VulkanContext.Check(_vk.CreateDescriptorSetLayout(_c.Device, &fci, null, out _tileFrameLayout), "frame layout");
 
-        // set 1: the three textures, pushed per draw — basemap, overlay and Mapsui's vector
-        // layer. A pool would have to be sized for the worst frame and reset every frame;
-        // pushing has neither problem.
-        var texBindings = stackalloc DescriptorSetLayoutBinding[3];
-        for (uint i = 0; i < 3; i++)
+        // set 1: the four textures, pushed per draw — basemap, overlay, Mapsui's vector layer
+        // and the city lights. A pool would have to be sized for the worst frame and reset every
+        // frame; pushing has neither problem.
+        var texBindings = stackalloc DescriptorSetLayoutBinding[4];
+        for (uint i = 0; i < 4; i++)
             texBindings[i] = new DescriptorSetLayoutBinding
             {
                 Binding = i,
@@ -103,7 +103,7 @@ public sealed unsafe partial class VulkanGlDevice
         {
             SType = StructureType.DescriptorSetLayoutCreateInfo,
             Flags = DescriptorSetLayoutCreateFlags.PushDescriptorBitKhr,
-            BindingCount = 3,
+            BindingCount = 4,
             PBindings = texBindings,
         };
         VulkanContext.Check(_vk.CreateDescriptorSetLayout(_c.Device, &tci, null, out _tileTextureLayout), "texture layout");
@@ -186,7 +186,7 @@ public sealed unsafe partial class VulkanGlDevice
 
     private const uint WeatherPushBytes = 128; // mat4 then four vec4
     private const uint SkyPushBytes = 64;      // four vec4: forward, right, up, sun
-    private const uint TilePushBytes = 80;     // five vec4
+    private const uint TilePushBytes = 96;     // six vec4, of the 128 bytes a device must offer
     private const uint ScenePushBytes = 128;   // mat4 plus four vec4 — exactly the guaranteed limit
 
     /// <summary>

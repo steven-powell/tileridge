@@ -20,7 +20,7 @@ public sealed class SilkGlDevice : IGlDevice
     private uint _vao, _gridVbo, _ebo, _flatHeights, _blankOverlay;
     private uint _gridAttrib, _terrainAttrib;
     private int _indexCount;
-    private int _locRect, _locColorUv, _locOverlayUv, _locVectorUv, _locHeight, _locSkirt, _locBase;
+    private int _locRect, _locColorUv, _locOverlayUv, _locVectorUv, _locNightUv, _locHeight, _locSkirt, _locBase;
 
     // Solid models share one program and one VAO; the mesh and instance buffers are rebound per
     // draw, which is a handful of calls for a handful of meshes.
@@ -367,6 +367,7 @@ public sealed class SilkGlDevice : IGlDevice
         _locColorUv = _program.Uniform("uColorUv");
         _locOverlayUv = _program.Uniform("uOverlayUv");
         _locVectorUv = _program.Uniform("uVectorUv");
+        _locNightUv = _program.Uniform("uNightUv");
         _locHeight = _program.Uniform("uUnitsPerMetre");
         _locSkirt = _program.Uniform("uSkirtDepth");
         _locBase = _program.Uniform("uBaseHeight");
@@ -661,6 +662,7 @@ public sealed class SilkGlDevice : IGlDevice
         _gl.Uniform1(_program.Uniform("uTexture"), 0);
         _gl.Uniform1(_program.Uniform("uOverlay"), 1);
         _gl.Uniform1(_program.Uniform("uVector"), 2);
+        _gl.Uniform1(_program.Uniform("uNight"), 3);
         UploadLights(_program);
         _gl.Uniform1(_program.Uniform("uOpacity"), frame.Opacity);
         _gl.Uniform1(_program.Uniform("uOverlayOpacity"), frame.OverlayOpacity);
@@ -674,6 +676,9 @@ public sealed class SilkGlDevice : IGlDevice
         _gl.Uniform1(_program.Uniform("uGlobeRadius"), frame.GlobeRadius);
         _gl.Uniform1(_program.Uniform("uGlobeYr"), frame.GlobeYr);
         _gl.Uniform1(_program.Uniform("uGlobeInvR"), frame.GlobeInvR);
+        _gl.Uniform3(_program.Uniform("uSunGeo"), frame.SunGeoX, frame.SunGeoY, frame.SunGeoZ);
+        _gl.Uniform1(_program.Uniform("uNightOpacity"), frame.NightOpacity);
+        _gl.Uniform3(_program.Uniform("uPolarCap"), frame.PolarR, frame.PolarG, frame.PolarB);
 
         var m = frame.ViewProjection;
         _gl.UniformMatrix4(_program.Uniform("uViewProj"), 1, false, (float*)&m);
@@ -689,6 +694,11 @@ public sealed class SilkGlDevice : IGlDevice
             _gl.BindTexture(TextureTarget.Texture2D, d.Overlay == 0 ? _blankOverlay : d.Overlay);
             _gl.ActiveTexture(TextureUnit.Texture2);
             _gl.BindTexture(TextureTarget.Texture2D, d.Vector == 0 ? _blankOverlay : d.Vector);
+            // A tile with no city lights binds the same transparent 1x1 the other two fall back
+            // to. Sampling an unbound unit is undefined, and on a globe most of the frame is in
+            // tiles the night layer has nothing for.
+            _gl.ActiveTexture(TextureUnit.Texture3);
+            _gl.BindTexture(TextureTarget.Texture2D, d.Night == 0 ? _blankOverlay : d.Night);
 
             _gl.BindBuffer(BufferTargetARB.ArrayBuffer, d.HeightBuffer == 0 ? _flatHeights : d.HeightBuffer);
             _gl.VertexAttribPointer(_terrainAttrib, TerrainGrid.Stride, VertexAttribPointerType.Float, false,
@@ -698,6 +708,7 @@ public sealed class SilkGlDevice : IGlDevice
             _gl.Uniform3(_locColorUv, d.ColorScale, d.ColorU0, d.ColorV0);
             _gl.Uniform3(_locOverlayUv, d.OverlayScale, d.OverlayU0, d.OverlayV0);
             _gl.Uniform3(_locVectorUv, d.VectorScale, d.VectorU0, d.VectorV0);
+            _gl.Uniform3(_locNightUv, d.NightScale, d.NightU0, d.NightV0);
             _gl.Uniform1(_locHeight, d.UnitsPerMetre);
             _gl.Uniform1(_locSkirt, d.SkirtDepthMetres);
             _gl.Uniform1(_locBase, d.BaseHeightMetres);
@@ -707,6 +718,8 @@ public sealed class SilkGlDevice : IGlDevice
         }
 
         _gl.BindVertexArray(0);
+        _gl.BindTexture(TextureTarget.Texture2D, 0);
+        _gl.ActiveTexture(TextureUnit.Texture3);
         _gl.BindTexture(TextureTarget.Texture2D, 0);
         _gl.ActiveTexture(TextureUnit.Texture1);
         _gl.BindTexture(TextureTarget.Texture2D, 0);

@@ -111,10 +111,27 @@ public class WebUniformLayoutTests
         Assert.Equal(29, FloatIndexOf(new TileFrameUniforms { GlobeInvR = Marker }));
     }
 
+    /// <summary>
+    /// The sun that draws the terminator, and how brightly the cities burn behind it. Read by
+    /// index in the browser like everything above: a slot out of step here would light the night
+    /// side of the planet from whatever the neighbouring field happened to hold.
+    /// </summary>
+    [Fact]
+    public void TheBrowserReadsTheGlobeSunFromTheSlotsTheStructPutsThemIn()
+    {
+        Assert.Equal(30, FloatIndexOf(new TileFrameUniforms { SunGeoX = Marker }));
+        Assert.Equal(31, FloatIndexOf(new TileFrameUniforms { SunGeoY = Marker }));
+        Assert.Equal(32, FloatIndexOf(new TileFrameUniforms { SunGeoZ = Marker }));
+        Assert.Equal(33, FloatIndexOf(new TileFrameUniforms { NightOpacity = Marker }));
+        Assert.Equal(34, FloatIndexOf(new TileFrameUniforms { PolarR = Marker }));
+        Assert.Equal(35, FloatIndexOf(new TileFrameUniforms { PolarG = Marker }));
+        Assert.Equal(36, FloatIndexOf(new TileFrameUniforms { PolarB = Marker }));
+    }
+
     [Fact]
     public void TheStructsAreTheSizeTheBrowserExpects()
     {
-        Assert.Equal(30 * 4, Unsafe.SizeOf<TileFrameUniforms>());
+        Assert.Equal(37 * 4, Unsafe.SizeOf<TileFrameUniforms>());
         Assert.Equal(42 * 4, Unsafe.SizeOf<SceneFrameUniforms>());
         Assert.Equal(16 * 4, Unsafe.SizeOf<SkyUniforms>());
     }
@@ -125,7 +142,7 @@ public class WebUniformLayoutTests
     /// </summary>
     [Fact]
     public void TheBrowserWalksTheTileRecordsAtTheStrideTheStructHas() =>
-        Assert.Equal(20 * 4, Unsafe.SizeOf<TileDrawRecord>());
+        Assert.Equal(24 * 4, Unsafe.SizeOf<TileDrawRecord>());
 
     [Fact]
     public void TheBrowserReadsTheVectorTextureFromTheSlotTheRecordPutsItIn()
@@ -133,6 +150,10 @@ public class WebUniformLayoutTests
         var record = new TileDrawRecord { VectorU0 = Marker };
         Assert.Equal(18, FloatIndexOf(record));
     }
+
+    [Fact]
+    public void TheBrowserReadsTheNightTextureFromTheSlotTheRecordPutsItIn() =>
+        Assert.Equal(22, FloatIndexOf(new TileDrawRecord { NightU0 = Marker }));
 
     /// <summary>
     /// How far a reflection off glass is the real sky, which the browser reads. Found by its

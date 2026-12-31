@@ -27,6 +27,8 @@ public struct TileDrawRecord
     public float BaseHeightMetres;    // reference plane for a tile with no elevation yet
     public uint Vector;               // Mapsui vector-layer texture handle, 0 for none
     public float VectorScale, VectorU0, VectorV0;
+    public uint Night;                // city-lights texture handle, 0 for none
+    public float NightScale, NightU0, NightV0;
 }
 
 /// <summary>State shared by every tile in a frame, so it is set once rather than per tile.</summary>
@@ -56,7 +58,28 @@ public readonly record struct TileFrameUniforms(
     /// <summary>The view centre's Mercator y over the earth's radius, which is what fixes the latitude.</summary>
     float GlobeYr = 0f,
     /// <summary>One over the earth's radius in metres.</summary>
-    float GlobeInvR = 0f);
+    float GlobeInvR = 0f,
+    /// <summary>
+    /// Where the sun is, as a unit vector in the view centre's tangent frame: east, north, up.
+    ///
+    /// Not the same thing as <c>LightX..LightZ</c>, which is clamped to stay a degree above the
+    /// horizon so that the hillshade never lights the ground from underneath. The night side of
+    /// a globe is exactly where this one points below the horizon, so it must not be clamped.
+    ///
+    /// The sun is far enough away to count as infinitely far, so this one vector is its
+    /// direction at every point on the earth at once — which is the whole of the terminator:
+    /// the dot product with a point's own geocentric normal is the sine of the sun's elevation
+    /// there. Appended, with the one below, for the reason the fields above give.
+    /// </summary>
+    float SunGeoX = 0f, float SunGeoY = 0f, float SunGeoZ = 1f,
+    /// <summary>Opacity of the city-lights layer, drawn only where the sun has set.</summary>
+    float NightOpacity = 0f,
+    /// <summary>
+    /// What the hole at each pole is filled with. Mercator stops at 85.051 degrees, so a sphere
+    /// built from it is open at both ends; the warp closes the geometry and this is the colour
+    /// that goes over the join. Appended, like everything above it.
+    /// </summary>
+    float PolarR = 0.78f, float PolarG = 0.83f, float PolarB = 0.89f);
 
 /// <summary>
 /// The GL work the map needs, as the engine actually uses it.

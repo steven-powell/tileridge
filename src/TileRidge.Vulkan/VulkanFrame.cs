@@ -16,12 +16,14 @@ public sealed unsafe partial class VulkanGlDevice
         public Vector4 Shadow;  // x strength, y ray start offset, z ray length
         public Vector4 VectorParams;  // x opacity of the Mapsui vector layer
         public Vector4 Globe;   // x blend, y radius in map units, z centre y over R, w 1/R
+        public Vector4 Sun;     // xyz the sun, unclamped, in the tangent frame; w night-lights opacity
+        public Vector4 Polar;   // rgb what the hole at each pole is filled with
     }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct TilePushBlock
     {
-        public Vector4 Rect, ColorUv, OverlayUv, Params, VectorUv;
+        public Vector4 Rect, ColorUv, OverlayUv, Params, VectorUv, NightUv;
     }
 
     [StructLayout(LayoutKind.Sequential)]
@@ -325,6 +327,8 @@ public sealed unsafe partial class VulkanGlDevice
                                  frame.FadeEnd * 1.5f, frame.Daylight),
             VectorParams = new Vector4(frame.VectorOpacity, 0, 0, 0),
             Globe = new Vector4(frame.Globe, frame.GlobeRadius, frame.GlobeYr, frame.GlobeInvR),
+            Sun = new Vector4(frame.SunGeoX, frame.SunGeoY, frame.SunGeoZ, frame.NightOpacity),
+            Polar = new Vector4(frame.PolarR, frame.PolarG, frame.PolarB, 0),
         };
         *(TileFrameBlock*)_tileFrameUbo.Mapped = block;
 
@@ -336,11 +340,11 @@ public sealed unsafe partial class VulkanGlDevice
 
         // Hoisted out of the loop: a frame draws up to a couple of hundred tiles, and a
         // stackalloc inside the loop would allocate for each of them in the same stack frame.
-        var images = stackalloc DescriptorImageInfo[3];
-        var writes = stackalloc WriteDescriptorSet[3];
+        var images = stackalloc DescriptorImageInfo[4];
+        var writes = stackalloc WriteDescriptorSet[4];
         var vertexBuffers = stackalloc Silk.NET.Vulkan.Buffer[2];
         var offsets = stackalloc ulong[2] { 0, 0 };
-        for (uint i = 0; i < 3; i++)
+        for (uint i = 0; i < 4; i++)
             writes[i] = new WriteDescriptorSet
             {
                 SType = StructureType.WriteDescriptorSet,
@@ -364,11 +368,17 @@ public sealed unsafe partial class VulkanGlDevice
             }
             var overlay = t.Overlay != 0 && _textures.TryGetValue(t.Overlay, out var o) ? o : _blankOverlay;
             var vector = t.Vector != 0 && _textures.TryGetValue(t.Vector, out var vt) ? vt : _blankOverlay;
+            // Every binding in the set must be written on every draw: a push descriptor set is
+            // not remembered between draws, and a sampler left unwritten is what the validation
+            // layer exists to catch. Most tiles on a globe have no city lights, so the blank
+            // 1x1 the other two fall back to does this one's work as well.
+            var night = t.Night != 0 && _textures.TryGetValue(t.Night, out var nt) ? nt : _blankOverlay;
 
             images[0] = new DescriptorImageInfo { Sampler = _sampler, ImageView = colour.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
             images[1] = new DescriptorImageInfo { Sampler = _sampler, ImageView = overlay.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
             images[2] = new DescriptorImageInfo { Sampler = _sampler, ImageView = vector.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
-            _c.PushDescriptor.CmdPushDescriptorSet(_drawCmd, PipelineBindPoint.Graphics, _tileLayout, 1, 3, writes);
+            images[3] = new DescriptorImageInfo { Sampler = _sampler, ImageView = night.View, ImageLayout = ImageLayout.ShaderReadOnlyOptimal };
+            _c.PushDescriptor.CmdPushDescriptorSet(_drawCmd, PipelineBindPoint.Graphics, _tileLayout, 1, 4, writes);
 
             var push = new TilePushBlock
             {
@@ -382,6 +392,7 @@ public sealed unsafe partial class VulkanGlDevice
                 Params = new Vector4(t.UnitsPerMetre, t.SkirtDepthMetres, t.BaseHeightMetres,
                                      MathF.Max(t.RectW, t.RectH) / Math.Max(_grid?.Resolution ?? 1, 1)),
                 VectorUv = new Vector4(t.VectorScale, t.VectorU0, t.VectorV0, 0),
+                NightUv = new Vector4(t.NightScale, t.NightU0, t.NightV0, 0),
             };
             _vk.CmdPushConstants(_drawCmd, _tileLayout, ShaderStageFlags.VertexBit | ShaderStageFlags.FragmentBit, 0, TilePushBytes, &push);
 

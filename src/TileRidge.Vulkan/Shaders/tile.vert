@@ -13,15 +13,18 @@ layout(set = 0, binding = 0) uniform TileFrame {
     vec4 shadow;       // declared only to reach what follows it; the fragment stage reads it
     vec4 vectorParams; // likewise
     vec4 globe;        // x = blend, y = radius in map units, z = centre y over R, w = 1/R
+    vec4 sun;          // declared only to reach what follows it; the fragment stage reads it
+    vec4 polar;        // likewise
 } frame;
 
-// 64 bytes, which fits the 128 every Vulkan implementation guarantees.
+// 96 bytes, which fits the 128 every Vulkan implementation guarantees.
 layout(push_constant) uniform TilePush {
     vec4 rect;         // xy = origin, zw = size, relative to the render origin
     vec4 colorUv;      // x = scale, yz = offset
     vec4 overlayUv;
     vec4 params;       // x = units per metre, y = skirt depth, z = base height
     vec4 vectorUv;     // Mapsui's vector layer, on the same terms as the overlay
+    vec4 nightUv;      // the city lights, likewise; they stop at a far coarser level
 } tile;
 
 layout(location = 0) out vec2 vUv;
@@ -30,6 +33,7 @@ layout(location = 2) out vec3 vNormal;
 layout(location = 3) out float vFade;
 layout(location = 4) out vec3 vWorld;      // render-origin space, where a shadow ray starts
 layout(location = 5) out vec2 vVectorUv;
+layout(location = 6) out vec2 vNightUv;
 
 void main()
 {
@@ -41,6 +45,8 @@ void main()
                       tile.overlayUv.z + (1.0 - aGrid.y) * tile.overlayUv.x);
     vVectorUv = vec2(tile.vectorUv.y + aGrid.x * tile.vectorUv.x,
                      tile.vectorUv.z + (1.0 - aGrid.y) * tile.vectorUv.x);
+    vNightUv = vec2(tile.nightUv.y + aGrid.x * tile.nightUv.x,
+                    tile.nightUv.z + (1.0 - aGrid.y) * tile.nightUv.x);
     float h = (tile.params.z + aTerrain.x - aGrid.z * tile.params.y) * tile.params.x;
 
     vec2 slope = aTerrain.yz * tile.params.x / max(tile.rect.zw, vec2(1e-6));
@@ -55,6 +61,13 @@ void main()
         float yr = frame.globe.z + world.y * frame.globe.w;
         float dlon = world.x * frame.globe.w;
         float sinp = tanh(yr), cosp = 1.0 / cosh(yr);
+        // Mercator's edge pulled onto the axis, which closes the hole at each pole. See the
+        // comment in TileShaders.Vertex.
+        if (abs(yr) > 3.14059)
+        {
+            sinp = sign(yr);
+            cosp = 0.0;
+        }
         float sin0 = tanh(frame.globe.z), cos0 = 1.0 / cosh(frame.globe.z);
         float cd = cos(dlon), sd = sin(dlon);
         vec3 n = vec3(cosp * sd,

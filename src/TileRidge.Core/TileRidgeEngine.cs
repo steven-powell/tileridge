@@ -83,6 +83,7 @@ public sealed class TileRidgeEngine : IDisposable
     private readonly RasterLayer _base;
     private readonly RasterLayer _overlay;
     private readonly RasterLayer _vector;
+    private readonly RasterLayer _night;
     private IReadOnlyList<SelectedTile> _selected = [];
     private SelectionKey _selectionKey;
     private bool _hasSelection;
@@ -569,6 +570,12 @@ public sealed class TileRidgeEngine : IDisposable
         // Mapsui's vector tiles are transparent PNGs like the overlay's, so premultiplied for the
         // same reason: a label's antialiased edge otherwise drags towards whatever RGB sits under
         // its clear pixels.
+        // City lights. Opaque, like imagery rather than like an overlay: the source's own black
+        // sea IS the absence of light, and the shader adds the sample rather than compositing it,
+        // so there is nothing for an alpha channel to say. Small, because the data stops at level
+        // 8 -- the whole world at that level is a few hundred tiles, and at any deeper zoom every
+        // key clamps to the same handful.
+        _night = new RasterLayer(ImageTileDecoder.Decode, OnTileReady) { Capacity = 96 };
         _vector = new RasterLayer(ImageTileDecoder.DecodePremultiplied, OnTileReady)
         {
             Capacity = 128,
@@ -678,6 +685,44 @@ public sealed class TileRidgeEngine : IDisposable
 
     /// <summary>Mapsui's own vector layers, rendered into tiles, when a source is set.</summary>
     public RasterLayer VectorLayer => _vector;
+
+    /// <summary>The city-lights layer, for a host that wants to see what it is doing.</summary>
+    public RasterLayer NightLightsLayer => _night;
+
+    /// <summary>
+    /// How brightly the cities burn on the night side: 0 is off, which is the default, and 1 is
+    /// the source's own brightness.
+    ///
+    /// Added to the ground rather than mixed into it, because that is what a light does to the
+    /// surface it stands on. Only the night side is affected, so leaving this on by day costs a
+    /// multiply by zero.
+    /// </summary>
+    public float NightLightsOpacity
+    {
+        get => _night.Opacity;
+        set
+        {
+            var v = Math.Clamp(value, 0f, 4f);
+            if (Math.Abs(v - _night.Opacity) < 1e-6f) return;
+            _night.Opacity = v;
+            InvalidateRequested?.Invoke();
+        }
+    }
+
+    /// <summary>Whether a city-lights source has been given.</summary>
+    public bool HasNightLights => _night.HasSource;
+
+    /// <summary>
+    /// Where the city lights come from. Null turns them off and forgets the tiles.
+    ///
+    /// A source rather than a built-in endpoint, for the reason the terrain is one: the library
+    /// does not choose anybody's data for them, and whoever does choose owes the attribution.
+    /// </summary>
+    public void SetNightLightsSource(ITileByteSource? source)
+    {
+        _night.SetSource(source);
+        InvalidateRequested?.Invoke();
+    }
 
     /// <summary>
     /// Supplies elevation and switches the ground from a plane to a displaced mesh.
@@ -1789,6 +1834,7 @@ public sealed class TileRidgeEngine : IDisposable
         _base.InitializeGl(device);
         _overlay.InitializeGl(device);
         _vector.InitializeGl(device);
+        _night.InitializeGl(device);
         _heights = new TileHeightBuffers(device, TextureCacheSize);
         // The palette lives on the device, so a new one has not been told it.
         _palettePending = true;
@@ -1827,6 +1873,7 @@ public sealed class TileRidgeEngine : IDisposable
         _base.Forget();
         _overlay.Forget();
         _vector.Forget();
+        _night.Forget();
         _heights?.Forget();
         _device?.Forget();
         _heights = null;
@@ -1863,6 +1910,7 @@ public sealed class TileRidgeEngine : IDisposable
         _base.ShutdownGl();
         _overlay.ShutdownGl();
         _vector.ShutdownGl();
+        _night.ShutdownGl();
         _heights?.Dispose();
         _device?.Dispose();
         _heights = null;
@@ -2063,6 +2111,19 @@ public sealed class TileRidgeEngine : IDisposable
     /// is behind the camera, not in front of it, and painting the frame blue would hide the
     /// space the globe is a disc against.</para>
     /// </summary>
+    /// <summary>
+    /// How much of the city-lights layer survives at this zoom: 1 where its own texels are at
+    /// least as coarse as a screen pixel, 0 once the view is magnifying them fourfold.
+    /// </summary>
+    private float NightLightsFade()
+    {
+        var finest = 156543.033928 / (1 << Math.Max(_night.MaxLevel, 0));   // metres a texel
+        if (!double.IsFinite(finest) || finest <= 0) return 1f;
+        var ground = Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY);
+        var t = (ground - finest * 0.25) / (finest * 0.75);
+        return (float)Math.Clamp(t, 0.0, 1.0);
+    }
+
     private double GlobeBlendNow()
         => Globe.BlendAt(Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY));
 
@@ -2275,12 +2336,27 @@ public sealed class TileRidgeEngine : IDisposable
         (MercatorElevation.LatitudeDegrees(Camera.CenterY),
          Camera.CenterX / 6378137.0 * 180.0 / Math.PI);
 
+    /// <summary>
+    /// Where the sun is, unit length, in the view centre's tangent frame -- east, north, up --
+    /// or the zero vector when nothing is following the sun.
+    ///
+    /// Zero is the signal, not a direction: the shader reads a zero-length vector as "no
+    /// terminator" and leaves the frame at <see cref="Daylight"/> everywhere, which is what the
+    /// flat map has always done and what a globe with a fixed light should do. Pointing it
+    /// straight up instead would put a terminator on the limb of every globe ever drawn, because
+    /// a point on the limb is ninety degrees from the view centre whatever the time of day.
+    /// </summary>
+    private (float X, float Y, float Z) _sunGeo;
+
     private void ApplySun()
     {
-        if (_daylightOverride is { } forced) { Daylight = forced; return; }
+        // A forced daylight is a test holding the whole frame at one value, so the terminator
+        // stands down with it -- otherwise the forced number would be true only at the centre.
+        if (_daylightOverride is { } forced) { Daylight = forced; _sunGeo = default; return; }
         if (!Sun.Enabled)
         {
             Daylight = 1f;
+            _sunGeo = default;
             return;
         }
         var (latitude, longitude) = ViewCentreLatLon;
@@ -2290,6 +2366,14 @@ public sealed class TileRidgeEngine : IDisposable
         // carried by the daylight scalar instead.
         TerrainOptions.LightAltitudeDegrees = Math.Max(angle.AltitudeDegrees, 1.0);
         Daylight = SunClock.DaylightAt(angle.AltitudeDegrees);
+        // The same construction as TerrainOptions.LightDirection, on the UNCLAMPED altitude.
+        // That clamp holds the hillshade's light a degree above the horizon so the ground is
+        // never lit from underneath; the night side of a globe is precisely where the altitude
+        // is negative, so the terminator has to see the part the clamp exists to hide.
+        var azr = angle.AzimuthDegrees * Math.PI / 180.0;
+        var altr = angle.AltitudeDegrees * Math.PI / 180.0;
+        var flat = Math.Cos(altr);
+        _sunGeo = ((float)(Math.Sin(azr) * flat), (float)(Math.Cos(azr) * flat), (float)Math.Sin(altr));
         _lastSunAzimuth = angle.AzimuthDegrees;
         _lastSunAltitude = angle.AltitudeDegrees;
     }
@@ -2472,7 +2556,7 @@ public sealed class TileRidgeEngine : IDisposable
             var budgetMb = freeMb * Math.Clamp(Gpu.VideoMemoryBudgetFraction, 0.05, 0.9);
             // Split when an overlay is loaded, because both caches hold tiles of the same size
             // and spending the whole budget twice is how a budget stops being one.
-            var shares = _overlay.HasSource ? 2 : 1;
+            var shares = 1 + (_overlay.HasSource ? 1 : 0) + (_night.HasSource ? 1 : 0);
             var affordable = (int)(budgetMb * TilesPerMegabyte / shares);
             baseCeiling = Math.Max(baseCeiling, affordable);
             overlayCeiling = Math.Max(overlayCeiling, affordable);
@@ -2527,9 +2611,10 @@ public sealed class TileRidgeEngine : IDisposable
         int uploadedBase = _base.Upload(MaxUploadsPerFrame);
         int uploadedOverlay = _overlay.Upload(MaxUploadsPerFrame);
         int uploadedVector = _vector.Upload(MaxUploadsPerFrame);
-        int uploaded = uploadedBase + uploadedOverlay + uploadedVector;
+        int uploadedNight = _night.Upload(MaxUploadsPerFrame);
+        int uploaded = uploadedBase + uploadedOverlay + uploadedVector + uploadedNight;
         if (uploadedBase >= MaxUploadsPerFrame || uploadedOverlay >= MaxUploadsPerFrame
-            || uploadedVector >= MaxUploadsPerFrame)
+            || uploadedVector >= MaxUploadsPerFrame || uploadedNight >= MaxUploadsPerFrame)
             InvalidateRequested?.Invoke();
         var uploadMs = phase.Elapsed.TotalMilliseconds; phase.Restart();
 
@@ -2560,6 +2645,18 @@ public sealed class TileRidgeEngine : IDisposable
             _vector.RequestCoverage(_selected, wantedVector);
             _vector.CancelExcept(wantedVector);
         }
+
+        // The cities are only ever drawn where the sun has set, so there is nothing to fetch
+        // while the whole frame is in daylight. Daylight is the view centre's; on a globe the
+        // night side is in frame well before the middle of the view reaches dusk, which is what
+        // the blend test allows for.
+        if (_night.HasSource && _night.Opacity > 0
+            && (Daylight < 0.999f || (TileOptions.GlobeBlend > 0 && Sun.Enabled)))
+        {
+            var wantedNight = new HashSet<TileKey>(_selected.Count);
+            _night.RequestCoverage(_selected, wantedNight);
+            _night.CancelExcept(wantedNight);
+        }
         var requestMs = phase.Elapsed.TotalMilliseconds; phase.Restart();
 
         // Build the draw list. Every tile draws its own extent; a tile still waiting for its own
@@ -2589,6 +2686,13 @@ public sealed class TileRidgeEngine : IDisposable
             float vecScale = 1f, vecU0 = 0f, vecV0 = 0f;
             if (_vector.HasSource && _vector.TryResolve(tile.Key, out vectorTex, out vecScale, out vecU0, out vecV0))
                 withVector++;
+
+            // And the cities. The source stops at level 8, so at any deeper zoom RasterLayer
+            // clamps the key and every tile on screen resolves to the same coarse texture
+            // through its own sub-rectangle -- one fetch, not one per tile.
+            uint nightTex = 0;
+            float niScale = 1f, niU0 = 0f, niV0 = 0f;
+            if (_night.HasSource) _night.TryResolve(tile.Key, out nightTex, out niScale, out niU0, out niV0);
 
             uint heightBuffer = 0;
             float skirt = 0f;
@@ -2647,6 +2751,8 @@ public sealed class TileRidgeEngine : IDisposable
                 BaseHeightMetres = fallbackHeight,
                 Vector = vectorTex,
                 VectorScale = vecScale, VectorU0 = vecU0, VectorV0 = vecV0,
+                Night = nightTex,
+                NightScale = niScale, NightU0 = niU0, NightV0 = niV0,
             });
         }
 
@@ -2679,7 +2785,16 @@ public sealed class TileRidgeEngine : IDisposable
             // the map appearing to grow or shrink underneath it.
             GlobeRadius: (float)(GlobeOptions.EarthRadiusMetres * MercatorElevation.UnitsPerMetre(Camera.CenterY)),
             GlobeYr: (float)(Camera.CenterY / GlobeOptions.EarthRadiusMetres),
-            GlobeInvR: (float)(1.0 / GlobeOptions.EarthRadiusMetres));
+            GlobeInvR: (float)(1.0 / GlobeOptions.EarthRadiusMetres),
+            SunGeoX: _sunGeo.X, SunGeoY: _sunGeo.Y, SunGeoZ: _sunGeo.Z,
+            // Nothing to draw if there is no texture to draw it from, whatever the opacity says
+            // -- and nothing worth drawing once the view is finer than the source can answer.
+            // Black Marble stops at level 8, about 610 metres a texel, so at a street view one
+            // texel covers the screen and the city lights become a flat wash of colour over
+            // ground that is already drawn in detail. Full strength at 1:1 and above, gone by
+            // four times magnification.
+            NightOpacity: _night.HasSource ? _night.Opacity * NightLightsFade() : 0f,
+            PolarR: Globe.CapColour.R, PolarG: Globe.CapColour.G, PolarB: Globe.CapColour.B);
         var drawn = device.DrawTiles(frameUniforms, System.Runtime.InteropServices.CollectionsMarshal.AsSpan(draws));
         var drawMs = phase.Elapsed.TotalMilliseconds; phase.Restart();
 

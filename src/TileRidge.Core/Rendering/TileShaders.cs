@@ -16,6 +16,7 @@ public static class TileShaders
         uniform vec3 uColorUv;        // x = scale, yz = offset into the colour texture
         uniform vec3 uOverlayUv;      // same, for the overlay texture, which may sit at a different level
         uniform vec3 uVectorUv;       // same, for the Mapsui vector layer
+        uniform vec3 uNightUv;        // same, for the city lights, which stop at a far coarser level
         uniform mat4 uViewProj;
         uniform float uUnitsPerMetre; // vertical scale, including Mercator stretch and exaggeration
         uniform float uSkirtDepth;    // metres to drop the skirt ring
@@ -29,6 +30,7 @@ public static class TileShaders
         out vec2 vUv;
         out vec2 vOverlayUv;
         out vec2 vVectorUv;
+        out vec2 vNightUv;
         out vec3 vNormal;
         out float vFade;
         out vec3 vWorld;          // map units from the view centre, z up: what a map light is in
@@ -42,6 +44,8 @@ public static class TileShaders
                               uOverlayUv.z + (1.0 - aGrid.y) * uOverlayUv.x);
             vVectorUv = vec2(uVectorUv.y + aGrid.x * uVectorUv.x,
                              uVectorUv.z + (1.0 - aGrid.y) * uVectorUv.x);
+            vNightUv = vec2(uNightUv.y + aGrid.x * uNightUv.x,
+                            uNightUv.z + (1.0 - aGrid.y) * uNightUv.x);
             float h = (uBaseHeight + aTerrain.x - aGrid.z * uSkirtDepth) * uUnitsPerMetre;
 
             // Slope in world units per world unit: metres of rise per unit of tile, divided by
@@ -65,6 +69,21 @@ public static class TileShaders
                 float yr = uGlobeYr + world.y * uGlobeInvR;
                 float dlon = world.x * uGlobeInvR;
                 float sinp = tanh(yr), cosp = 1.0 / cosh(yr);
+
+                // Mercator stops at 85.051 degrees, which on a sphere leaves a hole at each pole.
+                // The vertices sitting on that edge are pulled the rest of the way onto the axis,
+                // so the top row of quads becomes a fan that closes the cap. The bound is a
+                // tolerance rather than a test for equality, because yr is a float built from two
+                // values of order 1e7; it catches only the edge row, whose nearest neighbour is
+                // 0.049 away at the coarsest level the globe ever draws. The interior row and the
+                // skirt row behind it both land on the axis, which leaves the skirt's triangles
+                // degenerate and harmless. The texture this stretches over the cap is painted
+                // over in the fragment shader, which can work out where the cap is.
+                if (abs(yr) > 3.14059)
+                {
+                    sinp = sign(yr);
+                    cosp = 0.0;
+                }
                 float sin0 = tanh(uGlobeYr), cos0 = 1.0 / cosh(uGlobeYr);
                 float cd = cos(dlon), sd = sin(dlon);
                 vec3 n = vec3(cosp * sd,
@@ -101,6 +120,7 @@ public static class TileShaders
         in vec2 vUv;
         in vec2 vOverlayUv;
         in vec2 vVectorUv;
+        in vec2 vNightUv;
         in vec3 vNormal;
         in float vFade;
         in vec3 vWorld;
@@ -113,12 +133,51 @@ public static class TileShaders
         uniform vec3 uLightDir;       // world space, unit length, surface towards the light
         uniform float uHillshade;     // 0 = off, 1 = full
         uniform float uDaylight;      // 1 by day, 0 at night
+        uniform sampler2D uNight;     // city lights, drawn only where the sun has set
+        uniform float uNightOpacity;
+        uniform vec3 uSunGeo;         // the sun, unit length, in the globe normal's own frame
+        uniform float uGlobe;         // 0 = the flat plane, 1 = the sphere
+        uniform float uGlobeRadius;   // map units, so the geocentric normal can be recovered
+        uniform float uGlobeYr;       // the view centre's Mercator y over the earth's radius
+        uniform vec3 uPolarCap;       // what the hole at each pole is filled with
         """ + "\n" + TileRidge.Rendering.LightShaders.Common + "\n" + """
         out vec4 fragColor;
         void main()
         {
             vec4 c = texture(uTexture, vUv);
             vec3 rgb = c.rgb;
+
+            // Where the sun is for THIS pixel, which on a globe is not where it is for the view
+            // centre. uDaylight is one number for the whole frame, so on the flat map -- where
+            // you can see a few hundred kilometres -- it is right everywhere, and on a globe,
+            // where you can see a third of the planet, it puts the whole disc into day or into
+            // night together. That is the effect that looked wrong.
+            //
+            // The sphere's own normal comes back out of the position rather than riding down as
+            // another varying: the warp sets pos = n * (radius + h) - (0, 0, radius), so adding
+            // the radius back on the up axis leaves n times a positive length. It is the SNAPPED
+            // normal, which is what the polar cap below needs.
+            //
+            // The sun is far enough away to be at infinity, so uSunGeo is its direction at every
+            // point on the earth at once and this dot product is the sine of the sun's elevation
+            // here. The band is the real one: the sun's disc and refraction keep some light in
+            // the sky to about six degrees below the horizon, and a hard edge on a planet reads
+            // as a drawing error.
+            //
+            // A zero-length uSunGeo means nothing is following the sun, and the frame keeps
+            // the one daylight value it always had -- NOT a flat 1.0, which would light the
+            // whole planet by day whatever a fixed light level or a test had set. It cannot
+            // mean "the sun is straight up" either: that would put a terminator on the limb of
+            // every globe ever drawn, because a point on the limb is ninety degrees from the
+            // view centre at noon as much as at midnight.
+            // max() guards the one undefined case: a radius of zero -- which the struct's
+            // own default is -- would make this normalize(0) at the exact centre of the view,
+            // and a NaN there survives mix(a, b, 0) because 0 * (NaN - a) is still NaN.
+            vec3 geo = normalize(vWorld + vec3(0.0, 0.0, max(uGlobeRadius, 1.0)));
+            float globeDay = dot(uSunGeo, uSunGeo) < 0.25
+                           ? uDaylight
+                           : smoothstep(-0.105, 0.105, dot(geo, uSunGeo));
+            float day = clamp(mix(uDaylight, globeDay, uGlobe), 0.0, 1.0);
 
             if (uHillshade > 0.0)
             {
@@ -137,7 +196,46 @@ public static class TileShaders
                 // ground — passes through untouched either way.
                 ratio = clamp(ratio, 0.30, 1.0);
 
-                rgb *= mix(1.0, ratio, uHillshade);
+                rgb *= mix(1.0, ratio, uHillshade * (1.0 - uGlobe));
+            }
+
+            // The polar caps.
+            //
+            // Mercator has no poles, so the globe had a hole at each one: 0.19% of the sphere,
+            // and a plain 38-by-25 pixel ellipse in a 371-pixel disc, which reads as a puncture
+            // rather than as a planet. The warp closes it geometrically by pulling the Mercator
+            // edge onto the axis, and what that leaves is the top row of texels stretched into
+            // a fan. This paints over the fan.
+            //
+            // sin(latitude) is the geocentric normal against the earth's axis, which in this
+            // frame is (0, cos, sin) of the view centre's own latitude -- the same tanh and cosh
+            // pair the warp is built from. 0.9962 is sin(85.051), the edge of Mercator, and
+            // 0.9995 is 88.2 degrees, so the cap is solid over the inner part of the fan and
+            // feathers out exactly where real imagery takes over. No part of this reaches a
+            // pixel the flat map draws.
+            //
+            // The colour is one flat value, and it has to be. The first attempt scaled a pale
+            // ice towards the basemap's own brightness at each pixel, so that a dark basemap
+            // would not get a glaring white disc -- and that put the streaks straight back,
+            // because the brightness it read was the brightness of the smear. A cap whose
+            // colour varies with what is being painted over cannot hide what it is painting
+            // over. So: flat, caller's choice, defaulting to polar ice.
+            //
+            // Full strength from 86.5 degrees inwards, which covers the whole fan, feathering
+            // out to 82 -- three degrees past Mercator's edge and onto real imagery. Stopping
+            // the feather at the edge instead leaves a disc with a rim, which trades a hole in
+            // the planet for a sticker on it; running it on over the imagery is the soft fade
+            // into haze that an atmosphere would give anyway. Mixed into c.rgb as well as into
+            // rgb, so the night tint below carries the cap into darkness with everything else.
+            if (uGlobe > 0.0)
+            {
+                float sinLat = dot(geo, vec3(0.0, 1.0 / cosh(uGlobeYr), tanh(uGlobeYr)));
+                float cap = smoothstep(0.9903, 0.9981, abs(sinLat)) * uGlobe;
+                if (cap > 0.0)
+                {
+                    rgb = mix(rgb, uPolarCap, cap);
+                    c.rgb = mix(c.rgb, uPolarCap, cap);
+                }
             }
 
             // Shade the basemap before the roads go on, so labels stay legible on dark slopes.
@@ -156,7 +254,16 @@ public static class TileShaders
         // daylight and then tinting overshoots both ends: at shadow strength 0.8 a shadowed pixel
         // reads 0.20 by day, 0.34 at mid-twilight and 0.13 at night. Mixing between full-strength
         // day and flat night cannot leave that range.
-            rgb = mix(c.rgb * vec3(0.10, 0.12, 0.18), rgb, uDaylight);
+            rgb = mix(c.rgb * vec3(0.10, 0.12, 0.18), rgb, day);
+
+            // The cities, on the dark side only, and added rather than mixed because that is
+            // what a light does to the ground it is on. Squaring the darkness holds them off
+            // until dusk is genuinely over, so a city does not glow through its own afternoon.
+            if (uNightOpacity > 0.0)
+            {
+                float dark = 1.0 - day;
+                rgb += texture(uNight, vNightUv).rgb * (uNightOpacity * dark * dark);
+            }
 
             // Lamps standing on the map, after the night tint because that is what they are for:
             // a floodlight is worth having at dusk and pointless at noon. Before the overlays,

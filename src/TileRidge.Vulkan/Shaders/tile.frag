@@ -11,6 +11,7 @@ layout(location = 2) in vec3 vNormal;
 layout(location = 3) in float vFade;
 layout(location = 4) in vec3 vWorld;
 layout(location = 5) in vec2 vVectorUv;
+layout(location = 6) in vec2 vNightUv;
 
 layout(set = 0, binding = 0) uniform TileFrame {
     mat4 viewProj;
@@ -18,6 +19,9 @@ layout(set = 0, binding = 0) uniform TileFrame {
     vec4 fade;         // x = start, y = end, z = opacity, w = overlay opacity
     vec4 shadow;       // x = strength, y = ray start offset, z = ray length, w = daylight
     vec4 vectorParams; // x = opacity of the Mapsui vector layer
+    vec4 globe;        // x = blend, y = radius in map units, z = centre y over R, w = 1/R
+    vec4 sun;          // xyz = the sun, unclamped, in the tangent frame; w = city-lights opacity
+    vec4 polar;        // rgb = what the hole at each pole is filled with
 } frame;
 
 // Pushed per tile rather than allocated per tile: the textures change on every draw and a
@@ -82,6 +86,7 @@ vec3 mapLights(vec3 world, vec3 n)
 layout(set = 1, binding = 0) uniform sampler2D uTexture;
 layout(set = 1, binding = 1) uniform sampler2D uOverlay;
 layout(set = 1, binding = 2) uniform sampler2D uVector;
+layout(set = 1, binding = 3) uniform sampler2D uNight;
 
 // Returns 1 where the sun reaches this point and 1 - strength where something stands in the way.
 float sunlight(vec3 n)
@@ -131,6 +136,16 @@ void main()
     vec4 c = texture(uTexture, vUv);
     vec3 rgb = c.rgb;
 
+    // Where the sun is for THIS pixel. Same arithmetic as TileShaders.Fragment, which carries
+    // the reasoning: one daylight value is right across a few hundred kilometres of flat map
+    // and wrong across a third of a planet, the sphere's normal comes back out of the position,
+    // and a zero-length sun means nothing is following it.
+    vec3 geo = normalize(vWorld + vec3(0.0, 0.0, max(frame.globe.y, 1.0)));
+    float globeDay = dot(frame.sun.xyz, frame.sun.xyz) < 0.25
+                   ? frame.shadow.w
+                   : smoothstep(-0.105, 0.105, dot(geo, frame.sun.xyz));
+    float day = clamp(mix(frame.shadow.w, globeDay, frame.globe.x), 0.0, 1.0);
+
     // The daytime colour is worked out at full strength and mixed towards night once, at the
     // end. Fading each effect by the daylight instead is not monotonic: a shadowed pixel at
     // strength 0.8 reads 0.20 by day, 0.34 at mid-twilight and 0.13 at night, so the ground
@@ -144,12 +159,25 @@ void main()
         float ratio = lit / max(frame.light.z, 1e-3);
         // Only ever darkens, as a cartographic hillshade does; the floor is ambient light.
         ratio = clamp(ratio, 0.30, 1.0);
-        rgb *= mix(1.0, ratio, frame.light.w);
+        rgb *= mix(1.0, ratio, frame.light.w * (1.0 - frame.globe.x));
     }
 
     // Cast shadow goes on before the roads, as the hillshade does: a road in shadow should be
     // darkened with the ground it is painted on.
     rgb *= sunlight(normalize(vNormal));
+
+    // The polar caps, painting over the fan the warp stretches across each hole. See the
+    // comment in TileShaders.Fragment; 0.9962 is sin(85.051), where Mercator stops.
+    if (frame.globe.x > 0.0)
+    {
+        float sinLat = dot(geo, vec3(0.0, 1.0 / cosh(frame.globe.z), tanh(frame.globe.z)));
+        float cap = smoothstep(0.9903, 0.9981, abs(sinLat)) * frame.globe.x;
+        if (cap > 0.0)
+        {
+            rgb = mix(rgb, frame.polar.rgb, cap);
+            c.rgb = mix(c.rgb, frame.polar.rgb, cap);
+        }
+    }
 
     // Night, as one mix from the finished daytime colour to a flat moonlit one.
     //
@@ -163,7 +191,14 @@ void main()
     // daylight and then tinting overshoots both ends: at shadow strength 0.8 a shadowed pixel
     // reads 0.20 by day, 0.34 at mid-twilight and 0.13 at night. Mixing between full-strength
     // day and flat night cannot leave that range.
-    rgb = mix(c.rgb * vec3(0.10, 0.12, 0.18), rgb, frame.shadow.w);
+    rgb = mix(c.rgb * vec3(0.10, 0.12, 0.18), rgb, day);
+
+    // The cities, on the dark side only. Added, because that is what a light does to the ground.
+    if (frame.sun.w > 0.0)
+    {
+        float dark = 1.0 - day;
+        rgb += texture(uNight, vNightUv).rgb * (frame.sun.w * dark * dark);
+    }
 
     // Lamps standing on the map, after the night tint because that is what they are for, and
     // before the overlays because a road label is a drawing on the map rather than ground.
