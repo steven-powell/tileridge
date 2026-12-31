@@ -2887,9 +2887,39 @@ public sealed class TileRidgeEngine : IDisposable
         if (!WithinDragLeverage(fromScreen, toScreen, Math.Sqrt(dx * dx + dy * dy))) return false;
 
         Camera.CenterX -= dx;
-        Camera.CenterY -= dy;
+        MoveCentreNorth(-dy);
         InvalidateRequested?.Invoke();
         return true;
+    }
+
+    /// <summary>
+    /// Move the view centre north or south, holding the globe the size it was.
+    ///
+    /// <para>On the plane this is <c>CenterY += dy</c> and nothing else. On the globe it cannot
+    /// be: both the sphere's radius and the resolution at which the warp runs are measured in
+    /// map units at the view centre, and Mercator inflates those by sec(latitude). Dragging from
+    /// a fit at 45 degrees up to 80 without this, the planet swells about fourfold and unrolls
+    /// back towards a plane as it goes, because the resolution that framed it at 45 is a close
+    /// view at 80. Holding <c>Resolution / UnitsPerMetre(CenterY)</c> - the ground metres a
+    /// pixel, which is what the blend reads - keeps the globe still while the camera travels
+    /// over it.</para>
+    ///
+    /// <para>The latitude is clamped to Mercator's own limit, because past it there are no tiles
+    /// and the stretch runs away: at 89 degrees a map unit is 57 metres of ground.</para>
+    /// </summary>
+    private void MoveCentreNorth(double dy)
+    {
+        if (Globe.BlendAt(Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY)) <= 0)
+        {
+            Camera.CenterY += dy;
+            return;
+        }
+
+        const double limit = Math.PI * GlobeOptions.EarthRadiusMetres;
+        var before = MercatorElevation.UnitsPerMetre(Camera.CenterY);
+        Camera.CenterY = Math.Clamp(Camera.CenterY + dy, -limit, limit);
+        var after = MercatorElevation.UnitsPerMetre(Camera.CenterY);
+        if (before > 0) Camera.Resolution *= after / before;
     }
 
     /// <summary>
@@ -2931,7 +2961,13 @@ public sealed class TileRidgeEngine : IDisposable
 
         Camera.Resolution = newRes;
 
-        if (anchor is not null)
+        // Not on the globe. The anchor comes from TryScreenToPlane, which intersects the flat
+        // ground plane, and once the ground is a sphere that point is not what is under the
+        // cursor - at the limb it is wildly not. Worse, the correction moves CenterY, and on the
+        // globe that is a change of scale as well as of place, so a wrong anchor would resize
+        // the planet on every wheel click. Zooming about the centre is both simpler and right.
+        var onGlobe = Globe.BlendAt(Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY)) > 0;
+        if (anchor is not null && !onGlobe)
         {
             // Put the same ground point back under the cursor after the scale change.
             var after = Camera.TryScreenToPlane(screenX, screenY, anchorHeight);

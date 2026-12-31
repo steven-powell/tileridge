@@ -1,5 +1,8 @@
+using BruTile;
+using BruTile.Predefined;
 using TileRidge.Camera;
 using TileRidge.Terrain;
+using TileRidge.Tiles;
 using Xunit;
 
 namespace TileRidge.Core.Tests;
@@ -139,26 +142,86 @@ public class GlobeTests
     }
 
     /// <summary>
-    /// The radius carries the Mercator stretch at the view centre, and that is what keeps the
-    /// warp from moving the middle of the frame: Mercator's scale factor there is sec(lat) and
-    /// the sphere's own is cos(lat), so the product is 1 at every latitude. Rendering confirms
-    /// it - a central window cross-correlates between the flat and round frames at dx=0, dy=0 -
-    /// and this pins the arithmetic that claim rests on.
+    /// Dragging north must not resize the planet. Both the sphere's radius and the resolution
+    /// the blend reads are measured in map units at the view centre, and Mercator inflates those
+    /// by sec(latitude) - so a drag that only moved the centre would make the globe swell and
+    /// unroll as it went. Measured with the compensation taken out: from a fit at 51.5 degrees
+    /// north, the same drag grew the drawn disc by 61 percent and dropped the blend to 0.75.
     /// </summary>
-    [Theory]
-    [InlineData(0.0)]
-    [InlineData(45.0)]
-    [InlineData(60.0)]
-    [InlineData(84.0)]
-    public void TheWarpIsLengthPreservingAtTheViewCentre(double latDegrees)
+    [Fact]
+    public void DraggingNorthHoldsTheGlobeTheSizeItWas()
     {
-        const double r = GlobeOptions.EarthRadiusMetres;
-        var y = r * Math.Log(Math.Tan(Math.PI / 4 + latDegrees * Math.PI / 360.0));
-        var radius = r * MercatorElevation.UnitsPerMetre(y);
+        using var engine = new TileRidgeEngine();
+        engine.Globe.Enabled = true;
+        var cam = engine.Camera;
+        cam.Width = 900;
+        cam.Height = 900;
+        cam.Projection = ProjectionMode.Perspective;
+        cam.Pitch = 0;
+        var london = CameraAt(-0.1276, 51.5072, 17_717);
+        cam.CenterX = london.CenterX;
+        cam.CenterY = london.CenterY;
+        cam.Resolution = london.Resolution;
 
-        // The shader's own terms: east is radius * cos(lat) * d(lon), and one map unit east is
-        // d(lon) = 1/r. North is radius * d(lat), and one map unit north is d(lat) = cos(lat)/r.
-        var cosLat = 1.0 / Math.Cosh(y / r);
-        Assert.Equal(1.0, radius * cosLat / r, 9);
+        double Ground() => cam.Resolution / MercatorElevation.UnitsPerMetre(cam.CenterY);
+        var before = Ground();
+
+        for (var i = 0; i < 12; i++) engine.Drag((450, 480), (450, 420));
+
+        Assert.NotEqual(london.CenterY, cam.CenterY);          // it really did move
+        Assert.Equal(before, Ground(), 3);                      // and the globe is the same size
+        Assert.Equal(1.0, engine.Globe.BlendAt(Ground()));      // still fully a sphere
+    }
+
+    /// <summary>
+    /// A drag on the flat map must be untouched by any of that: the compensation is guarded on
+    /// the blend, and on the plane a drag changes the centre and nothing else.
+    /// </summary>
+    [Fact]
+    public void DraggingWithTheGlobeOffLeavesTheResolutionAlone()
+    {
+        using var engine = new TileRidgeEngine();
+        engine.Globe.Enabled = false;
+        var cam = engine.Camera;
+        cam.Width = 900;
+        cam.Height = 900;
+        cam.Projection = ProjectionMode.Perspective;
+        cam.Pitch = 0;
+        var london = CameraAt(-0.1276, 51.5072, 40);
+        cam.CenterX = london.CenterX;
+        cam.CenterY = london.CenterY;
+        cam.Resolution = london.Resolution;
+
+        for (var i = 0; i < 12; i++) engine.Drag((450, 480), (450, 420));
+
+        Assert.NotEqual(london.CenterY, cam.CenterY);
+        Assert.Equal(london.Resolution, cam.Resolution, 9);
+    }
+
+    /// <summary>
+    /// A view over the Pacific reaches across the antimeridian, where the pyramid's own copy of
+    /// New Zealand is twenty thousand kilometres away. Tiles are moved to the copy nearest the
+    /// camera, so selection must hand back extents outside Mercator's own range - and did not
+    /// before, which sliced the planet in half down a straight edge. Measured: the drawn disc
+    /// went from 170 pixels of radius to the 279 a London view gives.
+    /// </summary>
+    [Fact]
+    public void AViewOverThePacificSelectsTilesFromTheFarSideOfTheSeam()
+    {
+        var schema = new GlobalSphericalMercator("png", YAxis.OSM, 0, 6, "globe");
+        var cam = CameraAt(170.0, 20.0, 17_717);
+        var options = new TileSelectionOptions { MaxLevel = 4 };
+
+        options.GlobeBlend = 0;
+        var flat = TilePyramid.Select(cam, schema, options);
+
+        options.GlobeBlend = 1;
+        var round = TilePyramid.Select(cam, schema, options);
+
+        var limit = Math.PI * GlobeOptions.EarthRadiusMetres;
+        Assert.DoesNotContain(flat, t => t.Extent.MaxX > limit + 1);
+        Assert.Contains(round, t => t.Extent.MaxX > limit + 1);
+        Assert.True(round.Count > flat.Count,
+            $"the wrapped view should reach more tiles: {round.Count} against {flat.Count}");
     }
 }

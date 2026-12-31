@@ -249,12 +249,31 @@ behind the limb rather than losing half the planet. `TileSelectionOptions.GlobeB
 **before** `SelectionKey.For` is taken, and is part of that key: resolution moves the blend by
 itself, but switching the globe off at a still camera does not move the resolution.
 
+**Moving the camera is not just moving the centre.** `Drag` goes through `MoveCentreNorth`,
+which holds `Resolution / UnitsPerMetre(CenterY)` while the blend is above zero. Without it a
+drag from a fit at 51.5 degrees north grew the drawn disc **61%** and dropped the blend from
+1.00 to 0.75 - the planet swelled and unrolled as the camera travelled. `ZoomAt` gives up its
+cursor anchor on the globe for a related reason: the anchor comes from `TryScreenToPlane`, so it
+is wrong once the ground is a sphere, and applying it would move `CenterY` and rescale the
+planet on every wheel click.
+
+**Tiles wrap at the antimeridian, and only on the globe.** `TilePyramid.NearestCopy` shifts each
+extent by a whole world to the copy nearest `CenterX`, after the schema test and before the
+footprint test, `Measure` and the draw rect. `GetGlobeCapPolygon` deliberately clamps y and not
+x: latitude genuinely stops at 85 degrees, longitude comes round. Centred on 170 degrees east the
+globe was sliced clean in half - drawn disc 170 pixels of radius against the 279 a London view
+gives, 18.6% of the frame against 30.2%.
+
+**No level cap is needed at globe zoom.** Measured over London with the whole planet in frame:
+`MaxLevel` 4, 5 and uncapped all select exactly **48 tiles**. Both sample buttons used to set 4
+and one of them never put it back, which left a city view at level 4 afterwards. Selection is
+already error-driven; leave it alone.
+
 **What has not been taught the globe.** Everything in `CameraGeometry` that converts between
-screen and map still intersects the flat plane, so the lat/long readout, `Clicked`, panning,
-zoom-about-cursor and the draw tool are all wrong once the blend is above zero - a pick needs
-ray-sphere, and inside the blend there is no closed form. The sky, markers, shapes and the
-Mapsui vector layer are drawn on the plane and will float beside the planet. Nothing wraps at
-the antimeridian, so a view across 180 degrees is cut rather than joined.
+screen and map still intersects the flat plane, so the lat/long readout, `Clicked`, `BuildingAt`
+and the draw tool are all wrong once the blend is above zero - a pick needs ray-sphere, and
+inside the blend there is no closed form. The sky, markers, shapes and the Mapsui vector layer
+are drawn on the plane and will float beside the planet.
 
 ### The trap this feature walked into three times
 

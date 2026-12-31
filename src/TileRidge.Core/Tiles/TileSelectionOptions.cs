@@ -48,5 +48,9 @@ public sealed class TileSelectionOptions
     /// every direction and the quad's corners stop short of the limb - so the visible cap is
     /// taken in as well and the two are hulled together. Zero leaves selection exactly as it was.
     /// </summary>
+    /// <para>Settable, but the engine writes it from <c>GlobeOptions</c> at the top of every
+    /// frame, so setting it on the engine's own options achieves nothing - set
+    /// <c>engine.Globe</c> instead. It is here, and public, because <see cref="TilePyramid.Select"/>
+    /// is public too and cannot select for a globe without being told there is one.</para>
     public double GlobeBlend { get; set; }
 }

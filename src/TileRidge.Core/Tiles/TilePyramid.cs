@@ -59,6 +59,17 @@ public static class TilePyramid
             // tilt, because the tilted footprint reaches well beyond the face-on view.
             if (camera.Bounds is { } limit
                 && !limit.Intersects(extent.MinX, extent.MinY, extent.MaxX, extent.MaxY)) return;
+            // Past this point the tile is placed, not merely identified. On the globe a view may
+            // straddle the antimeridian - the cap reaches right round it - and the pyramid's
+            // copy of New Zealand is twenty thousand kilometres from a camera over Fiji, so the
+            // footprint rejects it and half the planet is sliced off down a straight edge.
+            // Moving the extent a whole world sideways puts it where the camera is looking.
+            // Everything downstream reads the placed extent: the footprint test, the screen
+            // measurement, and the rectangle the tile is finally drawn in. The key does not
+            // move, so the same texture serves either copy, and no view can span a whole world,
+            // so at most one copy of a tile is ever wanted.
+            if (options.GlobeBlend > 0) extent = NearestCopy(extent, camera.CenterX);
+
             if (!footprint.IntersectsRect(extent.MinX, extent.MinY, extent.MaxX, extent.MaxY)) return;
 
             var (requiredRes, screenDist, anyVisible) = Measure(projector, camera.Width, camera.Height, camera.Resolution, extent);
@@ -140,6 +151,21 @@ public static class TilePyramid
         try { extent = TileTransform.TileToWorld(new TileRange(key.Col, key.Row), key.Level, schema); }
         catch { return false; }
         return true;
+    }
+
+    /// <summary>
+    /// The copy of a tile's extent nearest a longitude, a whole world either way.
+    ///
+    /// Web Mercator is periodic in x with a period of the equator's length, and the sphere is
+    /// periodic in longitude, so a tile at 179 degrees east and the same tile shifted a world
+    /// west are the same piece of ground seen from either side of the seam. The pyramid stores
+    /// only one of them.
+    /// </summary>
+    private static Extent NearestCopy(Extent e, double centreX)
+    {
+        const double world = 2 * Math.PI * 6378137.0;
+        var shift = Math.Round((centreX - (e.MinX + e.MaxX) * 0.5) / world) * world;
+        return shift == 0 ? e : new Extent(e.MinX + shift, e.MinY, e.MaxX + shift, e.MaxY);
     }
 
     private static bool Intersects(Extent a, Extent b)

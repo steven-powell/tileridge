@@ -4804,11 +4804,19 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     var predicted = height * 0.5 * Math.Tan(Math.Asin(Math.Clamp(globeRadius / dc, -1, 1)))
                     / Math.Tan(engine.Camera.FieldOfView * Math.PI / 360.0);
 
-    static (double Radius, double Aspect, double Corners) Disc(string path)
+    // The background colour has to come from a frame that has background in it. Read from the
+    // flat frame, where the map fills every pixel, "sky" was whatever tile happened to be in the
+    // corner - so the corners matched it trivially and the first check below could never pass.
+    static SKColor SpaceColour(string path)
+    {
+        using var bmp = SKBitmap.Decode(path);
+        return bmp is null ? SKColors.Black : bmp.GetPixel(2, 2);
+    }
+
+    static (double Radius, double Aspect, double Corners) Disc(string path, SKColor sky)
     {
         using var bmp = SKBitmap.Decode(path);
         if (bmp is null) return (0, 0, 1);
-        var sky = bmp.GetPixel(2, 2);
         bool Background(SKColor c) => Math.Abs(c.Red - sky.Red) < 12
                                    && Math.Abs(c.Green - sky.Green) < 12
                                    && Math.Abs(c.Blue - sky.Blue) < 12;
@@ -4831,14 +4839,15 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
         return (w / 2, h / w, corner / 4.0);
     }
 
-    var (flatRadius, _, flatCorners) = Disc(globeFlatPath);
-    var (onRadius, onAspect, onCorners) = Disc(globeOnPath);
+    var space = SpaceColour(globeOnPath);
+    var (_, _, flatCorners) = Disc(globeFlatPath, space);
+    var (onRadius, onAspect, onCorners) = Disc(globeOnPath, space);
 
     Console.WriteLine($"  predicted limb {predicted:F1}px   drawn {onRadius:F1}px   " +
                       $"aspect {onAspect:F3}   corners empty {onCorners:P0}");
 
     failures += Check("the flat map fills the frame when the globe is off",
-        flatCorners < 0.25, $"{flatCorners:P0} of the corners are empty, and none should be");
+        flatCorners == 0, $"{flatCorners:P0} of the corners are empty space, and none should be");
 
     failures += Check("the globe leaves the corners of the frame as empty space",
         onCorners == 1.0, $"{onCorners:P0} of the four corners are background");

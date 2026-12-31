@@ -1173,8 +1173,9 @@ public sealed class MapSamplePanel
             var radius = 6378137.0 * MercatorElevation.UnitsPerMetre(cam.CenterY);
             cam.Resolution = 2 * radius / (Math.Max(cam.Height, 1) * 0.8);
             cam.Pitch = 0;
-            // Deeper than this is a great many tiles for a planet that is 720 pixels across.
-            _map.Engine.TileOptions.MaxLevel = 4;
+            // No level cap. Selection is already driven by the error a tile would show, and
+            // measured over London it picks the same 48 tiles capped at 4, capped at 5 and
+            // uncapped - so a cap buys nothing and would have to be put back afterwards.
             _map.Engine.InvalidateNow();
         };
         panel.Add(globeCheck);

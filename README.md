@@ -149,25 +149,28 @@ which is 11.5 at the top of the pyramid, so a camera over Svalbard at a projecte
 is looking at a 1,400 km patch of the Arctic rather than at the planet.
 
 The tiles need no reprojection. A Web Mercator tile covers an exact box of longitude and
-latitude, which is what a quad on a sphere covers, so the pyramid wraps on unchanged. Cap the
-depth for a view of the whole world — `engine.TileOptions.MaxLevel = 4` is 1,365 tiles — and
-frame the planet with:
+latitude, which is what a quad on a sphere covers, so the pyramid wraps on unchanged — and
+selection needs no level cap, because it is already driven by the error a tile would show. To
+frame the planet:
 
 ```csharp
 var radius = 6378137.0 * MercatorElevation.UnitsPerMetre(engine.Camera.CenterY);
 engine.Camera.Resolution = 2 * radius / (engine.Camera.Height * 0.8);
-```
-
-Tilt it and the limb comes with it:
-
-```csharp
 engine.Camera.Projection = ProjectionMode.Perspective;
-engine.SetPitch(45);
+engine.SetPitch(45);          // and the limb comes with it
 ```
+
+Dragging works across the whole planet, including over the antimeridian, and holds the globe the
+size it was as the camera travels north. Wheel zoom goes about the centre of the view rather than
+the cursor while the globe is on.
 
 Drawn on all three backends, from one warp written twice; `VulkanCheck --globe` holds the two
 copies together. Mercator has no poles, so the sphere is left open above 85.051 degrees: a cap of
 0.19 percent of the surface, which shows as a small dark ellipse when a pole is in frame.
+
+Picking is still flat: the lat/long readout, `Clicked`, `BuildingAt` and the draw tool all
+intersect the ground plane, so they are wrong once the ground has curved. Markers, shapes and the
+Mapsui vector layer are drawn on the plane too, and will sit beside the planet rather than on it.
 
 ## Basemaps and overlays
 

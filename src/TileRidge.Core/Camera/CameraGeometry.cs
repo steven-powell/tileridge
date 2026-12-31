@@ -209,8 +209,12 @@ public static class CameraGeometry
 
         var minY = ToMercatorY(low);
         var maxY = ToMercatorY(high);
-        var minX = Math.Max(cam.CenterX - halfLon * r, -limit);
-        var maxX = Math.Min(cam.CenterX + halfLon * r, limit);
+        // Deliberately not clamped in x, where y is. Latitude genuinely stops at 85 degrees and
+        // there is no tile past it; longitude does not stop at 180, it comes round, and
+        // TilePyramid moves each tile to the copy nearest the camera. Clamping here cut the
+        // planet in half for any view centred on the Pacific.
+        var minX = cam.CenterX - halfLon * r;
+        var maxX = cam.CenterX + halfLon * r;
 
         return
         [

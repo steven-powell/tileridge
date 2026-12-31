@@ -140,11 +140,6 @@ internal static partial class Program
             var radius = 6378137.0 * TileRidge.Terrain.MercatorElevation.UnitsPerMetre(cam.CenterY);
             cam.Resolution = 2 * radius / (Math.Max(cam.Height, 1) * 0.8);
             cam.Pitch = 0;
-            engine.TileOptions.MaxLevel = 4;
-        }
-        else
-        {
-            engine.TileOptions.MaxLevel = null;
         }
         engine.InvalidateNow();
         return on;
