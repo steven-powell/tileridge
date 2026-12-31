@@ -68,9 +68,18 @@ public sealed class MapDataLayer
     public string? Description { get; set; }
 
     /// <summary>Whether this layer wants to be drawn at this scale.</summary>
+    /// <remarks>
+    /// A field built from numbers that has none yet is not ready, and saying so here is what
+    /// keeps it off the screen. The alternative - letting it be drawn and answering every tile
+    /// with nothing - poisons it: the loader reads a source that hands back nothing as a tile
+    /// that does not exist, records it as permanently absent, and never asks again. The field
+    /// then stays blank for the rest of the session however many forecasts arrive, which is
+    /// exactly what the render check caught.
+    /// </remarks>
     public bool WantsResolution(double groundMetresPerPixel)
         => Enabled
         && Source is not null
+        && (GridSource is null || GridSource.Grid is not null)
         && (MinResolution <= 0 || groundMetresPerPixel >= MinResolution)
         && (MaxResolution <= 0 || groundMetresPerPixel <= MaxResolution);
 

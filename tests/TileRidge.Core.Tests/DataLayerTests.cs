@@ -230,6 +230,32 @@ public class DataLayerTests
         Assert.False(layer.WantsResolution(5000));
     }
 
+    /// <summary>
+    /// A field built from numbers that has none yet is not ready to draw, and the engine has to
+    /// know that rather than drawing it and getting nothing.
+    ///
+    /// <para>The loader reads a source that hands back nothing as a tile that does not exist and
+    /// records it as permanently absent, so a field shown before its first forecast arrived
+    /// stayed blank for the rest of the session however many forecasts came after. That is the
+    /// order an application naturally writes - register, show, fetch - so it is the ordinary
+    /// case rather than an odd one.</para>
+    /// </summary>
+    [Fact]
+    public void AFieldWithNoNumbersYetIsNotReadyToDraw()
+    {
+        var layer = MapDataLayer.FromGrid("model", ColourRamp.CloudCover);
+        layer.Enabled = true;
+        Assert.False(layer.WantsResolution(5000), "a grid layer with no grid asked to be drawn");
+
+        layer.GridSource!.Grid = Ramp();
+        Assert.True(layer.WantsResolution(5000), "the numbers arrived and it still will not draw");
+
+        // And a layer whose tiles come from somewhere else is unaffected by any of that.
+        var tiles = MapDataLayer.FromTiles("server", new GridFieldSource("x", ColourRamp.CloudCover));
+        tiles.Enabled = true;
+        Assert.True(tiles.WantsResolution(5000));
+    }
+
     [Fact]
     public void ShowingOneLayerSwitchesTheOthersOff()
     {

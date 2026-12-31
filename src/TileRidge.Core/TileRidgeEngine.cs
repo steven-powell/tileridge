@@ -2187,6 +2187,11 @@ public sealed class TileRidgeEngine : IDisposable
         {
             _dataGeneration = grid.Generation;
             _data.RequestClear();
+            // The textures are only half of it. A tile the loader could not make from the old
+            // numbers is remembered as failed, and a failure outlives the tiles it was about -
+            // so without this the parts of a field that were missing once would stay missing
+            // however many times the numbers were replaced.
+            _data.Loader?.ClearFailures();
         }
     }
 
