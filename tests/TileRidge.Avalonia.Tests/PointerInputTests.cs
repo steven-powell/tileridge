@@ -121,6 +121,43 @@ public class PointerInputTests
     }
 
     /// <summary>
+    /// The way a person actually arrives at the globe: a right-drag on the flat map, which
+    /// leaves a bearing behind, and then the wheel. From there the turn must still spin the
+    /// planet and must not touch the bearing it arrived with - a version that put the rest of
+    /// each turn into a roll took the bearing from 37 to 164.6 in a minute of the idle spin.
+    /// </summary>
+    [AvaloniaFact]
+    public void ArrivingAtTheGlobeWithABearing_StillSpinsAndDoesNotRoll()
+    {
+        var (window, map) = Build();
+        map.Engine.Globe.Enabled = true;
+        map.Camera.MaxPitch = MapCamera.PitchCeiling;
+        map.Camera.Pitch = 55;
+
+        // A right-drag on the flat map, as anyone would: it tilts and it turns.
+        window.MouseDown(new Point(300, 400), MouseButton.Right);
+        window.MouseMove(new Point(540, 360));
+        window.MouseUp(new Point(540, 360), MouseButton.Right);
+        var bearing = map.Camera.Bearing;
+        var tilt = map.Camera.Pitch;
+        Assert.True(Math.Abs(bearing) > 30, $"the drag left no bearing to speak of: {bearing:F1}");
+
+        for (var i = 0; i < 40; i++) window.MouseWheel(new Point(400, 300), new Vector(0, -1));
+        Assert.Equal(1.0, map.Camera.GlobeBlend);
+        Assert.Equal(0.0, map.Camera.EffectivePitch);          // levelled
+        Assert.Equal(tilt, map.Camera.Pitch, 6);               // with the tilt kept
+
+        var x = map.Camera.CenterX;
+        window.MouseDown(new Point(300, 400), MouseButton.Right);
+        window.MouseMove(new Point(540, 400));
+        window.MouseUp(new Point(540, 400), MouseButton.Right);
+
+        Assert.Equal(bearing, map.Camera.Bearing, 9);          // the axis did not move
+        Assert.True(Math.Abs(map.Camera.CenterX - x) > 1, "the planet did not turn");
+        Assert.Equal(tilt, map.Camera.Pitch, 6);               // and the tilt is still waiting
+    }
+
+    /// <summary>
     /// The wheel is the control the levelling is actually felt through, so it is driven here
     /// through Avalonia's own input stack rather than by setting a resolution: the host's wheel
     /// calls <c>ZoomAt</c>, which changes the resolution and then re-casts the cursor inside the
