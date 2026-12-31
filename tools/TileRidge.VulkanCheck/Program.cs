@@ -1,5 +1,6 @@
 using TileRidge;
 using TileRidge.Camera;
+using TileRidge.Data;
 using TileRidge.Tiles;
 using TileRidge.Interop;
 using TileRidge.Terrain;
@@ -117,6 +118,11 @@ var water = args.Contains("--water");
 // section alone compares a round planet with a flat one and reads as a enormous difference
 // that is nothing but the feature being absent from the control.
 var globe = args.Contains("--globe");
+// A field of data over the ground: the fifth texture the tile shader samples, and the fifth
+// binding in a push descriptor set that has to be written in full on every draw. Invented here
+// rather than fetched, so the comparison cannot drift with the weather. Set inside Configure,
+// for the reason above.
+var dataField = args.Contains("--data");
 // How many textures a frame may upload. The default of eight is there so an arrival burst
 // cannot stall a frame; raising it says how much of a travelling frame that cap is costing,
 // which is the question a dedicated transfer queue would be answering.
@@ -166,6 +172,28 @@ void Configure(TileRidgeEngine engine)
                 manhattan.X + Math.Cos(a) * 400, manhattan.Y + Math.Sin(a) * 400,
                 $"pin{i}", (1f, 0.2f + i * 0.06f, 0.2f)));
         }
+    }
+    if (dataField)
+    {
+        // A step across the middle of the frame, so one half is painted and one is not: a field
+        // that covered everything would agree between the backends just as well if neither were
+        // drawing it. 0.49/0.51 rather than 0/1, so the turn is inside one pair of posts.
+        var ramp = new ColourRamp((0.49, 0.2f, 0.9f, 1f, 0.85f), (0.51, 0.2f, 0.9f, 1f, 0f));
+        var grid = new ValueGrid(-100, 30, 14.0, 20.0, 4, 2,
+            new double[] { 0, 0, 1, 1,
+                           0, 0, 1, 1 });
+        var layer = MapDataLayer.FromGrid("check", ramp, grid);
+        layer.Attribution = "a grid this check invented";
+        engine.DataLayers.Add(layer);
+        engine.DataLayers.Show("check");
+
+        var here = ToMercator(-79.0, 44.0);
+        engine.Camera.CenterX = here.X;
+        engine.Camera.CenterY = here.Y;
+        engine.Camera.Resolution = 3000;
+        engine.Camera.Pitch = 0;
+        engine.Camera.Projection = ProjectionMode.Perspective;
+        engine.TerrainOptions.Enabled = false;
     }
     if (globe)
     {
