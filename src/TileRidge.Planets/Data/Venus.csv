@@ -1,0 +1,1501 @@
+name,lon,lat,diameter_km,code,type
+Parga Chasmata,-105.0,-20.0,11000.0,CM,Chasma
+Aphrodite Terra,104.8,-5.8,10000.0,TA,Terra
+Lada Terra,20.0,-62.5,8615.0,TA,Terra
+Eistla Regio,21.5,10.5,8015.0,RE,Regio
+Guinevere Planitia,-35.0,21.9,7520.0,PL,Planitia
+Baltis Vallis,161.4,37.3,6000.0,VA,Vallis
+Ishtar Terra,27.5,70.4,5610.0,TA,Terra
+Ovda Regio,85.6,-2.8,5280.0,RE,Regio
+Ganiki Planitia,-158.0,40.0,5160.0,PL,Planitia
+Niobe Planitia,112.3,21.0,5008.0,PL,Planitia
+Aino Planitia,94.5,-40.5,4985.0,PL,Planitia
+Helen Planitia,-96.1,-51.7,4360.0,PL,Planitia
+Sudenitsa Tesserae,-90.0,33.0,4200.0,TE,Tessera
+Ulfrun Regio,-135.0,27.0,3954.0,RE,Regio
+Kawelu Planitia,-113.5,32.8,3910.0,PL,Planitia
+Bereghinya Planitia,23.6,28.6,3900.0,PL,Planitia
+Manatum Tessera,64.0,-4.0,3800.0,TE,Tessera
+Hinemoa Planitia,-95.0,5.0,3700.0,PL,Planitia
+Ganis Chasma,-171.0,18.0,3700.0,CM,Chasma
+Rusalka Planitia,170.0,3.0,3600.0,PL,Planitia
+Sedna Planitia,-19.3,42.7,3570.0,PL,Planitia
+Vedma Dorsa,159.0,42.0,3345.0,DO,Dorsum
+Atla Regio,-159.9,9.2,3200.0,RE,Regio
+Morrigan Linea,-49.0,-54.5,3200.0,LI,Linea
+Citlalpul Vallis,-173.0,-51.8,3160.0,VA,Vallis
+Hecate Chasma,-105.7,18.2,3145.0,CM,Chasma
+Artemis Chasma,138.5,-41.2,3087.0,CM,Chasma
+Fonueha Planitia,48.0,-44.0,3000.0,PL,Planitia
+Tahmina Planitia,80.0,-23.0,3000.0,PL,Planitia
+Leda Planitia,65.1,44.0,2890.0,PL,Planitia
+Beta Regio,-77.2,25.3,2869.0,RE,Regio
+Phoebe Regio,-77.2,-6.0,2852.0,RE,Regio
+Lavinia Planitia,-12.5,-47.3,2820.0,PL,Planitia
+Fortuna Tessera,45.1,69.9,2801.0,TE,Tessera
+Thetis Regio,129.9,-11.4,2801.0,RE,Regio
+Dzerassa Planitia,-65.0,-15.0,2800.0,PL,Planitia
+Undine Planitia,-57.0,13.0,2800.0,PL,Planitia
+Snegurochka Planitia,-32.0,86.6,2775.0,PL,Planitia
+Akhtamar Planitia,65.0,27.0,2700.0,PL,Planitia
+Laidamlulum Vallis,151.0,-73.0,2700.0,VA,Vallis
+Lowana Planitia,98.0,43.0,2700.0,PL,Planitia
+Artemis Corona,135.0,-35.0,2600.0,CR,Corona
+Haasttse baad Tessera,127.0,6.0,2600.0,TE,Tessera
+Llorona Planitia,145.0,18.0,2600.0,PL,Planitia
+Wawalag Planitia,-143.0,-30.0,2600.0,PL,Planitia
+Unelanuhi Dorsa,87.0,12.0,2600.0,DO,Dorsum
+Tinatin Planitia,16.0,-2.0,2500.0,PL,Planitia
+Louhi Planitia,120.5,80.5,2440.0,PL,Planitia
+Kalaipahoa Linea,-23.5,-60.5,2400.0,LI,Linea
+Lakshmi Planum,-20.7,68.6,2345.0,PM,Planum
+Tellus Tessera,76.8,42.6,2329.0,TE,Tessera
+Hyndla Regio,-65.5,22.5,2300.0,RE,Regio
+Dione Regio,-32.0,-31.5,2300.0,RE,Regio
+Tilli Hanum Planitia,120.0,54.0,2300.0,PL,Planitia
+Agrona Linea,-80.0,40.0,2300.0,LI,Linea
+Jokwa Linea,-150.0,-17.0,2200.0,LI,Linea
+Nuvakchin Dorsa,-148.0,-53.0,2200.0,DO,Dorsum
+Rokapi Dorsa,-138.0,-55.0,2200.0,DO,Dorsum
+Vellamo Planitia,149.1,45.4,2155.0,PL,Planitia
+Imapinua Planitia,142.0,-60.0,2100.0,PL,Planitia
+Kanykey Planitia,-10.0,-10.0,2100.0,PL,Planitia
+Laufey Regio,-45.0,7.0,2100.0,RE,Regio
+Navka Planitia,-42.4,-8.1,2100.0,PL,Planitia
+Nsomeka Planitia,-165.0,-53.0,2100.0,PL,Planitia
+Dali Chasma,167.0,-17.6,2077.0,CM,Chasma
+Atalanta Planitia,165.8,45.6,2050.0,PL,Planitia
+Iris Dorsa,-138.7,52.7,2050.0,DO,Dorsum
+Astkhik Planum,20.0,-45.0,2000.0,PM,Planum
+Devana Chasma,-76.5,22.0,2000.0,CM,Chasma
+Lemkechen Dorsa,68.5,18.5,2000.0,DO,Dorsum
+Vaidilute Rupes,22.0,-43.5,2000.0,RU,Rupes
+Zhibek Planitia,157.0,-40.0,2000.0,PL,Planitia
+Nephele Dorsa,138.8,39.7,1937.0,DO,Dorsum
+Audra Planitia,72.0,61.0,1900.0,PL,Planitia
+Kotsmanyako Dorsa,-118.0,-76.0,1900.0,DO,Dorsum
+Alpha Regio,0.3,-25.5,1897.0,RE,Regio
+Themis Regio,-75.8,-37.4,1811.0,RE,Regio
+Brynhild Fossae,18.0,-26.0,1800.0,FO,Fossa
+Athena Tessera,175.0,35.0,1800.0,TE,Tessera
+Khosedem Fossae,-57.0,-13.0,1800.0,FO,Fossa
+Karra mahte Fossae,-18.0,28.0,1800.0,FO,Fossa
+Laimdota Planitia,117.0,-58.0,1800.0,PL,Planitia
+Sinanevt Dorsa,171.0,66.5,1800.0,DO,Dorsum
+Hanwi Chasma,-113.0,10.5,1800.0,CM,Chasma
+Bell Regio,51.4,32.8,1778.0,RE,Regio
+Badb Linea,15.0,14.0,1750.0,LI,Linea
+Ahsonnutli Dorsa,-163.5,47.9,1708.0,DO,Dorsum
+Ikhwezi Vallis,147.8,16.0,1700.0,VA,Vallis
+Penthesilea Fossa,-146.0,-12.0,1700.0,FO,Fossa
+Vir ava Chasma,124.0,-16.5,1700.0,CM,Chasma
+Vinmara Planitia,-152.4,53.8,1635.0,PL,Planitia
+Imdr Regio,-148.0,-43.0,1611.0,RE,Regio
+Gegute Tessera,121.0,17.0,1600.0,TE,Tessera
+Cocomama Tessera,23.0,-62.0,1600.0,TE,Tessera
+Sogolon Planitia,107.0,8.0,1600.0,PL,Planitia
+Vejas mate Dorsa,-115.0,-70.5,1600.0,DO,Dorsum
+Lukelong Dorsa,178.8,73.3,1566.0,DO,Dorsum
+Rona Chasma,-72.0,2.5,1520.0,CM,Chasma
+Lauma Dorsa,-169.6,64.8,1517.0,DO,Dorsum
+Alma Merghen Planitia,100.0,-76.0,1500.0,PL,Planitia
+Chimon mana Tessera,-90.0,-3.0,1500.0,TE,Tessera
+Dsonkwa Regio,167.0,-53.0,1500.0,RE,Regio
+Kicheda Chasma,-147.0,-2.5,1500.0,CM,Chasma
+Mugazo Planitia,60.0,-69.0,1500.0,PL,Planitia
+Poludnitsa Dorsa,179.5,5.0,1500.0,DO,Dorsum
+Tinianavyt Dorsa,-121.0,-51.0,1500.0,DO,Dorsum
+Bathkol Tessera,-160.0,61.0,1485.0,TE,Tessera
+Etain Dorsa,-161.0,-45.0,1400.0,DO,Dorsum
+Senectus Tesserae,-68.0,50.0,1400.0,TE,Tessera
+Tushita Tesserae,54.0,-42.0,1400.0,TE,Tessera
+Saule Dorsa,-154.0,-58.0,1375.0,DO,Dorsum
+Dekla Tessera,71.8,57.4,1363.0,TE,Tessera
+Manzan Gurme Tesserae,-0.5,39.0,1354.0,TE,Tessera
+Veleda Linea,-147.0,-10.0,1350.0,LI,Linea
+Dziwica Chasma,-125.0,-16.5,1300.0,CM,Chasma
+Lahevhev Tesserae,-171.0,29.0,1300.0,TE,Tessera
+Metelitsa Dorsa,31.0,16.0,1300.0,DO,Dorsum
+Minu Anni Tessera,30.0,-20.0,1300.0,TE,Tessera
+Perunitsa Fossae,-53.0,-10.0,1300.0,FO,Fossa
+Xaratanga Chasma,70.0,-54.0,1300.0,CM,Chasma
+Xi Wang mu Tessera,62.0,-30.0,1300.0,TE,Tessera
+Vut Ami Fluctus,67.0,-38.0,1300.0,FL,Fluctus
+Zverine Chasma,-89.0,18.5,1300.0,CM,Chasma
+Shimti Tessera,97.7,31.9,1275.0,TE,Tessera
+Pandrosos Dorsa,-152.3,58.2,1254.0,DO,Dorsum
+Jyestha Tesserae,-16.59,65.05,1252.0,TE,Tessera
+Mylitta Fluctus,-4.5,-54.0,1250.0,FL,Fluctus
+Mortim Ekva Fluctus,-26.0,1.0,1250.0,FL,Fluctus
+Aditi Dorsa,-171.0,-30.0,1200.0,DO,Dorsum
+Aibarchin Planitia,25.0,-73.0,1200.0,PL,Planitia
+Barbale Dorsa,143.0,15.0,1200.0,DO,Dorsum
+Gunda Planitia,-93.0,-16.0,1200.0,PL,Planitia
+Kastiatsi Dorsa,-115.0,-53.0,1200.0,DO,Dorsum
+Kaiwan Fluctus,-2.0,-45.5,1200.0,FL,Fluctus
+Libuse Planitia,-70.0,60.0,1200.0,PL,Planitia
+Likho Tesserae,134.0,40.0,1200.0,TE,Tessera
+Nedolya Tesserae,-66.0,5.0,1200.0,TE,Tessera
+Nuptadi Planitia,-110.0,-73.0,1200.0,PL,Planitia
+Okipeta Dorsa,-120.0,67.5,1200.0,DO,Dorsum
+Pasom mana Tesserae,49.0,-33.0,1200.0,TE,Tessera
+Vasilisa Regio,-28.0,-11.0,1200.0,RE,Regio
+Vako nana Tesserae,40.0,27.0,1200.0,TE,Tessera
+Yalyane Dorsa,177.0,7.0,1200.0,DO,Dorsum
+Viriplaca Planum,112.0,-20.0,1200.0,PM,Planum
+Yuki Onne Tessera,-99.0,39.0,1200.0,TE,Tessera
+Asteria Regio,-92.5,21.6,1131.0,RE,Regio
+Nambi Dorsum,-147.0,-72.5,1125.0,DO,Dorsum
+Kuldurok Dorsa,61.0,-50.4,1100.0,DO,Dorsum
+Bolotnitsa Fluctus,160.0,50.0,1100.0,FL,Fluctus
+Dolya Tessera,-64.0,-8.0,1100.0,TE,Tessera
+Neringa Regio,-72.0,-65.0,1100.0,RE,Regio
+Laverna Dorsa,132.0,-50.0,1100.0,DO,Dorsum
+Husbishag Tesserae,101.0,-28.0,1100.0,TE,Tessera
+Hanghepiwi Chasma,18.0,-48.5,1100.0,CM,Chasma
+Tsovinar Dorsa,-106.0,-46.0,1100.0,DO,Dorsum
+Tkashi mapa Chasma,-154.0,13.0,1100.0,CM,Chasma
+Uottakh sulus Valles,-121.0,12.5,1100.0,VA,Vallis
+Zaryanitsa Dorsa,170.0,0.0,1100.0,DO,Dorsum
+Yumyn Udyr Dorsa,164.7,81.4,1086.0,DO,Dorsum
+Tezan Lineae,47.1,81.4,1079.0,LI,Linea
+Ananke Tessera,137.0,53.3,1060.0,TE,Tessera
+Heng o Corona,-5.0,2.0,1060.0,CR,Corona
+Akkruva Colles,115.5,46.1,1059.0,CO,Collis
+Meskhent Tessera,103.1,65.8,1056.0,TE,Tessera
+Zorile Dorsa,-21.6,39.9,1041.0,DO,Dorsum
+Ishkus Regio,-115.0,-61.0,1000.0,RE,Regio
+Dewi Ratih Chasma,-0.3,-6.5,1000.0,CM,Chasma
+Achek Dorsa,-130.0,-37.2,1000.0,DO,Dorsum
+Atanua Mons,-51.1,9.5,1000.0,MO,Mons
+Britomartis Chasma,130.0,-33.0,1000.0,CM,Chasma
+Chernava Colles,-24.5,-10.5,1000.0,CO,Collis
+Chondi Chasma,-130.0,-18.5,1000.0,CM,Chasma
+Kokomikeis Chasma,85.0,0.0,1000.0,CM,Chasma
+Kruchina Tesserae,27.0,36.0,1000.0,TE,Tessera
+Nuahine Tessera,157.0,-9.0,1000.0,TE,Tessera
+Tukwunag Dorsa,155.0,-69.0,1000.0,DO,Dorsum
+Snotra Tesserae,134.0,24.0,1000.0,TE,Tessera
+Tikoiwuti Dorsa,-135.0,56.0,1000.0,DO,Dorsum
+Var Mons,-43.8,1.2,1000.0,MO,Mons
+Surupa Dorsa,-151.0,71.7,981.0,DO,Dorsum
+Dudumitsa Dorsa,-2.0,-13.5,980.0,DO,Dorsum
+Szel-anya Lineae,81.3,79.4,975.0,LI,Linea
+Penardun Linea,-16.0,-54.0,975.0,LI,Linea
+Quilla Chasma,127.3,-23.7,973.0,CM,Chasma
+Laima Tessera,48.5,55.0,971.0,TE,Tessera
+Jutrzenka Vallis,155.8,27.0,970.0,VA,Vallis
+Ningyo Fluctus,-154.0,-5.5,970.0,FL,Fluctus
+Sigrun Fossae,18.0,50.5,970.0,FO,Fossa
+Tomem Dorsa,7.2,31.2,970.0,DO,Dorsum
+Argimpasa Fluctus,175.5,0.0,950.0,FL,Fluctus
+Ney Anki Fluctus,105.0,-37.0,950.0,FL,Fluctus
+Naatse elit Dorsa,-111.0,-66.0,950.0,DO,Dorsum
+Rabie Chasma,-93.0,-10.5,950.0,CM,Chasma
+Ragana Dorsa,-114.0,-69.0,950.0,DO,Dorsum
+Spidola Dorsa,-35.0,-73.5,950.0,DO,Dorsum
+T ien Hu Colles,15.1,30.7,947.0,CO,Collis
+Diana Chasma,154.8,-14.8,938.0,CM,Chasma
+Metis Mons,-107.0,71.0,920.0,MO,Mons
+Juno Chasma,111.1,-30.5,915.0,CM,Chasma
+Mardezh Ava Dorsa,68.6,32.4,906.0,DO,Dorsum
+Gendenwitha Vallis,-101.0,-63.0,900.0,VA,Vallis
+Amitolane Dorsa,-25.0,-77.0,900.0,DO,Dorsum
+Akewa Dorsa,-176.0,45.5,900.0,DO,Dorsum
+Juturna Fluctus,-10.0,-76.0,900.0,FL,Fluctus
+Ilaheva Fluctus,84.0,-42.5,900.0,FL,Fluctus
+Itoki Fluctus,-131.0,-6.0,900.0,FL,Fluctus
+Kallistos Vallis,21.5,-51.1,900.0,VA,Vallis
+Mamapacha Fluctus,-175.0,60.0,900.0,FL,Fluctus
+Mamitu Tesserae,44.0,22.0,900.0,TE,Tessera
+Nayunuwi Montes,83.0,2.0,900.0,MO,Mons
+Oddibjord Tessera,85.0,82.0,900.0,TE,Tessera
+Oilule Fluctus,79.0,-22.0,900.0,FL,Fluctus
+Syvne Fluctus,72.0,-36.0,900.0,FL,Fluctus
+Sogbo Dorsa,-123.0,-40.0,900.0,DO,Dorsum
+Yenkhoboy Fossae,7.0,-48.0,900.0,FO,Fossa
+Zewana Chasma,-148.0,9.0,900.0,CM,Chasma
+Thaukhud Linea,-128.0,-24.0,900.0,LI,Linea
+Frigg Dorsa,150.6,51.2,896.0,DO,Dorsum
+Kuanja Chasma,99.5,-12.0,890.0,CM,Chasma
+Nyx Mons,48.5,30.0,875.0,MO,Mons
+Dennitsa Dorsa,-154.1,85.6,872.0,DO,Dorsum
+Ausra Dorsa,25.3,49.4,859.0,DO,Dorsum
+Bellona Fossae,-137.9,38.0,855.0,FO,Fossa
+Kasogonaga Fluctus,-92.0,-18.0,850.0,FL,Fluctus
+Mena Colles,160.0,-52.5,850.0,CO,Collis
+Nambubi Fluctus,135.0,-61.0,850.0,FL,Fluctus
+Salus Tessera,48.5,-1.5,850.0,TE,Tessera
+Zisa Corona,-139.0,12.0,850.0,CR,Corona
+Zimcerla Dorsa,73.5,-47.5,850.0,DO,Dorsum
+Ralk umgu Chasma,106.0,-15.0,840.0,CM,Chasma
+Akna Montes,-41.8,68.9,830.0,MO,Mons
+Uorsar Rupes,-18.8,76.8,820.0,RU,Rupes
+Xulab Vallis,-174.0,-57.5,820.0,VA,Vallis
+Hera Dorsa,29.5,36.4,813.0,DO,Dorsum
+Danu Montes,-26.0,58.5,808.0,MO,Mons
+Bezlea Dorsa,36.5,30.4,807.0,DO,Dorsum
+Akuanda Dorsa,-128.0,63.5,800.0,DO,Dorsum
+Abe Mango Dorsa,-148.0,47.0,800.0,DO,Dorsum
+Gulaim Fossae,-31.0,-5.0,800.0,FO,Fossa
+Discordia Linea,-113.5,-58.0,800.0,LI,Linea
+Cavillaca Fluctus,-20.0,-72.0,800.0,FL,Fluctus
+Geyaguga Chasma,70.0,-56.5,800.0,CM,Chasma
+Lampedo Linea,-67.0,62.2,800.0,LI,Linea
+Lesavka Chasma,-145.0,-0.8,800.0,CM,Chasma
+Lhamo Tessera,15.0,-51.0,800.0,TE,Tessera
+Nike Fossae,-20.0,-59.5,800.0,FO,Fossa
+Natami Dorsa,-102.0,-71.5,800.0,DO,Dorsum
+Shishimora Dorsa,-63.0,37.0,800.0,DO,Dorsum
+Tsunghi Fluctus,130.0,-67.0,800.0,FL,Fluctus
+Tan yondozo Vallis,87.0,-41.5,800.0,VA,Vallis
+Turan Planum,116.5,-13.0,800.0,PM,Planum
+Uni Dorsa,114.3,33.7,800.0,DO,Dorsum
+Maxwell Montes,3.3,65.2,797.0,MO,Mons
+Vesta Rupes,-36.1,58.3,788.0,RU,Rupes
+Virilis Tesserae,-120.3,56.1,782.0,TE,Tessera
+Quetzalpetlatl Corona,-3.0,-68.0,780.0,CR,Corona
+Darago Fluctus,-46.5,-11.5,775.0,FL,Fluctus
+Menkerot Dorsa,-8.5,-20.0,770.0,DO,Dorsum
+Varma Ava Dorsa,-91.2,62.3,767.0,DO,Dorsum
+Allat Dorsa,70.0,60.0,750.0,DO,Dorsum
+Adrasthea Tesserae,55.0,30.0,750.0,TE,Tessera
+Praurime Fluctus,154.0,16.0,750.0,FL,Fluctus
+Tuli Mons,-45.4,13.3,750.0,MO,Mons
+Kottravey Chasma,77.9,30.5,744.0,CM,Chasma
+Vires Akka Chasma,-18.4,75.6,742.0,CM,Chasma
+Heng o Chasma,-4.5,6.6,734.0,CM,Chasma
+Naguchitsa Fossae,159.3,-35.6,730.0,FO,Fossa
+Alkonost Dorsa,-19.0,-5.0,730.0,DO,Dorsum
+Fornax Rupes,-158.9,30.3,729.0,RU,Rupes
+Daura Chasma,53.8,73.8,729.0,CM,Chasma
+Aranyani Chasma,74.4,69.3,718.0,CM,Chasma
+Arianrod Fossae,-120.1,37.0,715.0,FO,Fossa
+Bennu Vallis,-18.8,1.3,710.0,VA,Vallis
+Ahsabkab Vallis,79.0,-24.0,700.0,VA,Vallis
+Gbadu Tessera,38.0,-1.0,700.0,TE,Tessera
+Atahensik Corona,170.0,-19.0,700.0,CR,Corona
+Breksta Linea,-56.0,35.9,700.0,LI,Linea
+Hanekasa Fossae,148.5,29.0,700.0,FO,Fossa
+Koidutaht Vallis,130.0,-76.5,700.0,VA,Vallis
+Kumsong Vallis,152.5,-59.0,700.0,VA,Vallis
+Narundi Fossae,-31.0,-66.5,700.0,FO,Fossa
+Ninmah Corona,49.0,16.5,700.0,CR,Corona
+Norna Tesserae,-97.0,-50.0,700.0,TE,Tessera
+Rafara Fluctus,159.0,-65.0,700.0,FL,Fluctus
+Sirona Dorsa,-166.5,-43.5,700.0,DO,Dorsum
+Sobra Fluctus,-112.0,6.0,700.0,FL,Fluctus
+Sui ur Linea,-100.0,-61.0,700.0,LI,Linea
+Uilata Fluctus,-46.0,17.0,700.0,FL,Fluctus
+Utrenitsa Vallis,-80.0,55.0,700.0,VA,Vallis
+Uzume Fluctus,-139.7,28.6,700.0,FL,Fluctus
+Vetsorgo Dorsum,163.0,-6.5,700.0,DO,Dorsum
+Enyo Fossae,-9.0,-62.0,700.0,FO,Fossa
+Lasdona Chasma,36.8,69.3,697.0,CM,Chasma
+Dyan Mu Dorsa,31.9,78.2,687.0,DO,Dorsum
+Ut Rupes,-38.1,55.3,676.0,RU,Rupes
+Ceres Corona,151.5,-16.0,675.0,CR,Corona
+Poloznitsa Corona,-58.0,0.5,675.0,CR,Corona
+Lachesis Tessera,-59.9,44.4,664.0,TE,Tessera
+Morongo Valles,111.4,-20.0,660.0,VA,Vallis
+Kutue Tessera,108.8,39.5,653.0,TE,Tessera
+Olapa Chasma,-151.5,-42.0,650.0,CM,Chasma
+Dylacha Dorsa,76.0,-19.0,650.0,DO,Dorsum
+Jana Chasma,117.9,-12.2,650.0,CM,Chasma
+Nortia Tesserae,160.0,-49.0,650.0,TE,Tessera
+Pulugu Dorsa,-135.0,-65.0,650.0,DO,Dorsum
+Siksaup Dorsa,-132.0,-73.0,650.0,DO,Dorsum
+Dunne Musun Corona,85.0,-60.0,630.0,CR,Corona
+Merisa Fluctus,9.0,20.5,630.0,FL,Fluctus
+Ben Dorsa,-75.9,71.2,628.0,DO,Dorsum
+Chih Nu Dorsum,-165.0,-73.0,625.0,DO,Dorsum
+Vakarine Vallis,-23.6,5.0,625.0,VA,Vallis
+Arubani Fluctus,132.0,-55.0,620.0,FL,Fluctus
+Fea Fossae,-136.0,27.5,620.0,FO,Fossa
+Misne Chasma,-43.5,78.3,610.0,CM,Chasma
+Vesper Vallis,180.0,-59.3,610.0,VA,Vallis
+Dodola Dorsa,-87.4,46.8,607.0,DO,Dorsum
+Medeina Chasma,89.3,46.2,606.0,CM,Chasma
+Urkuk Dorsa,-40.0,-12.0,600.0,DO,Dorsum
+Beiwe Corona,-53.5,52.6,600.0,CR,Corona
+Atete Corona,-116.5,-16.0,600.0,CR,Corona
+Austrina Vallis,177.0,-49.5,600.0,VA,Vallis
+Ekhe Burkhan Corona,40.0,-50.0,600.0,CR,Corona
+Bagbartu Mons,-81.0,65.5,600.0,MO,Mons
+Biliku Dorsa,138.0,-47.0,600.0,DO,Dorsum
+Eriu Fluctus,-3.0,-37.0,600.0,FL,Fluctus
+Gamsilg Chasma,64.0,-46.0,600.0,CM,Chasma
+Hikuleo Fluctus,-152.0,52.5,600.0,FL,Fluctus
+Kumanyefie Vallis,-25.0,-80.5,600.0,VA,Vallis
+Maram Corona,-138.5,-7.5,600.0,CR,Corona
+Magura Fossae,-27.5,-12.0,600.0,FO,Fossa
+Naran Dorsa,-122.0,-54.0,600.0,DO,Dorsum
+Polik mana Mons,-96.0,24.5,600.0,MO,Mons
+Tellervo Chasma,125.0,-60.0,600.0,CM,Chasma
+Tsects Chasma,35.0,-61.6,600.0,CM,Chasma
+Verpeja Tesserae,160.0,-58.0,600.0,TE,Tessera
+Yolkai Estsan Mons,-166.0,17.0,600.0,MO,Mons
+Iyele Dorsa,-81.3,50.0,595.0,DO,Dorsum
+Sholpan Vallis,150.0,-63.9,590.0,VA,Vallis
+Kamari Dorsa,55.8,59.2,589.0,DO,Dorsum
+Hestia Rupes,71.1,6.0,588.0,RU,Rupes
+Hemera Dorsa,-116.6,51.0,587.0,DO,Dorsum
+Kozhla Ava Chasma,50.6,56.2,581.0,CM,Chasma
+Baba Jaga Chasma,49.5,53.2,580.0,CM,Chasma
+Freyja Montes,-26.2,74.1,579.0,MO,Mons
+Calakomana Corona,43.5,6.5,575.0,CR,Corona
+Tyche Tessera,14.5,-44.0,575.0,TE,Tessera
+Felesta Fossae,46.5,34.5,570.0,FO,Fossa
+Demeter Corona,-65.2,53.9,560.0,CR,Corona
+Namjyalma Fossae,2.7,2.5,560.0,FO,Fossa
+Cauteovan Corona,142.9,31.5,553.0,CR,Corona
+Poranica Valles,178.5,-21.0,550.0,VA,Vallis
+Ambar ona Corona,82.5,-70.0,550.0,CR,Corona
+Anpao Dorsa,-153.0,62.0,550.0,DO,Dorsum
+Apisuahts Vallis,17.0,-66.5,550.0,VA,Vallis
+Boszorkany Dorsa,105.0,-19.5,550.0,DO,Dorsum
+Charykh Keyok Dorsa,-75.0,54.5,550.0,DO,Dorsum
+Kimtinh Vallis,67.0,-46.5,550.0,VA,Vallis
+Marzyana Corona,67.5,-53.0,550.0,CR,Corona
+Nichka Dorsa,-6.0,-10.0,550.0,DO,Dorsum
+Oshumare Dorsa,79.0,-58.5,550.0,DO,Dorsum
+Tie Fluctus,159.0,21.0,550.0,FL,Fluctus
+Ubastet Fluctus,27.0,-48.0,550.0,FL,Fluctus
+Yuzut Arkh Fossae,-136.0,48.0,550.0,FO,Fossa
+Molpe Colles,-168.0,76.0,548.0,CO,Collis
+Isong Corona,49.2,12.0,540.0,CR,Corona
+Manto Fossae,64.9,63.6,536.0,FO,Fossa
+Dotetem Fluctus,177.5,-6.0,530.0,FL,Fluctus
+Latona Chasma,-92.5,26.0,530.0,CM,Chasma
+Zemina Corona,-174.0,-11.7,530.0,CR,Corona
+Taranga Corona,-108.5,16.5,525.0,CR,Corona
+Nabuzana Corona,47.0,-8.5,525.0,CR,Corona
+Anala Mons,14.1,11.0,525.0,MO,Mons
+Irnini Mons,16.0,14.6,525.0,MO,Mons
+Lengdin Corona,-137.0,2.5,525.0,CR,Corona
+Mukylchin Corona,46.0,-12.5,525.0,CR,Corona
+Ta urua Vallis,-112.5,-80.2,525.0,VA,Vallis
+Tuulikki Mons,-85.3,10.3,520.0,MO,Mons
+Vaiva Dorsum,-156.0,-53.2,520.0,DO,Dorsum
+Semuni Dorsa,8.0,75.9,514.0,DO,Dorsum
+Ilbis Fossae,-105.4,71.9,512.0,FO,Fossa
+Ozza Mons,-159.0,4.5,507.0,MO,Mons
+Mezas Mate Chasma,50.7,51.0,506.0,CM,Chasma
+Istustaya Tesserae,42.23,-8.76,505.0,TE,Tessera
+Kaygus Chasmata,52.1,49.6,503.0,CM,Chasma
+Ix Chel Chasma,73.4,-10.0,503.0,CM,Chasma
+Sopdet Tesserae,-117.0,-45.0,500.0,TE,Tessera
+Clidna Tessera,29.0,-42.0,500.0,TE,Tessera
+Bayara Vallis,16.5,45.6,500.0,VA,Vallis
+Ardwinna Chasma,-163.0,21.0,500.0,CM,Chasma
+Albasty Fossae,-23.5,-9.0,500.0,FO,Fossa
+Alpan Fluctus,-11.0,-7.5,500.0,FL,Fluctus
+Asherat Colles,162.0,12.0,500.0,CO,Collis
+Eithinoha Corona,7.5,-57.0,500.0,CR,Corona
+Nahas tsan Mons,-155.0,14.0,500.0,MO,Mons
+Nahid Valles,171.0,-55.1,500.0,VA,Vallis
+Copia Corona,75.5,-42.5,500.0,CR,Corona
+Cybele Corona,20.7,-7.5,500.0,CR,Corona
+Faravari Mons,-51.0,-43.5,500.0,MO,Mons
+Lilwani Corona,-88.5,-29.5,500.0,CR,Corona
+Ngyandu Vallis,12.0,-62.0,500.0,VA,Vallis
+Kadlu Dorsa,-172.0,-69.5,500.0,DO,Dorsum
+Iweridd Corona,-50.0,-21.0,500.0,CR,Corona
+Iseghey Mons,171.0,9.0,500.0,MO,Mons
+Latmikaik Corona,123.0,-64.0,500.0,CR,Corona
+Lumo Dorsa,149.0,24.5,500.0,DO,Dorsum
+Lusaber Vallis,164.0,-47.5,500.0,VA,Vallis
+Ongwuti Mons,-165.5,-2.0,500.0,MO,Mons
+Perchta Corona,-125.5,17.0,500.0,CR,Corona
+Pinga Chasma,-73.0,-20.0,500.0,CM,Chasma
+Shiwanokia Corona,-80.2,-42.0,500.0,CR,Corona
+Sakwap mana Mons,-140.5,35.0,500.0,MO,Mons
+Sunna Dorsa,134.0,-53.0,500.0,DO,Dorsum
+Tacoma Corona,-72.0,-37.0,500.0,CR,Corona
+Sudice Tessera,112.0,-37.0,500.0,TE,Tessera
+Tawera Vallis,67.5,-11.6,500.0,VA,Vallis
+Uretsete Mons,-99.0,-12.0,500.0,MO,Mons
+Turgmam Fluctus,-140.0,56.0,500.0,FL,Fluctus
+Urutonga Colles,154.0,10.0,500.0,CO,Collis
+Uti Hiata Mons,69.0,16.0,500.0,MO,Mons
+Virtus Linea,21.0,12.0,500.0,LI,Linea
+Wala Dorsa,62.0,-17.0,500.0,DO,Dorsum
+Yunya mana Mons,-75.0,-18.0,500.0,MO,Mons
+Strenia Fluctus,-110.0,41.0,490.0,FL,Fluctus
+Nokomis Montes,-171.0,20.0,486.0,MO,Mons
+Henwen Fluctus,179.9,-20.5,485.0,FL,Fluctus
+Omosi Mama Corona,-54.0,64.5,480.0,CR,Corona
+Oya Dorsa,157.5,21.5,480.0,DO,Dorsum
+Sige Dorsa,106.9,31.2,478.0,DO,Dorsum
+Nightingale Corona,129.5,63.6,471.0,CR,Corona
+Kov Ava Chasma,21.8,-58.8,470.0,CM,Chasma
+Atropos Tessera,-56.0,71.5,469.0,TE,Tessera
+Mots Chasma,56.1,51.9,464.0,CM,Chasma
+Fulgora Dorsa,-18.0,78.5,463.0,DO,Dorsum
+Bachue Corona,-98.6,73.3,463.0,CR,Corona
+Mbokomu Mons,-144.8,-15.1,460.0,MO,Mons
+Lalohonua Corona,-109.5,-24.0,460.0,CR,Corona
+Meni Tessera,77.9,48.1,454.0,TE,Tessera
+Bibi Patma Corona,-58.0,-47.0,450.0,CR,Corona
+Aida Wedo Dorsa,-146.0,73.0,450.0,DO,Dorsum
+Artio Chasma,39.0,-35.5,450.0,CM,Chasma
+Aruru Corona,-98.0,9.0,450.0,CR,Corona
+Naijok Fossae,-23.0,-70.2,450.0,FO,Fossa
+Chuginadak Mons,-114.0,-38.0,450.0,MO,Mons
+Javine Corona,-108.8,-5.5,450.0,CR,Corona
+Hoku ao Vallis,166.5,28.0,450.0,VA,Vallis
+Kaltash Corona,75.0,0.5,450.0,CR,Corona
+Mertseger Mons,-89.7,-38.1,450.0,MO,Mons
+Mielikki Mons,-79.5,-27.8,450.0,MO,Mons
+Nang byon Chasma,-43.5,4.0,450.0,CM,Chasma
+Norwan Dorsa,163.0,65.0,450.0,DO,Dorsum
+Rzhanitsa Corona,-145.4,-17.6,450.0,CR,Corona
+Saga Vallis,-19.4,76.1,450.0,VA,Vallis
+Ustrecha Tesserae,-95.0,-43.0,450.0,TE,Tessera
+Zirka Tessera,-60.0,33.0,450.0,TE,Tessera
+Rananeida Corona,-96.5,62.6,448.0,CR,Corona
+Vacuna Corona,96.0,60.4,448.0,CR,Corona
+Salme Dorsa,25.2,58.0,447.0,DO,Dorsum
+Pavlova Corona,40.0,14.5,440.0,CR,Corona
+Seo Ne Chasma,26.0,-63.5,430.0,CM,Chasma
+Sinann Vallis,-90.0,-49.0,425.0,VA,Vallis
+Arev Dorsa,-144.0,-52.0,420.0,DO,Dorsum
+Dilbat Vallis,-176.0,-55.0,420.0,VA,Vallis
+Ma Corona,57.0,-22.5,420.0,CR,Corona
+Jurate Colles,153.5,56.8,418.0,CO,Collis
+Hina Chasma,20.0,63.7,415.0,CM,Chasma
+Earhart Corona,136.2,70.1,414.0,CR,Corona
+Ushas Mons,-35.4,-24.3,413.0,MO,Mons
+Shyv Amashe Corona,63.0,-57.0,410.0,CR,Corona
+Sonmunde Fluctus,120.0,-60.0,400.0,FL,Fluctus
+Nekhebet Fluctus,35.0,0.0,400.0,FL,Fluctus
+Fetu ao Vallis,-105.3,-61.0,400.0,VA,Vallis
+Asiaq Dorsa,55.0,-53.0,400.0,DO,Dorsum
+Beyla Corona,15.5,26.5,400.0,CR,Corona
+Banumbirr Vallis,4.0,-7.0,400.0,VA,Vallis
+Nahete Colles,-119.0,38.0,400.0,CO,Collis
+Chasca Vallis,-1.0,-52.8,400.0,VA,Vallis
+Dou Mu Tesserae,-116.0,-60.0,400.0,TE,Tessera
+Fatua Corona,17.7,-16.3,400.0,CR,Corona
+Gaia Corona,21.5,6.0,400.0,CR,Corona
+Koti Fluctus,-42.0,12.5,400.0,FL,Fluctus
+Kamadhenu Corona,136.5,21.0,400.0,CR,Corona
+Kokyanwuti Mons,-148.0,35.5,400.0,MO,Mons
+Lanig Mons,91.0,-68.5,400.0,MO,Mons
+Mago Halmi Tesserae,157.0,70.0,400.0,TE,Tessera
+Ojuz Dorsa,37.0,6.0,400.0,DO,Dorsum
+Okhin Tengri Corona,40.0,-70.5,400.0,CR,Corona
+Otygen Corona,30.5,-57.0,400.0,CR,Corona
+Reitia Chasma,100.0,-51.5,400.0,CM,Chasma
+Ran Colles,163.0,1.0,400.0,CO,Collis
+Spandarmat Mons,-105.0,-16.5,400.0,MO,Mons
+Ruad Colles,118.0,-68.0,400.0,CO,Collis
+Tai pe Valles,156.5,11.0,400.0,VA,Vallis
+Tonatzin Corona,164.0,-53.0,400.0,CR,Corona
+Tamfana Corona,6.0,-36.3,400.0,CR,Corona
+Tamiyo Corona,-61.5,-36.0,400.0,CR,Corona
+Triglava Corona,95.0,-53.5,400.0,CR,Corona
+Umaga Valles,152.0,-49.0,400.0,VA,Vallis
+Unuk Dorsa,-8.5,-4.5,400.0,DO,Dorsum
+Maat Mons,-165.4,0.5,395.0,MO,Mons
+Ymoja Vallis,-155.2,-71.6,390.0,VA,Vallis
+Azham Corona,-107.3,66.4,380.0,CR,Corona
+Nalwanga Corona,-113.0,48.7,380.0,CR,Corona
+Chuku Corona,-94.5,-23.5,380.0,CR,Corona
+Itzpapalotl Tessera,-42.4,75.7,380.0,TE,Tessera
+Haumea Corona,21.8,54.0,375.0,CR,Corona
+Heloha Fluctus,-16.0,77.0,375.0,FL,Fluctus
+Abeona Mons,-86.9,-44.8,375.0,MO,Mons
+Eingana Corona,-10.0,5.0,375.0,CR,Corona
+Kinsei Vallis,140.2,13.8,375.0,VA,Vallis
+Oanuava Coronae,-104.5,-32.5,375.0,CR,Corona
+Semiramus Corona,-67.0,-37.0,375.0,CR,Corona
+Prthivi Corona,-111.5,10.8,375.0,CR,Corona
+Nefertiti Corona,48.2,35.9,371.0,CR,Corona
+Demvamvit Corona,38.0,-65.5,370.0,CR,Corona
+Mafdet Tessera,38.5,9.2,370.0,TE,Tessera
+Sarykyz Linea,-160.0,-77.3,370.0,LI,Linea
+Ugatame Corona,-105.0,-76.5,370.0,CR,Corona
+Umay ene Corona,50.5,-27.5,370.0,CR,Corona
+Auska Dorsum,-2.2,59.9,361.0,DO,Dorsum
+Moira Tessera,-49.5,58.7,361.0,TE,Tessera
+Urash Corona,-78.0,43.2,360.0,CR,Corona
+Atargatis Corona,8.6,-8.0,360.0,CR,Corona
+Feronia Corona,-78.3,68.0,360.0,CR,Corona
+Valkyrie Fossae,7.0,58.2,357.0,FO,Fossa
+Nemesis Tesserae,-179.0,40.0,355.0,TE,Tessera
+Bau Corona,-100.7,52.8,355.0,CR,Corona
+Inanna Corona,35.9,-37.0,350.0,CR,Corona
+Medb Fluctus,127.0,-56.0,350.0,FL,Fluctus
+Kono Mons,-92.0,19.5,350.0,MO,Mons
+Nepthys Mons,-42.5,-33.0,350.0,MO,Mons
+Beruth Corona,-126.5,-19.0,350.0,CR,Corona
+Aramaiti Corona,82.0,-26.3,350.0,CR,Corona
+Anuket Vallis,8.0,66.7,350.0,VA,Vallis
+Nepra Vallis,24.2,1.4,350.0,VA,Vallis
+Colijnsplaat Corona,151.0,-32.0,350.0,CR,Corona
+Enekeler Corona,-96.0,-46.0,350.0,CR,Corona
+Humai Tessera,-110.0,-53.0,350.0,TE,Tessera
+Gabie Rupes,109.9,67.5,350.0,RU,Rupes
+Kaapaau Fluctus,-179.0,-66.5,350.0,FL,Fluctus
+Kunkubey Fluctus,-153.0,-50.0,350.0,FL,Fluctus
+Libera Corona,24.0,12.5,350.0,CR,Corona
+Nazit Mons,-120.0,22.5,350.0,MO,Mons
+Nuliayoq Colles,-136.0,48.0,350.0,CO,Collis
+Sutkatyn Chasmata,11.0,-64.0,350.0,CM,Chasma
+Sith Corona,176.5,-10.2,350.0,CR,Corona
+Tusholi Corona,101.2,69.5,350.0,CR,Corona
+Varz Chasma,27.0,71.3,346.0,CM,Chasma
+Nehalennia Corona,10.0,14.0,345.0,CR,Corona
+Innini Mons,-31.5,-34.6,339.0,MO,Mons
+Hathor Mons,-35.3,-38.7,333.0,MO,Mons
+May Enensi Corona,68.0,-42.5,330.0,CR,Corona
+Chanum Coronae,-114.5,-29.2,330.0,CR,Corona
+Eve Corona,-0.2,-32.0,330.0,CR,Corona
+Thermuthis Corona,33.0,-8.0,330.0,CR,Corona
+Erigone Corona,-76.0,-34.5,325.0,CR,Corona
+Kali Mons,29.2,9.4,325.0,MO,Mons
+Anahit Corona,-82.7,77.1,324.0,CR,Corona
+Branwen Corona,35.0,27.0,320.0,CR,Corona
+Didilia Corona,38.0,19.0,320.0,CR,Corona
+Ereshkigal Corona,84.5,21.0,320.0,CR,Corona
+Juksakka Corona,44.5,-19.5,320.0,CR,Corona
+Khalanasy Vallis,168.5,-51.0,320.0,VA,Vallis
+Nantosuelta Vallis,-167.0,-61.9,320.0,VA,Vallis
+Pani Corona,-128.5,19.9,320.0,CR,Corona
+Venilia Mons,-121.2,32.7,320.0,MO,Mons
+Morana Chasma,24.6,68.9,317.0,CM,Chasma
+Pomona Corona,-60.6,79.3,315.0,CR,Corona
+Zamin Corona,-101.7,31.5,315.0,CR,Corona
+Melia Mons,119.3,62.8,311.0,MO,Mons
+Benten Corona,-20.0,16.0,310.0,CR,Corona
+Kuan Yin Corona,10.0,-4.3,310.0,CR,Corona
+Ovda Fluctus,95.5,-6.1,310.0,FL,Fluctus
+Ts an Nu Mons,-87.1,-27.2,310.0,MO,Mons
+Nepret Corona,6.8,52.7,303.0,CR,Corona
+Tepev Mons,44.3,29.0,301.0,MO,Mons
+Veden Ema Vallis,141.0,-15.0,300.0,VA,Vallis
+Matlalcue Vallis,167.5,-33.0,300.0,VA,Vallis
+Belet Ili Corona,20.0,6.0,300.0,CR,Corona
+Iang Mdiye Corona,86.0,-47.0,300.0,CR,Corona
+Aikhylu Chasma,-68.0,32.0,300.0,CM,Chasma
+Ajina Fossae,-102.0,-45.0,300.0,FO,Fossa
+Ama Corona,-81.8,-45.7,300.0,CR,Corona
+Annapurna Corona,152.0,-35.5,300.0,CR,Corona
+Ashnan Corona,-3.0,50.2,300.0,CR,Corona
+Blathnat Corona,-66.2,35.0,300.0,CR,Corona
+Gefjun Corona,98.5,-33.5,300.0,CR,Corona
+Boann Corona,136.5,27.0,300.0,CR,Corona
+Djabran Fluctus,-177.0,-43.5,300.0,FL,Fluctus
+Disani Corona,57.5,2.7,300.0,CR,Corona
+Deohako Corona,118.0,-67.5,300.0,CR,Corona
+Erzulie Mons,8.0,-68.0,300.0,MO,Mons
+Fand Mons,158.0,7.0,300.0,MO,Mons
+Giltine Tesserae,-110.0,-39.0,300.0,TE,Tessera
+Ilyana Corona,65.0,-69.5,300.0,CR,Corona
+Ki Corona,-132.2,43.2,300.0,CR,Corona
+Inari Corona,120.3,-18.0,300.0,CR,Corona
+Kalm Dorsa,-51.0,18.0,300.0,DO,Dorsum
+Kamui Huci Corona,-37.5,-63.5,300.0,CR,Corona
+Krumine Corona,-98.5,-5.0,300.0,CR,Corona
+Magu Tessera,-55.0,-52.0,300.0,TE,Tessera
+Ludjatako Corona,-109.5,-12.5,300.0,CR,Corona
+Maa Ema Corona,102.5,40.8,300.0,CR,Corona
+Mama Allpa Corona,31.0,-27.0,300.0,CR,Corona
+Mem Loimis Mons,-151.0,9.5,300.0,MO,Mons
+Miralaidji Corona,163.8,-14.0,300.0,CR,Corona
+Nissaba Corona,-4.5,25.5,300.0,CR,Corona
+Obiemi Corona,-83.4,-31.9,300.0,CR,Corona
+Pazar ana Corona,-145.2,-3.2,300.0,CR,Corona
+Odzerchen Dorsa,152.0,-72.0,300.0,DO,Dorsum
+Pahto Mons,114.5,-64.5,300.0,MO,Mons
+Rigatona Corona,-81.5,-33.5,300.0,CR,Corona
+Rosmerta Corona,124.5,0.0,300.0,CR,Corona
+Sezibwa Vallis,37.0,-44.0,300.0,VA,Vallis
+Selu Corona,6.0,-42.5,300.0,CR,Corona
+Saykal Fossae,139.0,73.0,300.0,FO,Fossa
+Sinlaku Corona,-99.7,17.3,300.0,CR,Corona
+Toci Tholus,-4.9,29.5,300.0,TH,Tholus
+Su Anasy Corona,39.0,-78.0,300.0,CR,Corona
+Ukemochi Corona,-63.9,-39.0,300.0,CR,Corona
+Toyo uke Corona,41.5,-62.5,300.0,CR,Corona
+Whatitiri Corona,140.0,-83.0,300.0,CR,Corona
+Ulgen ekhe Coronae,-136.0,-14.2,300.0,CR,Corona
+Xilonen Corona,-39.0,51.0,300.0,CR,Corona
+Vishera Vallis,161.6,-33.1,300.0,VA,Vallis
+Onatah Corona,5.5,49.0,298.0,CR,Corona
+Mawu Corona,-118.7,31.7,295.0,CR,Corona
+Fakahotu Corona,106.4,59.1,290.0,CR,Corona
+Tunehakwe Corona,-56.4,-33.4,290.0,CR,Corona
+Zipaltonal Fluctus,-108.7,37.7,290.0,FL,Fluctus
+Clotho Tessera,-25.1,56.4,289.0,TE,Tessera
+Khabuchi Corona,173.0,-11.0,285.0,CR,Corona
+Sekmet Mons,-119.5,44.5,285.0,MO,Mons
+Saosis Fluctus,-151.71,-43.87,282.0,FL,Fluctus
+Aife Fossae,131.0,67.0,280.0,FO,Fossa
+Djata Fluctus,-52.5,66.5,280.0,FL,Fluctus
+Junkgowa Corona,-103.0,37.0,280.0,CR,Corona
+Helmud Vallis,171.3,-33.9,280.0,VA,Vallis
+Ponmakya Corona,11.8,34.3,280.0,CR,Corona
+Gula Mons,-0.9,21.9,276.0,MO,Mons
+Bona Corona,157.5,-24.0,275.0,CR,Corona
+Erkir Corona,-126.3,-16.3,275.0,CR,Corona
+Nishtigri Corona,72.0,-24.5,275.0,CR,Corona
+Sephira Mons,28.0,-43.0,275.0,MO,Mons
+Shulamite Corona,-75.7,-38.8,275.0,CR,Corona
+Ya Yerv Corona,-146.0,-9.0,275.0,CR,Corona
+Rauni Corona,-88.1,40.8,271.0,CR,Corona
+Mead,57.2,12.5,270.0,AA,Crater
+Mokosha Mons,-105.0,57.7,270.0,MO,Mons
+Simoting Corona,21.5,41.2,270.0,CR,Corona
+Silvia Corona,-4.3,12.6,270.0,CR,Corona
+Sitapi Coronae,-113.2,-36.5,270.0,CR,Corona
+Achall Corona,-100.4,-31.2,265.0,CR,Corona
+Fara Vallis,-14.5,-1.2,260.0,VA,Vallis
+Lamashtu Mons,172.7,2.8,260.0,MO,Mons
+Momu Coronae,-139.7,-21.0,260.0,CR,Corona
+Samdzimari Corona,-20.5,-11.0,260.0,CR,Corona
+Tadaka Corona,-149.5,-4.0,260.0,CR,Corona
+Yagami Fluctus,152.0,-80.6,260.0,FL,Fluctus
+Nyakaya Fluctus,-149.33,-41.41,253.0,FL,Fluctus
+Aeracura Corona,-121.5,-19.0,250.0,CR,Corona
+Abundia Corona,125.0,18.5,250.0,CR,Corona
+Aleksota Mons,-51.5,-9.0,250.0,MO,Mons
+Atai Mons,-69.0,-22.0,250.0,MO,Mons
+Codidon Corona,56.0,-46.0,250.0,CR,Corona
+Dzyzlan Vallis,-178.0,-16.0,250.0,VA,Vallis
+Gertjon Corona,-84.0,-30.0,250.0,CR,Corona
+Jarina Corona,165.0,13.0,250.0,CR,Corona
+Heqet Corona,169.5,7.0,250.0,CR,Corona
+Hervor Corona,-91.0,-25.5,250.0,CR,Corona
+Idunn Mons,-145.5,-46.5,250.0,MO,Mons
+Kshumay Mons,58.0,-54.9,250.0,MO,Mons
+Martuv Vallis,156.0,23.0,250.0,VA,Vallis
+Lunang Vallis,-50.0,68.2,250.0,VA,Vallis
+Mert Fluctus,-129.5,-50.5,250.0,FL,Fluctus
+Pasu Ava Corona,-41.0,29.0,250.0,CR,Corona
+Rhpisunt Mons,-58.5,2.5,250.0,MO,Mons
+Salofa Colles,167.0,-63.0,250.0,CO,Collis
+Urd Tessera,174.5,-40.0,250.0,TE,Tessera
+Tingoi Vallis,-41.4,6.0,250.0,VA,Vallis
+Mist Chasma,-112.7,39.5,244.0,CM,Chasma
+Rangrid Fossae,-3.6,62.7,243.0,FO,Fossa
+Attabeira Corona,-148.5,-1.5,240.0,CR,Corona
+Albys Vallis,30.5,-39.5,240.0,VA,Vallis
+Repa Corona,-141.2,-13.0,240.0,CR,Corona
+Zaramama Corona,-119.5,-22.0,240.0,CR,Corona
+Sacajawea Patera,-24.6,64.3,233.0,PE,Patera
+Robigo Fluctus,-152.73,-42.22,233.0,FL,Fluctus
+Hulda Corona,-51.7,12.0,230.0,CR,Corona
+Idem Kuva Corona,-2.0,25.0,230.0,CR,Corona
+Kostroma Coronae,7.6,40.6,230.0,CR,Corona
+Lumimuut Corona,-125.5,-11.5,230.0,CR,Corona
+Migazesh Colles,-162.0,-49.0,230.0,CO,Collis
+Nana Buluku Coronae,14.0,39.4,230.0,CR,Corona
+Obasi Nsi Corona,-69.0,-53.5,230.0,CR,Corona
+Onenhste Corona,-138.5,-19.0,230.0,CR,Corona
+Seoritsu Farra,11.0,-30.0,230.0,FR,Farrum
+Durga Corona,-73.8,-31.1,227.0,CR,Corona
+Theia Mons,-79.0,22.7,226.0,MO,Mons
+Ningal Lineae,60.7,9.0,225.0,LI,Linea
+Maya Corona,98.0,23.0,225.0,CR,Corona
+Audhumla Corona,12.0,45.5,225.0,CR,Corona
+Gashan Ki Corona,-116.3,11.7,225.0,CR,Corona
+Ikas Coronae,-71.4,-40.7,225.0,CR,Corona
+Bil Corona,168.0,3.0,225.0,CR,Corona
+Emegelji Coronae,-146.5,-21.5,225.0,CR,Corona
+Epona Corona,-151.5,-28.0,225.0,CR,Corona
+Lahar Mons,162.0,14.0,225.0,MO,Mons
+Latta Corona,-73.0,-38.6,225.0,CR,Corona
+Lo Shen Valles,89.6,-12.8,225.0,VA,Vallis
+Ndoi Corona,-129.7,-20.3,225.0,CR,Corona
+Nzambi Corona,-72.5,-45.0,225.0,CR,Corona
+Paoro Tholi,-92.0,10.5,225.0,TH,Tholus
+Sati Vallis,-25.6,3.2,225.0,VA,Vallis
+Sappho Patera,16.5,14.1,225.0,PE,Patera
+Seia Corona,153.0,-3.0,225.0,CR,Corona
+Upunusa Tholus,-107.6,66.2,223.0,TH,Tholus
+Belisama Vallis,22.5,50.0,220.0,VA,Vallis
+Chang Xi Chasmata,17.0,-59.0,220.0,CM,Chasma
+Boala Corona,-1.0,-70.0,220.0,CR,Corona
+Dilga Corona,-109.6,-18.7,220.0,CR,Corona
+Ituana Corona,153.5,19.5,220.0,CR,Corona
+Khadne Dorsa,-25.5,-14.0,220.0,DO,Dorsum
+Laka Mons,-98.0,79.9,220.0,MO,Mons
+Kunapipi Mons,86.0,-33.9,220.0,MO,Mons
+Madderakka Corona,-44.5,9.0,220.0,CR,Corona
+Obilukha Corona,19.0,-81.5,220.0,CR,Corona
+Shait Tessera,173.5,-54.0,220.0,TE,Tessera
+Zaltu Mons,163.5,18.0,220.0,MO,Mons
+Boadicea Paterae,96.5,56.6,220.0,PE,Patera
+Cerridwen Corona,-158.2,49.6,217.0,CR,Corona
+Rhea Mons,-77.8,32.4,217.0,MO,Mons
+Sapas Mons,-171.7,8.5,217.0,MO,Mons
+Carpo Corona,3.0,-37.5,215.0,CR,Corona
+Neyterkob Corona,-155.3,49.7,211.0,CR,Corona
+Among Corona,-146.5,-13.4,210.0,CR,Corona
+Gurshi Mons,58.5,-47.5,210.0,MO,Mons
+Gui Ye Chasma,-22.9,-9.0,210.0,CM,Chasma
+Katieleo Corona,-32.5,-12.5,210.0,CR,Corona
+Olosa Colles,-6.7,18.0,200.0,CO,Collis
+Sarasvati Mons,-5.5,75.7,200.0,MO,Mons
+Mayauel Corona,154.0,-27.5,200.0,CR,Corona
+Dhorani Corona,-117.0,-8.0,200.0,CR,Corona
+Angerona Tholus,-72.8,-29.8,200.0,TH,Tholus
+Alajen Vallis,-22.9,-3.3,200.0,VA,Vallis
+Changko Corona,6.2,10.9,200.0,CR,Corona
+Acrea Corona,-116.3,24.2,200.0,CR,Corona
+Aspasia Corona,-170.9,56.1,200.0,CR,Corona
+Hannahannas Corona,170.5,0.0,200.0,CR,Corona
+Chantico Corona,-145.0,-1.7,200.0,CR,Corona
+Cipactli Mons,-27.5,-31.5,200.0,MO,Mons
+Derceto Corona,20.2,-46.8,200.0,CR,Corona
+Eurynome Corona,94.5,26.5,200.0,CR,Corona
+Evaki Tholus,-17.8,37.6,200.0,TH,Tholus
+Dyamenyuo Corona,42.5,-57.5,200.0,CR,Corona
+Eigin Corona,175.0,-5.0,200.0,CR,Corona
+Grechukha Tholi,-104.2,-8.6,200.0,TH,Tholus
+Ganga Valles,53.0,4.8,200.0,VA,Vallis
+Khotun Corona,81.5,-46.5,200.0,CR,Corona
+Holde Corona,155.8,53.5,200.0,CR,Corona
+Gwen Mons,-121.3,-21.4,200.0,MO,Mons
+Iyatik Corona,-12.5,-16.5,200.0,CR,Corona
+Indrani Corona,70.5,-37.5,200.0,CR,Corona
+Kolias Corona,-152.1,-16.5,200.0,CR,Corona
+Kapenopfu Corona,-89.0,-21.7,200.0,CR,Corona
+Kunhild Corona,80.1,19.3,200.0,CR,Corona
+Merak Vallis,162.0,-63.5,200.0,VA,Vallis
+Makh Corona,85.0,-48.7,200.0,CR,Corona
+Mari Corona,151.0,54.0,200.0,CR,Corona
+Mou nyamy Corona,59.0,-49.5,200.0,CR,Corona
+Naotsete Corona,-110.5,-58.3,200.0,CR,Corona
+Naunet Fluctus,136.0,-81.0,200.0,FL,Fluctus
+Ne Ngam Mons,-102.5,-43.0,200.0,MO,Mons
+Nommo Valles,87.3,-40.7,200.0,VA,Vallis
+Ptesanwi Mons,45.4,2.8,200.0,MO,Mons
+Renenti Corona,-33.8,32.7,200.0,CR,Corona
+Saunau Corona,173.0,-1.3,200.0,CR,Corona
+Samodiva Mons,-69.0,13.6,200.0,MO,Mons
+Santa Corona,-72.0,-34.5,200.0,CR,Corona
+Tangba Corona,-102.0,-47.0,200.0,CR,Corona
+Sif Mons,-7.6,22.0,200.0,MO,Mons
+Tuzandi Mons,41.5,-42.5,200.0,MO,Mons
+Ved Ava Corona,143.0,33.0,200.0,CR,Corona
+Ua ogrere Mons,117.0,40.5,200.0,MO,Mons
+Tumas Corona,-8.8,-16.3,200.0,CR,Corona
+Xmukane Corona,-90.5,-28.2,200.0,CR,Corona
+Xcacau Corona,131.0,-56.0,200.0,CR,Corona
+Xcanil Corona,43.0,-37.0,200.0,CR,Corona
+Yanbike Corona,-31.5,-1.5,200.0,CR,Corona
+Vesuna Corona,-85.0,-65.5,200.0,CR,Corona
+Zywie Corona,-68.8,-38.6,200.0,CR,Corona
+Yuvkha Valles,-120.5,10.5,200.0,VA,Vallis
+Zemire Corona,-47.5,31.5,200.0,CR,Corona
+Coatlicue Corona,-87.0,63.2,199.0,CR,Corona
+Semele Tholi,-157.1,64.3,194.0,TH,Tholus
+Nagavonyi Corona,-101.0,-18.5,190.0,CR,Corona
+Api Mons,54.7,38.9,190.0,MO,Mons
+Bastryk Vallis,-12.5,-7.5,190.0,VA,Vallis
+Mesca Corona,-17.4,27.0,190.0,CR,Corona
+Thouris Corona,12.9,-6.5,190.0,CR,Corona
+Benzozia Corona,-155.5,27.5,185.0,CR,Corona
+Ops Corona,89.0,68.8,183.0,CR,Corona
+Tefnut Mons,-56.0,-38.6,182.0,MO,Mons
+Sand Corona,15.5,41.7,181.0,CR,Corona
+Miti Corona,-100.2,-3.5,180.0,CR,Corona
+Asomama Corona,21.6,23.3,180.0,CR,Corona
+Carmenta Farra,8.0,12.4,180.0,FR,Farrum
+Chloris Mons,-65.4,-45.4,180.0,MO,Mons
+Emegen Corona,-69.5,37.5,180.0,CR,Corona
+Holla Corona,-122.3,-13.0,180.0,CR,Corona
+Masateotl Corona,-116.0,-53.0,180.0,CR,Corona
+Pugos Corona,-25.0,-19.0,180.0,CR,Corona
+Tutelina Corona,-12.0,29.0,180.0,CR,Corona
+Tari Pennu Corona,-95.7,0.3,180.0,CR,Corona
+Verdandi Corona,65.2,-5.5,180.0,CR,Corona
+Vostrukha Mons,-60.6,-6.3,180.0,MO,Mons
+Zheztyrnak Fossae,-178.0,-67.5,180.0,FO,Fossa
+Zhivana Corona,-72.5,13.0,180.0,CR,Corona
+Blid Corona,-128.7,-0.5,175.0,CR,Corona
+Muhongo Mons,174.5,10.6,175.0,MO,Mons
+Omeciuatl Corona,119.0,16.5,175.0,CR,Corona
+Ohogetsu Corona,85.7,-27.0,175.0,CR,Corona
+Olwen Corona,67.5,37.5,175.0,CR,Corona
+Sicasica Fluctus,-179.6,-52.0,175.0,FL,Fluctus
+Tai Shan Corona,95.0,-32.5,175.0,CR,Corona
+Talakin Mons,-4.6,-11.0,175.0,MO,Mons
+Elihino Corona,49.1,-37.0,175.0,CR,Corona
+Isabella,-155.8,-29.8,175.0,AA,Crater
+Parvati Corona,-83.3,-36.0,173.0,CR,Corona
+Otau Corona,-61.3,67.8,172.0,CR,Corona
+Agraulos Corona,165.8,-27.7,170.0,CR,Corona
+Atsyrkhus Mons,-133.0,-78.5,170.0,MO,Mons
+Fufei Vallis,-19.0,46.0,170.0,VA,Vallis
+Kulimina Corona,-98.1,-27.8,170.0,CR,Corona
+Navolga Corona,-63.5,-48.6,170.0,CR,Corona
+Purandhi Corona,-16.5,26.1,170.0,CR,Corona
+Sarpanitum Corona,14.6,-52.3,170.0,CR,Corona
+Sunrta Corona,11.7,8.3,170.0,CR,Corona
+Stopes Patera,46.5,42.6,169.0,PE,Patera
+Samsing Corona,-130.5,-23.8,165.0,CR,Corona
+Hroswitha Patera,34.8,35.8,163.0,PE,Patera
+Muzamuza Corona,-154.6,65.6,163.0,CR,Corona
+Tituba Corona,-145.3,42.4,163.0,CR,Corona
+Nammu Farra,169.4,2.3,160.0,FR,Farrum
+Nang Pao Corona,-155.5,-47.0,160.0,CR,Corona
+Vasudhara Corona,2.7,43.2,160.0,CR,Corona
+Razia Patera,-162.2,46.2,157.0,PE,Patera
+Atira Mons,-92.4,52.2,152.0,MO,Mons
+Cassatt Corona,-152.4,65.6,152.0,CR,Corona
+Phra Naret Corona,-150.4,-66.6,150.0,CR,Corona
+Ninkarraka Corona,-139.0,65.3,150.0,CR,Corona
+Olokun Vallis,-91.0,81.5,150.0,VA,Vallis
+Orbona Corona,-66.8,-47.8,150.0,CR,Corona
+Ezili Tholus,91.3,23.7,150.0,TH,Tholus
+Al Uzza Undae,90.5,67.7,150.0,UN,Unda
+Ak Ene Corona,-105.3,9.4,150.0,CR,Corona
+Atse Estsan Corona,92.0,8.5,150.0,CR,Corona
+Asintmah Corona,-152.0,25.9,150.0,CR,Corona
+Kayanu Hime Corona,57.0,33.5,150.0,CR,Corona
+Bhumidevi Corona,-16.4,-17.2,150.0,CR,Corona
+Chiun Corona,-19.5,18.3,150.0,CR,Corona
+H uraru Corona,68.0,9.0,150.0,CR,Corona
+Flidais Corona,177.3,-24.5,150.0,CR,Corona
+Fotla Corona,163.5,-58.5,150.0,CR,Corona
+Ixcuina Corona,-152.5,-47.5,150.0,CR,Corona
+Hepat Corona,145.5,-2.0,150.0,CR,Corona
+Hlineu Corona,-119.0,-38.7,150.0,CR,Corona
+Loo Wit Mons,56.0,-59.5,150.0,MO,Mons
+Nijole Mons,-175.0,45.0,150.0,MO,Mons
+Madalait Corona,-153.6,37.6,150.0,CR,Corona
+Marake Colles,-142.2,55.7,150.0,CO,Collis
+Mykh Imi Corona,99.0,-73.0,150.0,CR,Corona
+Nungui Corona,-114.8,-42.5,150.0,CR,Corona
+Nyakaio Vallis,-21.0,47.5,150.0,VA,Vallis
+Oduduwa Corona,-148.5,-11.0,150.0,CR,Corona
+Omutnitsa Vallis,-68.0,33.0,150.0,VA,Vallis
+Nott Corona,-158.0,-32.3,150.0,CR,Corona
+Romi Kumi Corona,180.0,-81.2,150.0,CR,Corona
+Seiusi Corona,-119.0,-62.0,150.0,CR,Corona
+Tapati Vallis,-56.0,27.0,150.0,VA,Vallis
+Tureshmat Corona,-70.5,-51.5,150.0,CR,Corona
+Utset Corona,167.0,-55.5,150.0,CR,Corona
+Wyrd Mons,-112.8,14.0,150.0,MO,Mons
+Zemlika Corona,50.0,-33.5,150.0,CR,Corona
+Meitner,-38.4,-55.6,149.0,AA,Crater
+Colette Patera,-37.2,66.3,149.0,PE,Patera
+Trotula Corona,18.9,41.3,146.0,CR,Corona
+Bahet Corona,0.1,48.4,145.0,CR,Corona
+Anjea Corona,-77.2,-29.0,145.0,CR,Corona
+Partula Corona,-70.8,-49.7,145.0,CR,Corona
+Firtos Mons,-139.91,-47.35,143.0,MO,Mons
+Friagabi Fossae,109.5,50.2,141.0,FO,Fossa
+Klenova,104.5,78.1,141.0,AA,Crater
+Damona Corona,28.0,48.9,140.0,CR,Corona
+Nipa Tholus,-104.3,8.4,140.0,TH,Tholus
+Nordenflycht Patera,-94.0,-35.0,140.0,PE,Patera
+Nzingha Corona,-154.3,68.7,140.0,CR,Corona
+Rind Corona,-112.5,8.2,140.0,CR,Corona
+Oxomoco Tholus,-141.01,-32.28,140.0,TH,Tholus
+Hiei Chu Patera,97.4,48.2,139.0,PE,Patera
+Ashtart Tholus,-113.0,48.7,138.0,TH,Tholus
+Renpet Mons,-123.8,76.0,138.0,MO,Mons
+Kottauer Patera,39.6,36.7,136.0,PE,Patera
+Sulis Corona,14.2,44.3,136.0,CR,Corona
+Kwannon Tholus,-63.2,-26.3,135.0,TH,Tholus
+Embla Coronae,-154.6,28.9,132.0,CR,Corona
+Minona Corona,-141.5,23.5,130.0,CR,Corona
+Jord Corona,-10.5,-58.5,130.0,CR,Corona
+Pachamama Corona,21.8,-36.0,130.0,CR,Corona
+Qakma Corona,-152.9,35.5,130.0,CR,Corona
+Rosna Tholi,73.3,-25.5,130.0,TH,Tholus
+Rakapila Mons,-38.5,-43.7,130.0,MO,Mons
+Apgar Patera,83.8,43.1,126.0,PE,Patera
+Allatu Corona,114.0,15.5,125.0,CR,Corona
+Anqet Farra,-48.5,33.6,125.0,FR,Farrum
+Blai Corona,134.5,-0.4,125.0,CR,Corona
+Cailleach Corona,88.3,-48.0,125.0,CR,Corona
+Habonde Corona,81.8,3.0,125.0,CR,Corona
+Inacho Corona,-147.8,-20.5,125.0,CR,Corona
+Kubebe Corona,132.5,15.5,125.0,CR,Corona
+Ninhursag Corona,23.5,-38.0,125.0,CR,Corona
+Takus Mana Corona,-14.7,-19.6,125.0,CR,Corona
+Teteoinnan Corona,149.5,-38.5,125.0,CR,Corona
+Ismo Tholi,-146.66,-29.71,125.0,TH,Tholus
+Schumann Heink Corona,-145.5,74.3,122.0,CR,Corona
+Dzalarhons Mons,34.0,0.5,120.0,MO,Mons
+Katl Imi Mons,126.0,-69.0,120.0,MO,Mons
+Persephone Corona,-55.4,-36.0,120.0,CR,Corona
+Rogneda Patera,-139.5,-2.8,120.0,PE,Patera
+Hatshepsut Patera,64.5,28.1,118.0,PE,Patera
+Eliot Patera,79.0,39.1,116.0,PE,Patera
+Ament Corona,-142.1,-67.2,115.0,CR,Corona
+Yaroslavna Corona,21.2,38.8,112.0,CR,Corona
+Pakhet Tholus,-138.55,-28.85,111.0,TH,Tholus
+Lindgren Patera,-118.6,28.1,110.0,PE,Patera
+Banba Corona,-150.8,-47.2,110.0,CR,Corona
+Egle Mons,134.0,-59.0,110.0,MO,Mons
+Ilmatar Corona,25.0,34.3,110.0,CR,Corona
+Lama Tholus,-94.0,7.8,110.0,TH,Tholus
+Mahuea Tholus,164.7,-37.5,110.0,TH,Tholus
+Ninisinna Mons,-162.5,25.7,110.0,MO,Mons
+Perynya Tholus,-6.8,-0.7,110.0,TH,Tholus
+Parma Corona,17.5,44.5,110.0,CR,Corona
+Samundra Vallis,-12.9,-24.1,110.0,VA,Vallis
+Sus Khotin Corona,-119.0,-54.0,110.0,CR,Corona
+Xtoh Mons,-165.8,39.7,110.0,MO,Mons
+Baker,40.3,62.5,109.0,AA,Crater
+Stanton,-160.7,-23.3,107.0,AA,Crater
+Cleopatra,7.1,65.8,105.0,AA,Crater
+Siduri Mons,-62.7,-42.3,105.0,MO,Mons
+Somagalags Montes,-11.5,9.3,105.0,MO,Mons
+Rosa Bonheur,-71.2,9.7,104.0,AA,Crater
+Metra Corona,97.7,26.0,101.0,CR,Corona
+Dhisana Corona,111.7,14.5,100.0,CR,Corona
+Ciuacoatl Mons,150.9,53.0,100.0,MO,Mons
+Fefafa Corona,-149.2,-24.8,100.0,CR,Corona
+Awenhai Mons,-112.0,-60.0,100.0,MO,Mons
+Bhumiya Corona,118.0,15.0,100.0,CR,Corona
+Cavell Corona,18.8,38.3,100.0,CR,Corona
+Clonia Corona,167.4,16.0,100.0,CR,Corona
+Dietrich Patera,-124.7,-5.3,100.0,PE,Patera
+Jotuni Patera,-146.0,-6.5,100.0,PE,Patera
+Kupo Patera,-164.5,-41.9,100.0,PE,Patera
+Liban Farra,-6.5,-23.9,100.0,FR,Farrum
+Menat Undae,-20.6,-24.8,100.0,UN,Unda
+Moombi Corona,-124.5,-64.5,100.0,CR,Corona
+Payne Gaposchkin Patera,-164.0,-25.5,100.0,PE,Patera
+Pchilka Patera,-126.0,26.5,100.0,PE,Patera
+Padma Tholi,68.3,-34.7,100.0,TH,Tholus
+Rabzhima Corona,11.0,4.9,100.0,CR,Corona
+Radunitsa Labyrinthus,-8.7,-8.9,100.0,LB,Labyrinthus
+Villepreux Power Patera,-150.0,-22.0,100.0,PE,Patera
+Vupar Tholus,-54.0,-13.5,100.0,TH,Tholus
+Nikolaeva Patera,-92.5,33.9,100.0,PE,Patera
+Cochran,143.4,51.9,100.0,AA,Crater
+Tipporah Patera,43.0,38.9,99.0,PE,Patera
+Sayers,-130.2,-67.5,98.0,AA,Crater
+Maria Celeste,140.4,23.4,97.5,AA,Crater
+Potanina,53.1,31.6,94.2,AA,Crater
+Bethune Patera,-38.7,46.5,94.0,PE,Patera
+Greenaway,145.1,22.9,93.0,AA,Crater
+Davies Patera,-90.7,47.2,93.0,PE,Patera
+Bonnevie,127.0,-36.1,92.2,AA,Crater
+Joliot Curie,62.4,-1.6,91.1,AA,Crater
+Hutash Corona,-84.3,-34.3,91.0,CR,Corona
+Bremer Patera,63.7,66.8,91.0,PE,Patera
+Ilithyia Mons,-44.5,-13.5,90.0,MO,Mons
+Libby Patera,-160.5,-34.5,90.0,PE,Patera
+Nei Teukez Corona,-101.2,14.2,90.0,CR,Corona
+Shala Mons,-152.0,39.4,90.0,MO,Mons
+Sumerla Tholi,-107.8,-13.8,90.0,TH,Tholus
+Ignirtoq Tholi,-137.2,-50.98,90.0,TH,Tholus
+Nimba Corona,-155.5,32.8,88.0,CR,Corona
+Addams,98.9,-56.2,87.0,AA,Crater
+Ale Tholus,-113.0,68.2,87.0,TH,Tholus
+Ayrton Patera,-132.7,6.0,85.0,PE,Patera
+Cherskaya Patera,-127.5,-5.2,85.0,PE,Patera
+Meiboia Tholus,-78.7,-44.7,85.0,TH,Tholus
+Sanger,-71.4,33.8,83.6,AA,Crater
+Bast Tholus,130.3,57.8,83.0,TH,Tholus
+Wurunsemu Tholus,-150.1,40.6,83.0,TH,Tholus
+Copacati Mons,-83.2,34.8,80.0,MO,Mons
+Angrboda Tholus,116.0,-73.8,80.0,TH,Tholus
+Dutrieu Patera,-161.5,33.8,80.0,PE,Patera
+Dzuzdi Corona,20.6,35.2,80.0,CR,Corona
+Ixtab Mons,-117.8,15.7,80.0,MO,Mons
+Mansfield Patera,-132.5,29.5,80.0,PE,Patera
+Oshun Farra,19.3,4.2,80.0,FR,Farrum
+Otafuku Tholi,46.3,28.7,80.0,TH,Tholus
+Pajan Yan Tholus,-107.8,8.3,80.0,TH,Tholus
+Qetesh Corona,-16.5,-20.5,80.0,CR,Corona
+Stowe,-126.8,-43.2,80.0,AA,Crater
+Toma Mons,-128.0,-12.9,80.0,MO,Mons
+Tarbell Patera,-8.5,-58.2,80.0,PE,Patera
+Tenisheva Patera,-105.2,-1.4,80.0,PE,Patera
+Xochiquetzal Mons,-90.0,3.5,80.0,MO,Mons
+Vovchok Patera,-50.0,-38.0,80.0,PE,Patera
+Mona Lisa,25.1,25.6,79.4,AA,Crater
+Furki Tholus,-123.6,35.9,79.0,TH,Tholus
+Mentha Tholus,-122.7,43.0,79.0,TH,Tholus
+Pocahontas Patera,49.4,64.9,78.0,PE,Patera
+O Keeffe,-131.2,24.5,76.9,AA,Crater
+Barsova,-137.0,61.3,76.0,AA,Crater
+Nintu Corona,123.5,19.2,75.0,CR,Corona
+Fedchenko Patera,-133.5,-24.0,75.0,PE,Patera
+Garbo Patera,-101.8,1.5,75.0,PE,Patera
+Flosshilde Farra,-80.6,10.5,75.0,FR,Farrum
+Gauri Mons,102.2,-20.2,75.0,MO,Mons
+Graham Patera,6.0,-6.0,75.0,PE,Patera
+Ledoux Patera,-135.2,-9.2,75.0,PE,Patera
+Tursa Tholus,-154.8,-35.4,75.0,TH,Tholus
+Teasdale Patera,-170.9,-67.6,75.0,PE,Patera
+Wilde Patera,-93.7,-21.3,75.0,PE,Patera
+Pakoti Corona,42.4,-38.8,75.0,CR,Corona
+Wheatley,-92.0,16.6,74.8,AA,Crater
+Izumi Patera,-166.4,50.0,74.0,PE,Patera
+Markham,155.6,-4.1,71.8,AA,Crater
+Boulanger,99.2,-26.6,71.5,AA,Crater
+Boleyn,-139.9,24.4,70.4,AA,Crater
+Henie,146.0,-51.9,70.4,AA,Crater
+Mirizir Corona,-175.0,-66.4,70.0,CR,Corona
+Anthony Patera,32.6,48.2,70.0,PE,Patera
+Alcyone Tholus,-103.6,-2.1,70.0,TH,Tholus
+Avfruvva Vallis,70.0,2.0,70.0,VA,Vallis
+Jaszai Patera,-55.0,32.0,70.0,PE,Patera
+Mikhaylova Patera,-11.8,-26.8,70.0,PE,Patera
+Ndara Tholus,16.0,-57.5,70.0,TH,Tholus
+Nevelson,-52.2,-35.3,69.8,AA,Crater
+Keller Patera,-86.0,45.0,69.0,PE,Patera
+Arasy Mons,-150.26,-40.26,69.0,MO,Mons
+Stuart,20.2,-30.8,68.6,AA,Crater
+Dickinson,177.2,74.6,67.5,AA,Crater
+Koidula,139.6,64.2,67.0,AA,Crater
+Andreianova,68.8,-3.0,66.1,AA,Crater
+Alcott,-5.6,-59.5,66.0,AA,Crater
+Nertus Tholus,-112.1,61.2,66.0,TH,Tholus
+Batten,-142.6,15.2,65.0,AA,Crater
+Sachs Patera,-25.8,49.1,65.0,PE,Patera
+Yablochkina,-164.7,48.3,64.3,AA,Crater
+Aglaonice,-20.1,-26.4,63.7,AA,Crater
+Dix,-31.0,-37.0,63.3,AA,Crater
+Seymour,-33.5,18.2,63.0,AA,Crater
+Hepworth,94.7,5.1,62.6,AA,Crater
+Cotis Tholus,-127.0,44.3,62.0,TH,Tholus
+Ermolova,154.4,60.3,60.9,AA,Crater
+Aegina Farrum,20.9,35.5,60.0,FR,Farrum
+Justitia Tholus,-63.5,-28.7,60.0,TH,Tholus
+Malibran Patera,-135.4,-18.4,60.0,PE,Patera
+Malintzin Patera,81.5,57.0,60.0,PE,Patera
+Mehseti Patera,-49.0,16.0,60.0,PE,Patera
+Mezrina Patera,68.8,-33.3,60.0,PE,Patera
+Nirmali Corona,172.3,-6.3,60.0,CR,Corona
+Shelikhova Patera,162.5,-75.7,60.0,PE,Patera
+Serova Patera,-113.0,20.0,60.0,PE,Patera
+Shulzhenko Patera,-95.5,6.5,60.0,PE,Patera
+Waka Mons,-152.3,26.3,60.0,MO,Mons
+Zemaite Patera,-97.0,-35.0,60.0,PE,Patera
+Gautier,42.8,26.3,59.3,AA,Crater
+Kurukulla Mons,103.0,48.7,59.0,MO,Mons
+Eirene Tholus,-130.0,75.5,58.0,TH,Tholus
+Vigee Lebrun,141.4,17.3,57.8,AA,Crater
+Ponselle,-70.9,-63.0,57.7,AA,Crater
+Fedorets,65.6,59.7,57.6,AA,Crater
+Carreno,16.1,-3.9,57.0,AA,Crater
+Hallgerda Mons,-161.7,53.1,57.0,MO,Mons
+Barrymore,-164.3,-52.3,56.6,AA,Crater
+Cori,72.9,25.4,56.1,AA,Crater
+Lagerlof,-74.8,81.2,56.0,AA,Crater
+Narina Tholi,80.0,-25.8,55.0,TH,Tholus
+Xquiq Corona,14.6,38.1,55.0,CR,Corona
+Viardot Patera,-105.7,-7.0,55.0,PE,Patera
+Muta Mons,-1.7,55.5,54.0,MO,Mons
+Zhilova,125.7,66.3,53.0,AA,Crater
+Kenny,-88.9,-44.4,52.7,AA,Crater
+de Beauvoir,96.1,2.0,52.5,AA,Crater
+Hurston,94.7,-77.6,52.4,AA,Crater
+Barton,-22.5,27.4,52.2,AA,Crater
+Caldwell,112.4,23.6,51.0,AA,Crater
+Warren,176.5,-11.7,50.9,AA,Crater
+Wharton,61.9,55.7,50.5,AA,Crater
+Langtry,155.0,-17.0,50.3,AA,Crater
+Jhirad,105.6,-16.8,50.2,AA,Crater
+Grizodubova Patera,-60.4,16.7,50.0,PE,Patera
+Grey,-30.6,-52.4,50.0,AA,Crater
+Gerd Tholi,-68.5,-54.5,50.0,TH,Tholus
+Amra Tholus,98.0,53.0,50.0,TH,Tholus
+Bakhtadze Patera,-140.5,45.5,50.0,PE,Patera
+Edda Corona,25.4,47.2,50.0,CR,Corona
+Khotal Ekva Tholi,177.8,-9.1,50.0,TH,Tholus
+Kvasha Patera,69.0,-9.5,50.0,PE,Patera
+Modron Corona,23.1,32.8,50.0,CR,Corona
+Nanen Corona,-161.5,69.9,50.0,CR,Corona
+Panina Patera,-50.2,-13.0,50.0,PE,Patera
+Conway,39.0,48.3,49.3,AA,Crater
+Danilova,-22.8,-26.4,48.8,AA,Crater
+Voynich,56.1,35.4,48.7,AA,Crater
+Cunitz,-9.1,14.5,48.6,AA,Crater
+Willard,-63.9,-24.6,48.4,AA,Crater
+Cotton,-59.8,70.8,48.1,AA,Crater
+Barto,146.3,45.3,48.0,AA,Crater
+Deken,-71.5,47.1,48.0,AA,Crater
+Milda Mons,159.4,52.5,48.0,MO,Mons
+Millay,111.2,24.4,48.0,AA,Crater
+Morisot,-148.7,-61.2,48.0,AA,Crater
+Fouquet,-156.5,-15.1,47.8,AA,Crater
+Marsh,46.6,-63.6,47.7,AA,Crater
+Volkova,-117.8,75.2,47.5,AA,Crater
+Hull,-96.4,59.4,47.3,AA,Crater
+Truth,-72.2,28.7,47.3,AA,Crater
+Siddons Patera,-19.4,61.6,47.0,PE,Patera
+Patti,-58.4,35.0,47.0,AA,Crater
+Potter,-50.9,7.2,46.9,AA,Crater
+Corpman,151.8,0.3,46.0,AA,Crater
+Obukhova,-70.3,70.7,46.0,AA,Crater
+Leyster,-100.0,1.0,45.8,AA,Crater
+Austen,168.4,-25.0,45.1,AA,Crater
+Dashkova,-53.5,78.2,45.1,AA,Crater
+Garland Patera,-153.2,32.7,45.0,PE,Patera
+Vibert Douglas Patera,-165.7,-11.6,45.0,PE,Patera
+Ruslanova,16.6,83.9,44.3,AA,Crater
+Wollstonecraft,-99.2,-39.1,44.1,AA,Crater
+Khatun,87.2,40.3,44.1,AA,Crater
+Rhys,-61.2,8.6,44.0,AA,Crater
+Guan Daosheng,-178.2,-61.1,43.6,AA,Crater
+Hayashi,-116.1,53.8,43.1,AA,Crater
+Lonsdale,-137.6,55.6,43.0,AA,Crater
+Tubman,-155.4,23.6,42.9,AA,Crater
+Tsvetayeva,147.4,64.6,42.9,AA,Crater
+Yonge,115.1,-14.0,42.8,AA,Crater
+Aksentyeva,-88.1,-42.0,42.5,AA,Crater
+Whitney,151.3,-30.2,42.5,AA,Crater
+Agnesi,37.7,-39.4,42.4,AA,Crater
+Parra,78.5,20.5,42.4,AA,Crater
+Montessori,-80.0,59.4,42.1,AA,Crater
+Manzolini,91.3,25.6,41.8,AA,Crater
+Akhmatova,-52.1,61.3,41.4,AA,Crater
+Polenova,-24.5,-45.5,41.0,AA,Crater
+Beecher,-106.6,13.0,40.4,AA,Crater
+Xantippe,11.8,-10.9,40.4,AA,Crater
+Duncan,-68.3,68.1,40.3,AA,Crater
+Chiyojo,95.7,-47.8,40.2,AA,Crater
+Muru Tholus,-54.5,-9.0,40.0,TH,Tholus
+Azimua Tholi,-110.65,-34.05,40.0,TH,Tholus
+Balch,-77.1,29.9,40.0,AA,Crater
+Egeria Farrum,7.5,43.6,40.0,FR,Farrum
+Drol ma Tholus,6.3,24.2,40.0,TH,Tholus
+Higgins,-118.7,8.1,40.0,AA,Crater
+Kumang Corona,11.8,25.0,40.0,CR,Corona
+Podaga Tholus,2.0,-56.3,40.0,TH,Tholus
+Thallo Mons,-129.0,74.5,40.0,MO,Mons
+Wohpe Tholus,-71.9,41.4,40.0,TH,Tholus
+Bender,-32.6,-13.0,39.8,AA,Crater
+La Fayette,107.6,70.2,39.6,AA,Crater
+Phryne,-45.3,-46.2,39.4,AA,Crater
+Flagstad,18.9,-54.3,39.2,AA,Crater
+Piaf,5.3,0.8,39.1,AA,Crater
+Zenobia,28.6,-29.3,39.1,AA,Crater
+Ban Zhao,147.0,17.1,39.0,AA,Crater
+Uvaysi,-161.7,2.3,38.9,AA,Crater
+Carson,-15.9,-24.2,38.8,AA,Crater
+Xiao Hong,101.7,-43.5,38.7,AA,Crater
+Agrippina,65.7,-33.2,38.6,AA,Crater
+Howe,174.8,-45.7,38.6,AA,Crater
+Mowatt,-67.7,-14.6,38.4,AA,Crater
+Anicia,31.3,-26.3,38.2,AA,Crater
+Mumtaz Mahal,-131.6,30.3,38.2,AA,Crater
+Caccini,170.4,17.4,38.1,AA,Crater
+Cline,-42.9,-21.8,38.0,AA,Crater
+Heloise,51.9,40.0,38.0,AA,Crater
+von Paradis,-45.1,-32.2,37.5,AA,Crater
+Lebedeva,49.8,45.2,37.4,AA,Crater
+Saskia,-22.9,-28.6,37.1,AA,Crater
+Joshee,-71.3,5.5,37.0,AA,Crater
+Lachappelle,-23.3,26.7,36.8,AA,Crater
+Himiko,124.3,19.0,36.6,AA,Crater
+Maltby,119.7,-23.3,36.6,AA,Crater
+Bickerdyke,171.3,-82.0,36.3,AA,Crater
+Bashkirtseff,-166.0,14.7,36.2,AA,Crater
+Nijinskaya,122.5,25.8,36.2,AA,Crater
+Bunzi Mons,-5.1,45.8,36.0,MO,Mons
+Bradstreet,47.7,16.5,36.0,AA,Crater
+Jael Mons,120.8,51.2,36.0,MO,Mons
+Whiting,128.0,-6.1,35.7,AA,Crater
+Kahlo,178.9,-59.9,35.6,AA,Crater
+Germain,63.7,-37.9,35.5,AA,Crater
+Festa,27.2,11.5,35.3,AA,Crater
+Wilder,122.6,17.4,35.1,AA,Crater
+Witte Patera,-112.35,-25.8,35.0,PE,Patera
+Grimke,-144.7,17.2,34.8,AA,Crater
+Hellman,-3.7,4.7,34.7,AA,Crater
+Bascom,-57.8,-10.4,34.6,AA,Crater
+Amaya,89.4,11.3,34.5,AA,Crater
+Callas,27.0,2.4,33.8,AA,Crater
+Callirhoe,140.7,21.2,33.8,AA,Crater
+Erinna,-50.9,-78.0,33.8,AA,Crater
+Bourke White,147.9,21.2,33.6,AA,Crater
+Goeppert Mayer,26.8,59.7,33.5,AA,Crater
+Gaze,-119.8,17.9,33.3,AA,Crater
+Edinger,-151.5,-68.8,33.3,AA,Crater
+Sabin,-85.3,-38.5,33.1,AA,Crater
+Olesnicka,-149.1,18.3,33.0,AA,Crater
+Landowska,74.3,84.6,33.0,AA,Crater
+Raskova Paterae,-137.38,-51.05,33.0,PE,Patera
+Sitwell,-169.6,16.6,32.8,AA,Crater
+Von Siebold,36.6,-52.0,32.4,AA,Crater
+Bathsheba,49.5,-15.1,32.3,AA,Crater
+Mu Guiying,81.0,41.2,32.3,AA,Crater
+Munter,39.3,-15.3,32.1,AA,Crater
+Deledda,127.5,76.0,32.0,AA,Crater
+Gwynn,37.2,9.7,32.0,AA,Crater
+Sullivan,110.9,-1.4,32.0,AA,Crater
+Carr,-64.3,-24.0,31.9,AA,Crater
+Deloria,97.1,-32.0,31.9,AA,Crater
+Simonenko,97.6,-26.9,31.9,AA,Crater
+Leonard,-174.8,-73.8,31.7,AA,Crater
+Erxleben,39.4,-50.9,31.6,AA,Crater
+Jex Blake,169.3,65.4,31.6,AA,Crater
+Wen Shu,-56.3,-5.0,31.5,AA,Crater
+Vacarescu,-160.2,-63.0,31.5,AA,Crater
+Nadira,-158.5,44.1,31.4,AA,Crater
+Ichikawa,156.3,-61.6,31.4,AA,Crater
+Aurelia,-28.2,20.3,31.1,AA,Crater
+Bassi,64.6,-19.0,31.0,AA,Crater
+Taglioni,122.6,41.7,31.0,AA,Crater
+Godiva,-108.4,-56.1,30.7,AA,Crater
+Blackburne,-176.1,11.0,30.5,AA,Crater
+Duse,-2.0,-82.5,30.4,AA,Crater
+Fossey,-171.3,2.0,30.4,AA,Crater
+Medhavi,40.6,-19.4,30.4,AA,Crater
+Peck,-65.7,-28.9,30.4,AA,Crater
+O Connor,143.9,-26.0,30.4,AA,Crater
+Romanskaya,178.4,23.2,30.4,AA,Crater
+Tseraskaya,79.2,28.6,30.3,AA,Crater
+Adivar,76.2,8.9,30.3,AA,Crater
+Goncharova,97.7,-63.0,30.3,AA,Crater
+Winnemucca,121.1,-15.4,30.3,AA,Crater
+Hwangcini,141.8,6.3,30.2,AA,Crater
+Iaso Tholus,-104.7,5.2,30.0,TH,Tholus
+Neegyauks Tholus,-160.0,-68.6,30.0,TH,Tholus
+Osipenko,-39.0,71.2,30.0,AA,Crater
+Rohina Tholus,-64.6,-40.6,30.0,TH,Tholus
+Bugoslavskaya,-59.6,-23.0,29.9,AA,Crater
+Laurencin,46.5,-15.4,29.8,AA,Crater
+Rudneva,174.7,78.4,29.8,AA,Crater
+Sevigne,-33.5,52.6,29.6,AA,Crater
+Badarzewska,137.2,-22.6,29.6,AA,Crater
+Pena,-169.4,-23.6,29.6,AA,Crater
+Berggolts,53.0,-63.5,29.5,AA,Crater
+Zhu Shuzhen,-3.5,-26.5,29.4,AA,Crater
+Ferrier,111.3,15.7,29.1,AA,Crater
+Huang Daopo,165.3,-54.2,29.1,AA,Crater
+Kollwitz,133.6,25.2,29.1,AA,Crater
+von Schuurman,-169.0,-5.0,29.1,AA,Crater
+Edgeworth,22.8,32.2,29.0,AA,Crater
+Andami,26.5,-17.5,28.9,AA,Crater
+Centlivre,-69.6,19.1,28.8,AA,Crater
+West,-57.0,26.1,28.8,AA,Crater
+Bonnin,117.6,-6.3,28.5,AA,Crater
+Golubkina,-73.5,60.3,28.4,AA,Crater
+Sirani,-129.6,-31.5,28.3,AA,Crater
+de Beausoleil,102.8,-5.0,28.2,AA,Crater
+Aitchison Patera,-10.6,-16.7,28.0,PE,Patera
+Boye,-67.7,-9.6,28.0,AA,Crater
+Moses,119.9,34.6,28.0,AA,Crater
+Amenardes,54.3,15.0,27.9,AA,Crater
+Cortese,-141.6,-11.4,27.7,AA,Crater
+Holiday,12.8,-46.7,27.7,AA,Crater
+Eudocia,-158.0,-59.1,27.5,AA,Crater
+Wu Hou,-42.6,-25.5,27.5,AA,Crater
+Nilsson,-82.4,-75.9,27.3,AA,Crater
+Adamson,29.6,-14.8,27.2,AA,Crater
+Trollope,-113.6,-54.8,27.2,AA,Crater
+Nin,-93.6,-3.9,27.1,AA,Crater
+Scarpellini,34.6,-23.2,27.1,AA,Crater
+Barrera,109.4,16.6,27.0,AA,Crater
+Piret,41.7,37.8,27.0,AA,Crater
+Orczy,52.3,3.7,26.9,AA,Crater
+Udaltsova,-84.7,-20.3,26.7,AA,Crater
+Hansberry,-35.9,-22.7,26.6,AA,Crater
+Kingsley,-53.6,-22.6,26.6,AA,Crater
+Efimova,-137.0,81.0,26.5,AA,Crater
+Magnani,-22.8,58.6,26.4,AA,Crater
+Glaspell,-90.4,-58.4,26.3,AA,Crater
+Piscopia,-169.1,1.5,26.2,AA,Crater
+Eostre Mons,-30.9,45.1,26.0,MO,Mons
+Zana Tholus,-147.76,-44.63,26.0,TH,Tholus
+Samintang,80.7,-39.0,25.9,AA,Crater
+Lind,-5.0,50.2,25.8,AA,Crater
+Taussig,-131.0,-9.2,25.8,AA,Crater
+Kauffman,27.1,49.4,25.5,AA,Crater
+Baranamtarra,-92.2,17.9,25.5,AA,Crater
+Guilbert,13.6,-58.0,25.5,AA,Crater
+Klafsky,-171.9,-20.7,25.5,AA,Crater
+Monika,122.4,72.3,25.5,AA,Crater
+Behn,142.0,-32.4,25.4,AA,Crater
+Recamier,58.1,-12.6,25.3,AA,Crater
+Bernhardt,84.4,31.6,25.3,AA,Crater
+Fredegonde,93.3,-50.5,25.2,AA,Crater
+Horner,97.7,23.4,25.2,AA,Crater
+Thomas,-87.5,-13.0,25.2,AA,Crater
+Valadon,167.7,-49.0,25.2,AA,Crater
+Lullin,81.3,23.0,25.1,AA,Crater
+de Stael,-35.7,37.4,25.0,AA,Crater
+Richards,-163.9,2.5,25.0,AA,Crater
+Regina,147.3,30.0,24.9,AA,Crater
+Nina,-121.3,-55.5,24.6,AA,Crater
+Valentina,144.1,46.4,24.6,AA,Crater
+Cather,107.0,47.1,24.6,AA,Crater
+Kelea,25.6,8.9,24.5,AA,Crater
+Johnson,-105.4,51.8,24.5,AA,Crater
+Mukhina,0.5,29.5,24.5,AA,Crater
+Woolf,27.2,-37.7,24.5,AA,Crater
+Rand,59.5,-63.8,24.3,AA,Crater
+Lazarus,127.2,-52.9,24.2,AA,Crater
+Weil,-76.9,19.4,24.2,AA,Crater
+Fedosova Patera,171.8,45.0,24.0,PE,Patera
+Hua Mulan,-22.3,86.8,24.0,AA,Crater
+von Suttner,-125.1,-10.6,24.0,AA,Crater
+Bryce,-163.0,-62.5,23.9,AA,Crater
+Galindo,-101.2,-23.3,23.8,AA,Crater
+Masako,53.2,-30.2,23.8,AA,Crater
+Mirabeau,-75.7,1.1,23.8,AA,Crater
+Fernandez,17.2,76.2,23.7,AA,Crater
+Ariadne,0.0,43.9,23.6,AA,Crater
+Kemble,14.9,47.7,23.6,AA,Crater
+Martinez,174.7,-11.7,23.5,AA,Crater
+Akeley,-115.5,8.0,23.4,AA,Crater
+Annia Faustina,4.7,22.1,23.4,AA,Crater
+Browning,4.9,28.3,23.4,AA,Crater
+Kartini,-27.0,57.8,23.4,AA,Crater
+Rossetti,6.4,57.0,23.4,AA,Crater
+Wang Zhenyi,-142.2,13.2,23.4,AA,Crater
+Prichard,11.5,44.0,23.3,AA,Crater
+Christie,72.7,28.3,23.3,AA,Crater
+Quimby,76.7,-5.7,23.2,AA,Crater
+Ferber,12.9,26.4,23.1,AA,Crater
+Devorguilla,4.0,15.3,22.9,AA,Crater
+Castro,-126.1,3.4,22.9,AA,Crater
+Nemcova,125.1,5.9,22.9,AA,Crater
+Zvereva,-76.9,45.4,22.9,AA,Crater
+Brooke,-63.4,48.4,22.9,AA,Crater
+Li Qingzhao,94.6,23.7,22.8,AA,Crater
+Frank,12.9,-13.1,22.7,AA,Crater
+Caiwenji,-72.4,-12.4,22.6,AA,Crater
+Nofret,-107.8,-58.8,22.5,AA,Crater
+Birute,32.0,36.1,22.3,AA,Crater
+Shih Mai Yu,-41.1,18.4,22.3,AA,Crater
+Nalkowska,-70.0,28.1,22.2,AA,Crater
+Merian,76.3,34.5,22.2,AA,Crater
+Boyd,-138.6,-39.4,22.0,AA,Crater
+Chapelle,103.8,6.4,22.0,AA,Crater
+Lockwood,51.6,-32.9,22.0,AA,Crater
+Zorya Tholus,-24.7,-9.4,22.0,TH,Tholus
+Buck,-10.4,-5.7,21.8,AA,Crater
+Melba,-166.5,4.7,21.8,AA,Crater
+Wanda,-36.9,71.3,21.7,AA,Crater
+Abington,-82.3,-47.8,21.7,AA,Crater
+Lehmann,39.1,-44.1,21.7,AA,Crater
+Storni,-114.4,-9.8,21.7,AA,Crater
+Winema,168.6,3.0,21.7,AA,Crater
+d Este,-121.1,-34.3,21.6,AA,Crater
+Frida,55.6,68.2,21.6,AA,Crater
+Polina,148.2,42.4,21.6,AA,Crater
+Halle,145.5,-19.8,21.5,AA,Crater
+de Lalande,-5.0,20.5,21.3,AA,Crater
+Gilmore,132.8,-6.7,21.3,AA,Crater
+Durant,-132.3,-62.3,21.1,AA,Crater
+Montez,-93.5,17.9,21.1,AA,Crater
+Moore,-111.6,-30.4,21.1,AA,Crater
+Hsueh T ao,13.8,-52.6,21.0,AA,Crater
+Sveta,-86.8,82.5,21.0,AA,Crater
+Gretchen,-147.7,-59.7,20.8,AA,Crater
+Blixen,145.7,-60.1,20.8,AA,Crater
+Odilia,-159.8,81.2,20.8,AA,Crater
+De Witt,-84.4,-6.5,20.7,AA,Crater
+Gloria,94.2,68.5,20.7,AA,Crater
+Avviyar,-6.3,-18.0,20.6,AA,Crater
+Gentileschi,-99.4,45.2,20.5,AA,Crater
+Manton,26.9,9.3,20.5,AA,Crater
+Anaxandra,162.3,44.2,20.4,AA,Crater
+Boivin,-60.5,4.3,20.4,AA,Crater
+Evika,31.4,-5.1,20.3,AA,Crater
+Lida,-86.1,36.6,20.3,AA,Crater
+Steinbach,-103.1,-41.4,20.3,AA,Crater
+Muriel,12.4,-41.7,20.2,AA,Crater
+Riley,72.5,14.1,20.2,AA,Crater
+Sidney,-160.4,13.4,20.2,AA,Crater
+Wieck,-115.2,-74.2,20.2,AA,Crater
+Konopnicka,166.6,14.5,20.1,AA,Crater
+Yansa Tholus,-127.8,76.1,20.0,TH,Tholus
+Berta,-38.0,62.0,20.0,AA,Crater
+Aethelflaed,-163.4,-18.2,20.0,AA,Crater
+Otohime Tholus,-91.8,-32.0,20.0,TH,Tholus
+Tey Patera,-10.9,-17.8,20.0,PE,Patera
+Zoya,-123.8,69.1,20.0,AA,Crater
+Undset,60.8,51.7,20.0,AA,Crater
+Valborg,-87.9,75.5,20.0,AA,Crater
+Giliani,142.1,-72.9,19.9,AA,Crater
+Kaikilani,163.2,-32.8,19.9,AA,Crater
+Hannah,102.6,17.9,19.8,AA,Crater
+Escoda,149.5,18.2,19.6,AA,Crater
+Orlova,-125.0,56.5,19.6,AA,Crater
+Taira,-63.2,-1.6,19.6,AA,Crater
+Ulrique,55.6,75.9,19.6,AA,Crater
+Asmik,166.4,3.9,19.5,AA,Crater
+Comnena,-16.3,1.2,19.5,AA,Crater
+Rowena,171.4,10.4,19.5,AA,Crater
+Akka Tholus,-127.0,75.1,19.4,TH,Tholus
+Jeanne,-28.5,40.1,19.4,AA,Crater
+Juanita,90.0,-62.8,19.3,AA,Crater
+Corinna,40.6,22.9,19.2,AA,Crater
+Al Taymuriyya,-23.9,32.9,19.0,AA,Crater
+de Ayala,31.9,12.4,19.0,AA,Crater
+Grace,-91.1,-13.8,19.0,AA,Crater
+Nanichi,-22.2,-44.8,19.0,AA,Crater
+Tatyana,-147.6,85.4,19.0,AA,Crater
+Zamudio,-170.7,9.6,19.0,AA,Crater
+Ma Shouzhen,92.5,-35.7,18.9,AA,Crater
+Estelle,93.7,1.1,18.8,AA,Crater
+Leida,-93.4,-23.3,18.8,AA,Crater
+Leila,86.8,-44.2,18.8,AA,Crater
+Bly,-54.5,37.7,18.7,AA,Crater
+Sartika,67.0,-63.4,18.7,AA,Crater
+Nadine,-0.9,7.8,18.6,AA,Crater
+Chloe,98.6,-7.4,18.6,AA,Crater
+Noreen,22.7,33.6,18.6,AA,Crater
+Delilah,-109.8,-57.9,18.5,AA,Crater
+du Chatelet,165.0,21.5,18.5,AA,Crater
+Ruth,19.9,43.3,18.5,AA,Crater
+Sarah,1.8,-42.4,18.5,AA,Crater
+Yale,-88.8,-13.4,18.5,AA,Crater
+Virginia,-174.1,-52.9,18.5,AA,Crater
+Abigail,111.2,-52.2,18.4,AA,Crater
+Oakley,-49.5,-29.3,18.4,AA,Crater
+Cohn,-151.9,-33.3,18.3,AA,Crater
+Anya,-62.2,39.5,18.1,AA,Crater
+Adaiah,-106.6,-47.3,18.0,AA,Crater
+Budevska,143.2,0.5,18.0,AA,Crater
+Caroline,-53.7,6.9,18.0,AA,Crater
+Elza,-84.1,-34.4,18.0,AA,Crater
+Evelyn,-147.7,-61.2,18.0,AA,Crater
+Farida,39.0,4.8,18.0,AA,Crater
+Gregory,95.8,7.1,18.0,AA,Crater
+Shirley,55.4,31.5,18.0,AA,Crater
+Sanija,-109.0,33.1,18.0,AA,Crater
+Virve,-13.1,-5.1,18.0,AA,Crater
+Nuriet,-114.4,20.6,17.9,AA,Crater
+Sandel,-148.3,-45.7,17.9,AA,Crater
+Veronica,124.6,-38.1,17.9,AA,Crater
+Elena,73.4,-18.3,17.6,AA,Crater
+Esther,21.8,19.4,17.6,AA,Crater
+MacDonald,120.7,30.0,17.6,AA,Crater
+Shakira,-146.4,3.0,17.6,AA,Crater
+Sophia,18.8,-28.6,17.6,AA,Crater
+Carter,67.3,5.3,17.5,AA,Crater
+Datsolalee,171.8,38.3,17.5,AA,Crater
+Gabriela,-119.6,-17.8,17.5,AA,Crater
+Letitia,-71.3,34.5,17.5,AA,Crater
+Naomi,70.3,6.0,17.5,AA,Crater
+Romola,54.2,9.3,17.5,AA,Crater
+Toklas,-86.9,0.7,17.5,AA,Crater
+Akiko,-172.7,30.6,17.4,AA,Crater
+Kala,-45.6,1.5,17.4,AA,Crater
+Workman,-60.1,-12.9,17.4,AA,Crater
+Jerusha,-17.3,-22.0,17.2,AA,Crater
+Laura,141.2,48.9,17.2,AA,Crater
+Bers Patera,-177.0,-66.7,17.0,PE,Patera
+Aimee,127.2,16.1,17.0,AA,Crater
+Francesca,57.7,-28.0,17.0,AA,Crater
+Vashti,43.7,-6.8,17.0,AA,Crater
+Samantha,-78.3,45.6,16.9,AA,Crater
+Alma,-131.2,-2.4,16.8,AA,Crater
+Galina,-52.9,47.6,16.8,AA,Crater
+Maranda,169.7,4.9,16.8,AA,Crater
+Zija,-95.0,-3.5,16.8,AA,Crater
+Yoshioka,59.0,-32.4,16.6,AA,Crater
+Indira,-70.2,64.1,16.6,AA,Crater
+Judith,104.5,-29.1,16.6,AA,Crater
+Makola,106.7,-3.8,16.6,AA,Crater
+Grazina,-22.5,72.4,16.5,AA,Crater
+Inira,-120.6,-43.1,16.5,AA,Crater

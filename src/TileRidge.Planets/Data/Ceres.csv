@@ -1,0 +1,150 @@
+name,lon,lat,diameter_km,code,type
+Vendimia Planitia,135.0,23.0,750.0,PL,Planitia
+Samhain Catenae,-107.1475,-2.7466,715.0,CA,Catena
+Hanami Planum,-130.0,15.0,555.0,PM,Planum
+Uhola Catenae,-73.34,-10.65,400.0,CA,Catena
+Homowo Regio,-110.22,19.49,360.0,RE,Regio
+Kerwan,123.9873,-10.7666,280.0,AA,Crater
+Junina Catenae,-145.0569,26.0486,263.0,CA,Catena
+Yalode,-67.5176,-42.583,260.0,AA,Crater
+Urvara,-110.7598,-45.6592,170.0,AA,Crater
+Nabanna Fossa,-75.9463,1.7139,168.0,FO,Fossa
+Duginavi,4.2891,39.1992,155.0,AA,Crater
+Vinotonus,95.1152,43.0225,140.0,AA,Crater
+Coniraya,65.729,39.9023,135.0,AA,Crater
+Zadeni,38.3379,-70.3564,129.28,AA,Crater
+Dantu,138.2256,24.3018,126.0,AA,Crater
+Mondamin,-6.0,-62.24,126.0,AA,Crater
+Chaminuka,131.2031,-58.5791,122.0,AA,Crater
+Ezinu,-164.3027,43.2422,116.0,AA,Crater
+Kirnis,-95.7041,4.8999,115.0,AA,Crater
+Meanderi,-165.8101,-40.8032,103.0,AA,Crater
+Begbalel,-34.6465,17.71,102.0,AA,Crater
+Gerber Catena,-144.501,-38.2983,100.0,CA,Catena
+Kumitoga,178.8311,-10.0854,96.0,AA,Crater
+Pongal Catena,-92.3379,-37.37,95.5,CA,Catena
+Occator,-120.665,19.8193,92.0,AA,Crater
+Darzamat,76.4033,-44.209,92.0,AA,Crater
+Liberalia Mons,-48.9946,6.0205,90.0,MO,Mons
+Toharu,155.9487,-48.3179,86.0,AA,Crater
+Baltay Catena,-85.5132,-49.3396,83.5,CA,Catena
+Aymuray Tholi,-24.394,28.781,81.0,TH,Tholus
+Gaue,86.1636,30.8057,80.0,AA,Crater
+Geshtin,-101.1885,56.9971,80.0,AA,Crater
+Megwomets,146.2236,36.5405,78.7,AA,Crater
+Nawish,-166.2144,18.2812,77.0,AA,Crater
+Omonga,71.6704,58.0298,77.0,AA,Crater
+Kaikara,-137.5664,42.8247,72.0,AA,Crater
+Homshuk,94.0605,11.228,70.0,AA,Crater
+Jarimba,21.252,-24.082,69.0,AA,Crater
+Fejokoo,-47.8938,29.1467,68.0,AA,Crater
+Rongo,-11.2852,3.208,68.0,AA,Crater
+Ghanan,30.7565,76.5588,68.0,AA,Crater
+Inamahari,89.2164,14.1336,68.0,AA,Crater
+Jarovit,-75.2607,67.8955,66.0,AA,Crater
+Consus,-159.5,-20.7,64.0,AA,Crater
+Nar Sulcus,-79.8894,-41.8634,63.0,SU,Sulcus
+Datan,-107.6924,59.502,60.0,AA,Crater
+Fluusa,178.2246,-31.311,60.0,AA,Crater
+Hamori,79.4355,-60.8643,60.0,AA,Crater
+Annona,8.4331,-48.1421,60.0,AA,Crater
+Sintana,46.2041,-48.0652,58.0,AA,Crater
+Sedana,-45.3,36.5,58.0,AA,Crater
+Asari,-40.1152,83.0274,56.0,AA,Crater
+Ernutet,45.5229,52.9321,53.4,AA,Crater
+Ikapati,45.6108,33.8379,50.0,AA,Crater
+Wangala Tholus,6.6401,-21.6211,50.0,TH,Tholus
+Cosecha Tholus,10.38,42.15,50.0,TH,Tholus
+Azacca,-141.5962,-6.6577,49.91,AA,Crater
+Kwanzaa Tholus,-33.32,32.06,48.0,TH,Tholus
+Shakaema,33.9302,-3.6584,47.0,AA,Crater
+Niman Rupes,60.0513,-28.5645,45.0,RU,Rupes
+Kondos,17.3101,-19.3359,44.0,AA,Crater
+Mlezi,-136.8,75.9,41.5,AA,Crater
+Achita,65.9575,25.8179,40.0,AA,Crater
+Inkosazana,155.1,31.8,40.0,AA,Crater
+Ninsar,-96.7412,30.3003,40.0,AA,Crater
+Messor,-126.2725,49.9329,40.0,AA,Crater
+Sekhet,-104.9458,-66.4233,40.0,AA,Crater
+Hatipowa,-2.2896,-16.084,40.0,AA,Crater
+Heneb,-168.9631,10.8655,39.0,AA,Crater
+Razeka,61.6289,-3.208,38.38,AA,Crater
+Lociyo,-131.1724,-6.5259,37.8,AA,Crater
+Anura,11.7949,-13.9197,37.0,AA,Crater
+Mikeli Tholus,-66.62,38.62,37.0,TH,Tholus
+Belun,-3.7529,-33.7061,36.04,AA,Crater
+Tupo,88.3762,-32.3547,36.0,AA,Crater
+Tibong,-7.7959,-29.8169,36.0,AA,Crater
+Lughnasa Tholus,-33.7,20.2,35.87,TH,Tholus
+Aristaeus,97.6838,23.4338,35.8,AA,Crater
+Haulani,10.7732,5.8008,34.0,AA,Crater
+Kokopelli,124.5,18.3,34.0,AA,Crater
+Tafakula,88.5872,-19.8193,34.0,AA,Crater
+Shennong,28.1,69.0,32.5,AA,Crater
+Victa,-58.957,36.2329,32.0,AA,Crater
+Abellio,-66.9133,33.2007,32.0,AA,Crater
+Kaneki,-65.4,23.8,31.5,AA,Crater
+Piuku,36.9866,-15.3699,31.0,AA,Crater
+Bonsu,93.2124,1.7358,31.0,AA,Crater
+Telepinu,-24.4,23.2,31.0,AA,Crater
+Hosil Tholus,-39.29,43.31,31.0,TH,Tholus
+Jacheongbi,2.3,-69.2,31.0,AA,Crater
+Laukumate,159.42,65.03,29.7,AA,Crater
+Hakumyi,27.7471,51.416,29.2,AA,Crater
+Oltagon,37.9622,-25.9497,28.0,AA,Crater
+Nepen,-139.4583,6.1853,26.4,AA,Crater
+Kupalo,173.2039,-39.4409,26.0,AA,Crater
+Insitor,124.8728,-10.7117,26.0,AA,Crater
+Tahu,44.7935,-6.5918,25.0,AA,Crater
+Cozobi,-72.6921,45.3296,24.0,AA,Crater
+Dankdag Labes,39.21,78.38,23.5,LA,Labes
+Liber,37.8022,42.5559,23.0,AA,Crater
+Xochipilli,93.2069,56.6565,22.7,AA,Crater
+Takel,-79.5234,50.7568,22.0,AA,Crater
+Jaja,125.2705,52.0862,22.0,AA,Crater
+Attis,-102.1606,-73.0724,22.0,AA,Crater
+Roskva,-26.978,58.8977,22.0,AA,Crater
+Nunghui,-87.7,-54.0,22.0,AA,Crater
+Makahiki Labyrinthus,-122.16,17.49,22.0,LB,Labyrinthus
+Dikhan,78.1,81.8,21.0,AA,Crater
+Ahuna Mons,-43.8004,-10.4778,20.0,MO,Mons
+Lono,-55.6326,-36.6064,20.0,AA,Crater
+Halki,-25.4,25.9,20.0,AA,Crater
+Juling,168.4775,-35.9033,20.0,AA,Crater
+Dalien Tholus,5.2141,3.8232,20.0,TH,Tholus
+Emesh,158.2,11.1,20.0,AA,Crater
+Ratumaibulu,77.5,-67.3,20.0,AA,Crater
+Vinalia Faculae,-118.0,20.2,19.0,FA,Facula
+Kiriamma,126.3274,50.3229,18.7,AA,Crater
+Cachimana,-146.8,85.3,18.0,AA,Crater
+Besua,-59.7909,-42.3468,17.0,AA,Crater
+Ialonus,168.5314,48.1531,16.5,AA,Crater
+Binayo,145.2,86.4,16.0,AA,Crater
+Yamor Mons,12.0,85.5,16.0,MO,Mons
+Doliku,5.8821,-40.7867,15.0,AA,Crater
+Jumis,-43.6,51.6,15.0,AA,Crater
+Cerealia Facula,-120.4,19.7,14.0,FA,Facula
+Cacaguat,143.6067,-1.1865,13.6,AA,Crater
+Rao,119.0138,8.1024,12.0,AA,Crater
+Dada,-23.2427,58.6285,12.0,AA,Crater
+Peko,-28.6,39.7,11.0,AA,Crater
+Sukkot Labes,26.81,50.55,11.0,LA,Labes
+Oxo,-0.4,42.2149,10.0,AA,Crater
+Enkimdu,-100.9,78.9,9.0,AA,Crater
+Tawals,-121.9798,-39.0578,8.8,AA,Crater
+Xevioso,-49.4,0.7,8.5,AA,Crater
+Braciaca,84.3739,-22.7747,8.0,AA,Crater
+Thrud,31.0,-71.3,7.8,AA,Crater
+Bilwis,79.6,86.2,7.0,AA,Crater
+Damia,-44.5,81.7,7.0,AA,Crater
+Kahukura,-138.6,61.4,6.3,AA,Crater
+Centeotl,141.2185,18.9542,6.0,AA,Crater
+Axomama,131.9,22.8,5.0,AA,Crater
+Onam Labes,-43.98,51.23,4.8,LA,Labes
+Kekri Tholus,-119.41,19.85,4.6,TH,Tholus
+Bagach Tholus,-121.09,20.04,4.3,TH,Tholus
+Zatik,114.0,69.9,4.0,AA,Crater
+Lohri Tholus,-121.34,19.66,3.8,TH,Tholus
+Cerealia Tholus,-120.35,19.61,3.2,TH,Tholus
+Pasola Facula,-120.78,19.47,2.9,FA,Facula
+Kait,0.0,-2.1,0.4,AA,Crater

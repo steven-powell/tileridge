@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>TileRidge.Planets</RootNamespace>
+    <Description>Other worlds for the TileRidge 3D map: the Moon, Mars, Mercury, Venus, Io, Europa, Titan, Ceres and Vesta, from NASA's Solar System Treks and OpenPlanetaryMap, with named features from the IAU Gazetteer. Reprojects equirectangular planetary tiles into the map's own pyramid, so the terrain, the globe and all three backends carry over unchanged.</Description>
+    <PackageTags>map;maps;3d;planets;moon;mars;planetary;astronomy;nasa;trek;globe;tiles;gis</PackageTags>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- The IAU gazetteer tables, built by tools/scripts/fetch-planet-names.py. -->
+    <EmbeddedResource Include="Data/*.csv" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="../TileRidge.Core/TileRidge.Core.csproj" />
+  </ItemGroup>
+</Project>

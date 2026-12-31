@@ -1,0 +1,624 @@
+name,lon,lat,diameter_km,code,type
+Borealis Planitia,32.6,67.3,3450.0,PL,Planitia
+Stilbon Planitia,150.39,57.54,1550.0,PL,Planitia
+Caloris Planitia,161.9848,31.6525,1500.0,PL,Planitia
+Mearcair Planitia,132.1,31.4,1175.0,PL,Planitia
+Sobkou Planitia,-128.0221,39.0001,1128.0,PL,Planitia
+Aparangi Planitia,70.62,6.7,1077.0,PL,Planitia
+Caloris Montes,-174.1527,31.4641,1023.0,MO,Mons
+Meteor Rupes,14.3,-47.7,990.0,RU,Rupes
+Utaridi Planitia,89.83,-65.5,930.0,PL,Planitia
+Altair Rupes,173.5055,-70.4846,895.58,RU,Rupes
+Volasiga Rupes,-146.0,-36.22,830.0,RU,Rupes
+Enterprise Rupes,76.5353,-36.5405,822.39,RU,Rupes
+Budh Planitia,-150.4617,19.5245,816.0,PL,Planitia
+Papsukkal Planitia,88.37,-16.25,810.0,PL,Planitia
+Pettengill Dorsum,-9.96,79.0,804.0,DO,Dorsum
+Grifo Rupes,5.38,7.9,783.0,RU,Rupes
+Tir Planitia,-176.6853,-1.045,754.0,PL,Planitia
+Catuilla Planum,114.22,-8.78,735.0,PM,Planum
+Rembrandt,87.8657,-32.8916,716.0,AA,Crater
+Beagle Rupes,100.7572,-3.2243,630.0,RU,Rupes
+Beethoven,-124.2103,-20.8625,630.0,AA,Crater
+Turms Planitia,9.19,-31.05,622.0,PL,Planitia
+Paramour Rupes,147.4629,-0.0769,616.0,RU,Rupes
+Lugus Planitia,-98.66,-6.24,574.0,PL,Planitia
+Suisei Planitia,-147.8139,60.8823,569.0,PL,Planitia
+Sihtu Planitia,-55.57,-2.82,565.0,PL,Planitia
+Chikyu Rupes,100.38,-53.82,561.0,RU,Rupes
+Darshak Rupes,-47.42,-14.5,560.0,RU,Rupes
+Antares Rupes,130.58,18.06,530.0,RU,Rupes
+Duyfken Rupes,-131.9318,-20.8805,518.0,RU,Rupes
+Alpha Crucis Rupes,131.6909,-12.4824,511.3,RU,Rupes
+Arquipelago Rupes,130.69,7.36,500.0,RU,Rupes
+Sanai,-6.986,-13.3738,490.0,AA,Crater
+Blossom Rupes,89.8484,-3.0432,485.96,RU,Rupes
+Odin Planitia,-169.8628,23.5981,473.0,PL,Planitia
+Otaared Planitia,22.39,18.26,470.0,PL,Planitia
+Aneirin,-2.6763,-27.4658,467.0,AA,Crater
+Hero Rupes,-171.6965,-58.7188,456.0,RU,Rupes
+Mirabilis Rupes,-60.23,-25.12,453.0,RU,Rupes
+Dostoevskij,-178.1136,-44.7274,430.06,AA,Crater
+Belgica Rupes,63.7645,-50.4491,425.0,RU,Rupes
+Discovery Rupes,-37.2415,-54.7,412.0,RU,Rupes
+Discovery Rupes,-37.2413,-54.7,412.0,RU,Rupes
+Shakespeare,-152.2541,48.1009,399.0,AA,Crater
+Borobudur Fossae,88.5,-32.77,395.0,FO,Fossa
+Investigator Rupes,136.04,-25.39,390.0,RU,Rupes
+Xuelong Rupes,177.13,57.27,390.0,RU,Rupes
+Calypso Rupes,43.5213,19.5316,381.0,RU,Rupes
+Schiaparelli Dorsum,-164.2988,23.2584,374.0,DO,Dorsum
+Hesperides Rupes,170.45,-2.98,374.0,RU,Rupes
+Soya Rupes,66.63,-6.47,372.0,RU,Rupes
+Eltanin Rupes,90.5997,-74.9942,370.0,RU,Rupes
+Trask Dorsum,26.17,56.22,360.0,DO,Dorsum
+Antoniadi Dorsum,-29.6507,27.1971,359.4,DO,Dorsum
+Tolstoj,-164.6371,-16.2329,355.0,AA,Crater
+Unity Rupes,84.8011,27.1603,350.0,RU,Rupes
+Nautilus Rupes,66.6674,-28.2349,348.0,RU,Rupes
+Victoria Rupes,-34.1609,52.7087,347.0,RU,Rupes
+Raphael,-76.3511,-20.4168,342.0,AA,Crater
+Adventure Rupes,-65.3002,-65.4806,340.0,RU,Rupes
+Kainan Rupes,29.2,-29.8,325.0,RU,Rupes
+Heemskerck Rupes,-124.313,27.299,320.0,RU,Rupes
+Homer,-36.6249,-1.2998,319.0,AA,Crater
+Goethe,-51.034,81.1022,317.17,AA,Crater
+Pantheon Fossae,162.8311,30.1857,311.0,FO,Fossa
+Providencia Rupes,126.43,1.94,310.0,RU,Rupes
+Rachmaninoff,57.3702,27.6609,305.0,AA,Crater
+Somayaji Dorsum,-164.37,52.99,303.0,DO,Dorsum
+Vyasa,-84.6215,49.7881,297.0,AA,Crater
+Mendelssohn,102.3195,70.3101,291.0,AA,Crater
+Italica Rupes,-139.63,-42.42,282.0,RU,Rupes
+Hafiz,79.5553,19.5049,280.0,AA,Crater
+Gronland Rupes,77.54,0.92,276.0,RU,Rupes
+Palmer Rupes,-106.2795,-26.0705,274.0,RU,Rupes
+Haystack Catena,-46.4763,4.4213,274.0,CA,Catena
+Vieira da Silva,-123.4072,1.5381,274.0,AA,Crater
+Tangaroa Rupes,-173.27,1.04,273.0,RU,Rupes
+Van Eyck,-159.4325,43.2207,271.0,AA,Crater
+Nathair Facula,64.5,36.0,270.0,FA,Facula
+Carnegie Rupes,-53.2463,58.5243,267.0,RU,Rupes
+Akademik Rupes,-161.66,8.14,265.0,RU,Rupes
+Mirni Rupes,-39.0077,-38.5416,258.02,RU,Rupes
+Mirni Rupes,-39.0078,-38.5416,258.0,RU,Rupes
+Raditladi,119.0633,27.1533,258.0,AA,Crater
+La Dauphine Rupes,-26.6243,66.3025,252.0,RU,Rupes
+Gan De Dorsum,46.21,13.65,251.0,DO,Dorsum
+Astrolabe Rupes,-70.8975,-42.5537,251.0,RU,Rupes
+Haydn,-71.6379,-27.2248,251.0,AA,Crater
+Carrasco Rupes,141.03,-9.66,249.0,RU,Rupes
+Selen Rupes,-178.92,-8.11,246.0,RU,Rupes
+Kunisada,113.0217,1.3695,241.45,AA,Crater
+Kunisada,112.8589,1.3581,241.0,AA,Crater
+Mozart,169.4104,7.7487,241.0,AA,Crater
+Gjoa Rupes,-158.5019,-66.8911,237.9,RU,Rupes
+Endurance Rupes,142.19,21.6,237.0,RU,Rupes
+Pushkin,-20.7298,-65.7855,232.0,AA,Crater
+Baltica Rupes,56.52,-4.48,230.0,RU,Rupes
+Rodin,-18.8889,21.72,230.0,AA,Crater
+Michelangelo,-109.6878,-44.9152,230.0,AA,Crater
+Michelangelo,-109.7832,-44.9182,229.72,AA,Crater
+Terror Rupes,84.3106,-72.056,229.62,RU,Rupes
+Santa Maria Rupes,-20.0024,5.8107,227.0,RU,Rupes
+Surikov,-124.8998,-36.9836,224.0,AA,Crater
+Aegaeo Rupes,-15.28,-9.19,222.0,RU,Rupes
+Renoir,-52.0149,-18.3411,220.0,AA,Crater
+Pelagia Rupes,141.41,15.33,220.0,RU,Rupes
+Manley,103.39,-10.53,218.0,AA,Crater
+Ellington,26.097,-12.876,216.0,AA,Crater
+Bach,-103.0058,-69.8554,214.28,AA,Crater
+Cervantes,-124.2647,-76.0881,213.16,AA,Crater
+Vivaldi,-85.9153,13.7593,213.0,AA,Crater
+Sveinsdottir,100.3155,-2.8297,212.79,AA,Crater
+Valmiki,-141.4107,-23.583,210.0,AA,Crater
+Legend Rupes,14.47,-17.62,209.0,RU,Rupes
+Copland,72.9857,37.6288,208.0,AA,Crater
+Hugo,-48.4929,39.6102,206.0,AA,Crater
+Slang Faculae,-179.3,24.5,204.0,FA,Facula
+Wren,-35.9454,24.8375,204.0,AA,Crater
+Monet,-9.7675,44.2298,203.0,AA,Crater
+Rustaveli,82.7381,52.4119,200.0,AA,Crater
+Peale Dorsum,-1.01,-61.6,199.0,DO,Dorsum
+Praxiteles,-60.2818,27.1068,198.0,AA,Crater
+Ma Chih Yuan,-78.0085,-60.0149,197.0,AA,Crater
+Challenger Rupes,-109.92,-12.58,197.0,RU,Rupes
+Larrocha,-69.8331,43.294,196.0,AA,Crater
+Sholem Aleichem,-90.4805,50.9248,196.0,AA,Crater
+Steichen,77.0411,-12.7942,196.0,AA,Crater
+Durer,-118.9828,21.5118,195.0,AA,Crater
+Chekhov,-61.2338,-36.2029,194.0,AA,Crater
+Munkacsy,101.1438,21.9473,193.0,AA,Crater
+Mendes Pinto,-17.5749,-61.6524,192.0,AA,Crater
+Smetana,-70.1707,-48.2467,191.0,AA,Crater
+Acadia Rupes,31.0,8.17,191.0,RU,Rupes
+Schubert,-54.2565,-43.2146,190.0,AA,Crater
+Matisse,-90.0502,-23.8317,189.04,AA,Crater
+Strindberg,-136.6709,53.4119,189.0,AA,Crater
+Matisse,-90.1878,-23.798,189.0,AA,Crater
+Al-Shirazi Dorsum,-162.36,-48.33,188.0,DO,Dorsum
+Alvin Rupes,151.2813,8.2951,188.0,RU,Rupes
+Caravaggio,87.2391,3.175,185.0,AA,Crater
+Riemenschneider,-99.9485,-52.7504,183.0,AA,Crater
+Milton,-175.0282,-26.0983,180.85,AA,Crater
+Milton,-175.062,-26.1258,180.0,AA,Crater
+Astrea Rupes,115.85,-20.31,178.0,RU,Rupes
+Carleton,56.6,-52.2,177.0,AA,Crater
+Lange,100.4671,6.2778,176.23,AA,Crater
+Dali,119.7439,45.164,176.0,AA,Crater
+Lange,100.4105,6.3995,176.0,AA,Crater
+Aksakov,-78.7446,34.7128,174.0,AA,Crater
+Izquierdo,107.0436,-1.6567,174.0,AA,Crater
+Chaikovskij,-50.9271,7.8598,171.0,AA,Crater
+Shelley,-128.2705,-47.6892,171.0,AA,Crater
+Holst,44.9575,-17.422,170.0,AA,Crater
+Bernini,-140.97,-80.3188,168.13,AA,Crater
+Faulkner,76.9675,8.0766,168.0,AA,Crater
+Phidias,-149.7259,8.9702,168.0,AA,Crater
+Lance Rupes,177.4,-4.23,167.0,RU,Rupes
+Jobim,-66.8782,32.4536,167.0,AA,Crater
+Derain,19.704,-9.0039,167.0,AA,Crater
+Petrarch,-26.2886,-30.5224,167.0,AA,Crater
+Wen Tianxiang,168.4,-45.34,166.42,AA,Crater
+Lermontov,-48.9425,15.2389,166.0,AA,Crater
+Nabokov,55.7582,-14.555,166.0,AA,Crater
+Wang Meng,-104.1207,8.5334,165.0,AA,Crater
+Pourquoi Pas Rupes,-156.1723,-58.5407,164.65,RU,Rupes
+Zeehaen Rupes,-158.1516,49.6427,164.0,RU,Rupes
+Travers,30.9,-28.0,164.0,AA,Crater
+Al Hamadhani,-91.7601,39.1914,164.0,AA,Crater
+Kipling,72.0174,-19.3712,164.0,AA,Crater
+Henri,152.9831,79.6808,163.8,AA,Crater
+Kalidasa,-179.8171,-18.2097,160.0,AA,Crater
+Imhotep,-37.4804,-17.9711,159.0,AA,Crater
+Ibsen,-35.8902,-24.3472,159.0,AA,Crater
+Rubens,-77.9895,60.5775,158.0,AA,Crater
+Delacroix,-129.5066,-44.3248,158.0,AA,Crater
+Dowland,179.2972,-53.5607,158.0,AA,Crater
+Sotatsu,-18.1669,-48.7285,157.0,AA,Crater
+Fram Rupes,-93.2033,-57.6826,156.0,RU,Rupes
+Bramante,-61.5546,-47.2289,156.0,AA,Crater
+Derzhavin,-36.9341,45.6038,156.0,AA,Crater
+Stoddart,-85.66,-12.17,155.0,AA,Crater
+Lysippus,-132.7544,1.028,155.0,AA,Crater
+Rabelais,-61.8099,-60.5281,154.0,AA,Crater
+Sullivan,-86.8837,-16.1859,153.23,AA,Crater
+Pigalle,-9.641,-37.6465,153.0,AA,Crater
+Kurosawa,-21.491,-52.4446,152.0,AA,Crater
+Boccaccio,-23.0069,-80.9899,151.95,AA,Crater
+Alver,77.2464,-66.9709,151.49,AA,Crater
+Dario,-9.5123,-26.2803,151.0,AA,Crater
+Magritte,121.6251,-72.7783,149.0,AA,Crater
+Protea Rupes,156.99,-9.36,147.0,RU,Rupes
+Sayat Nova,-122.7001,-27.9762,146.0,AA,Crater
+Melville,-9.8914,22.0075,146.0,AA,Crater
+Proust,-47.595,19.5564,145.0,AA,Crater
+Verdi,-169.7082,64.3573,145.0,AA,Crater
+Liang K ai,175.845,-39.8916,145.0,AA,Crater
+Giotto,-56.4794,12.4566,144.0,AA,Crater
+Shevchenko,-46.0153,-53.6414,143.0,AA,Crater
+Chong Ch ol,-117.3131,46.8713,143.0,AA,Crater
+Kuan Han Ch ing,-53.6748,29.4449,143.0,AA,Crater
+Sophocles,-146.0355,-6.9513,142.0,AA,Crater
+Mark Twain,-138.2822,-10.9063,142.0,AA,Crater
+Chao Meng Fu,-156.3585,-88.4244,140.72,AA,Crater
+Africanus Horton,-41.1949,-50.9615,140.0,AA,Crater
+Arecibo Catena,-28.2946,-27.577,139.79,CA,Catena
+Lismer,166.3679,81.5081,139.12,AA,Crater
+Resolution Rupes,-50.663,-63.249,139.0,RU,Rupes
+Joplin,25.5108,-38.5632,139.0,AA,Crater
+Moliere,-17.7145,15.3964,139.0,AA,Crater
+Bello,-120.182,-18.8661,139.0,AA,Crater
+Sousa,0.634,46.6927,138.0,AA,Crater
+Ustad Isa,-166.1113,-31.9144,138.0,AA,Crater
+Goya,-152.2863,-6.7927,138.0,AA,Crater
+Handel,-34.3788,3.5346,138.0,AA,Crater
+Hiroshige,-26.962,-13.3426,138.0,AA,Crater
+Sei,-88.5872,-64.6063,137.0,AA,Crater
+Botticelli,-112.348,63.6306,136.35,AA,Crater
+Turgenev,-136.2565,65.6786,136.0,AA,Crater
+Kofi,117.8746,56.7518,136.0,AA,Crater
+Takayoshi,-163.8198,-37.2265,136.0,AA,Crater
+Sinan,-30.5851,15.4618,134.0,AA,Crater
+Stevenson,-143.876,2.0545,134.0,AA,Crater
+Wagner,-114.7771,-68.2458,134.0,AA,Crater
+Monteverdi,-81.0078,64.4939,134.0,AA,Crater
+Picasso,50.2368,3.4355,134.0,AA,Crater
+Vejas Rupes,-162.25,35.71,133.0,RU,Rupes
+Murasaki,-30.4036,-12.5358,132.0,AA,Crater
+Scarlatti,-101.1552,40.6961,132.0,AA,Crater
+Duccio,-52.4224,58.2317,132.0,AA,Crater
+Sur Das,-93.5721,-46.9808,131.0,AA,Crater
+Chopin,-123.4007,-65.4528,131.0,AA,Crater
+Asawa,44.72,27.26,130.0,AA,Crater
+Inyoka Faculae,162.3,14.0,130.0,FA,Facula
+Stravinsky,-78.8952,51.9459,129.0,AA,Crater
+Zeami,-147.4142,-2.9569,129.0,AA,Crater
+Eminescu,114.2076,10.6578,129.0,AA,Crater
+Rublev,-157.0806,-15.1185,129.0,AA,Crater
+Brunelleschi,-22.5108,-8.9379,128.57,AA,Crater
+Zarya Rupes,-20.4187,-42.729,128.0,RU,Rupes
+Velazquez,-55.4301,37.588,128.0,AA,Crater
+Li Po,-35.6855,17.1016,126.0,AA,Crater
+Ahmad Baba,-128.3514,58.3264,126.0,AA,Crater
+Hemingway,-3.1252,17.379,126.0,AA,Crater
+Heaney,122.29,-33.77,125.0,AA,Crater
+Orm Faculae,-59.68,26.58,125.0,FA,Facula
+Vostok Rupes,-19.6002,-37.8771,124.0,RU,Rupes
+Polygnotus,-69.2614,-0.1335,124.0,AA,Crater
+Rudaki,-51.7632,-3.9732,124.0,AA,Crater
+Ts ai Wen Chi,-23.1501,23.4727,124.0,AA,Crater
+Barma,-163.493,-40.9317,123.0,AA,Crater
+Neumann,-34.5557,-37.2216,122.0,AA,Crater
+Oskison,145.2433,60.3599,122.0,AA,Crater
+Unkei,-62.5988,-31.7934,121.0,AA,Crater
+Pampu Facula,-31.79,-57.76,120.44,FA,Facula
+Ictinus,-174.24,-79.56,120.0,AA,Crater
+Hawthorne,-115.3417,-51.3085,120.0,AA,Crater
+Hauptmann,179.5886,-23.6987,118.0,AA,Crater
+Bartok,-135.0643,-29.2204,118.0,AA,Crater
+Abu Nuwas,-21.1888,17.6291,117.0,AA,Crater
+Abedin,-10.6611,61.732,116.23,AA,Crater
+Timgad Vallis,116.4379,60.8847,116.0,VA,Vallis
+Ejo Faculae,159.5,14.5,115.0,FA,Facula
+Holbein,-29.8437,36.1611,115.0,AA,Crater
+Mussorgskij,-97.6498,32.8168,115.0,AA,Crater
+Hokusai,16.6496,57.8402,114.0,AA,Crater
+Boethius,-73.6433,-0.9765,114.0,AA,Crater
+Khansa,-51.9388,-58.9545,113.0,AA,Crater
+Disney,99.8036,-68.1473,113.0,AA,Crater
+Grainger,104.8141,-44.0881,113.0,AA,Crater
+Neruda,125.793,-52.6623,112.0,AA,Crater
+Prokofiev,62.9216,85.7726,112.0,AA,Crater
+Coleridge,-66.6034,-55.6654,112.0,AA,Crater
+Roerich,-58.9385,-84.3851,111.67,AA,Crater
+Thakur,-64.5736,-3.0485,111.0,AA,Crater
+Bulsara,60.0,-34.16,110.0,AA,Crater
+Kerouac,129.1047,25.2136,110.0,AA,Crater
+Ghiberti,-80.1493,-48.5483,110.0,AA,Crater
+Ts ao Chan,-142.3473,-13.3079,110.0,AA,Crater
+Wu Shujuan,13.27,-70.8,109.0,AA,Crater
+Titian,-42.5302,-3.6866,109.0,AA,Crater
+Andal,-37.7116,-47.5247,109.0,AA,Crater
+Carducci,-90.3887,-36.5405,108.19,AA,Crater
+Vincente,-142.9564,-56.747,108.0,AA,Crater
+Keats,-156.6464,-70.314,107.85,AA,Crater
+Harunobu,-140.9275,14.8796,107.0,AA,Crater
+Byron,-33.0038,-8.4358,106.58,AA,Crater
+Akutagawa,-141.0908,48.252,106.0,AA,Crater
+Gibran,-111.4373,35.7282,106.0,AA,Crater
+Alencar,-103.7783,-63.6369,106.0,AA,Crater
+Enheduanna,-33.5918,48.3398,105.0,AA,Crater
+Kenko,-16.1596,-21.3459,105.0,AA,Crater
+Amaral,117.8237,-26.4914,105.0,AA,Crater
+Hitomaro,-15.6549,-16.071,105.0,AA,Crater
+Balagtas,-13.9009,-22.563,104.0,AA,Crater
+Machaut,-82.373,-2.0508,104.0,AA,Crater
+Mahler,-18.822,-19.6833,104.0,AA,Crater
+Mickiewicz,-103.233,23.1526,103.0,AA,Crater
+Mofolo,-28.2213,-37.6759,103.0,AA,Crater
+Goldstone Catena,-32.0235,-15.6248,102.0,CA,Catena
+Sor Juana,-25.5922,50.5059,102.0,AA,Crater
+Mistral,-54.6715,4.6997,102.0,AA,Crater
+Equiano,-30.5914,-40.0024,102.0,AA,Crater
+Van Dijck,-166.6316,75.7978,101.53,AA,Crater
+Bagryana,76.266,-3.8892,101.0,AA,Crater
+Po Ya,-20.1724,-45.92,101.0,AA,Crater
+Eitoku,-157.1777,-21.7998,101.0,AA,Crater
+Hesiod,-34.2531,-58.265,101.0,AA,Crater
+Catullus,-67.5502,21.8954,100.2,AA,Crater
+Bibilava Faculae,157.2,16.4,100.0,FA,Facula
+Gluck,-18.7779,37.953,100.0,AA,Crater
+Chu Ta,-105.6621,2.0446,100.0,AA,Crater
+Stieglitz,67.6348,72.5359,100.0,AA,Crater
+Atget,166.3751,25.5724,100.0,AA,Crater
+Brahms,-177.3585,58.3234,100.0,AA,Crater
+van Gogh,-138.6787,-76.8752,99.0,AA,Crater
+Firdousi,65.3213,3.4656,98.0,AA,Crater
+Guinness,93.72,15.79,97.0,AA,Crater
+Tyagaraja,-148.8955,3.8923,97.0,AA,Crater
+Lu Hsun,-23.7636,-0.0102,96.0,AA,Crater
+Paestum Vallis,126.0368,60.2778,96.0,VA,Vallis
+Sarmiento,170.4156,-29.272,95.0,AA,Crater
+Lennon,41.179,-36.4142,95.0,AA,Crater
+Mansur,-163.609,47.4055,95.0,AA,Crater
+Flaubert,-72.7034,-13.8331,95.0,AA,Crater
+Gainsborough,175.4787,-35.7294,95.0,AA,Crater
+Lessing,-90.343,-28.4985,95.0,AA,Crater
+Repin,-63.3346,-19.123,95.0,AA,Crater
+Angkor Vallis,114.042,57.2833,94.97,VA,Vallis
+Al Akhtal,-99.7051,59.3831,94.29,AA,Crater
+Sibelius,-145.3715,-49.4951,94.0,AA,Crater
+Tintoretto,-22.9544,-47.9938,94.0,AA,Crater
+Hals,-114.9906,-54.9601,93.0,AA,Crater
+Savage,93.4052,-8.5913,93.0,AA,Crater
+Jokai,-138.4498,71.9343,93.0,AA,Crater
+Soseki,-38.7743,39.3071,92.0,AA,Crater
+Yeats,-35.0258,9.4421,92.0,AA,Crater
+Warhol,-6.2686,-2.5456,91.0,AA,Crater
+Carvalho,-51.61,26.82,90.0,AA,Crater
+Neidr Facula,57.3,35.9,90.0,FA,Facula
+Glinka,-112.5466,14.8271,89.0,AA,Crater
+Zapiola Rupes,-44.02,72.36,89.0,RU,Rupes
+Asvaghosa,-21.4937,10.6107,88.0,AA,Crater
+Capote,72.4131,-21.0965,88.0,AA,Crater
+Purcell,-152.2055,80.4319,87.67,AA,Crater
+El Husseini,26.66,-75.34,87.0,AA,Crater
+Simonides,-44.85,-29.1268,87.0,AA,Crater
+Philoxenus,-111.7517,-8.6789,87.0,AA,Crater
+Donne,-14.0517,2.9224,86.0,AA,Crater
+Judah Ha Levi,-108.0113,10.7897,85.0,AA,Crater
+Donelaitis,38.4195,-52.9581,85.0,AA,Crater
+Mansart,-123.3553,72.7212,84.97,AA,Crater
+Geddes,-29.719,27.1652,84.0,AA,Crater
+Scopas,174.7095,-81.2608,83.16,AA,Crater
+Al Jahiz,-21.7645,1.3624,83.0,AA,Crater
+Tsurayuki,-20.3388,-62.9928,83.0,AA,Crater
+Moody,144.8514,-13.2059,83.0,AA,Crater
+March,-176.2989,30.9454,83.0,AA,Crater
+Rilke,-12.574,-44.8142,82.0,AA,Crater
+Vlaminck,-13.5091,28.4759,82.0,AA,Crater
+Debussy,12.5377,-33.9513,81.0,AA,Crater
+Gaudi,69.1576,76.9025,81.0,AA,Crater
+Castiglione,87.9554,-40.8746,80.0,AA,Crater
+Couperin,-151.9433,29.74,80.0,AA,Crater
+Rajnis,-96.2148,4.3552,80.0,AA,Crater
+Truffaut,-63.21,13.49,79.0,AA,Crater
+Mahsati,109.71,39.57,79.0,AA,Crater
+Fet,179.7791,-4.7245,79.0,AA,Crater
+Gogol,-147.4602,-28.2584,79.0,AA,Crater
+Liszt,-168.3381,-16.134,79.0,AA,Crater
+Serp Facula,50.94,3.9,78.0,FA,Facula
+Rimbaud,-148.8957,-63.6214,78.0,AA,Crater
+Ravel,-38.1856,-12.0121,78.0,AA,Crater
+Dickens,-155.9588,-73.2632,77.31,AA,Crater
+Sher Gil,134.743,-45.2623,77.0,AA,Crater
+Nizami,-166.7069,70.4636,77.0,AA,Crater
+Poe,159.1019,43.7571,77.0,AA,Crater
+Cahokia Vallis,126.9416,65.5471,77.0,VA,Vallis
+Puccini,-45.3216,-65.3922,76.0,AA,Crater
+Yun Son Do,-110.0841,-73.4901,76.0,AA,Crater
+Bjornson,-113.9881,73.107,75.93,AA,Crater
+Rumi,-105.2997,-24.1988,75.0,AA,Crater
+Basho,-170.4526,-32.3923,75.0,AA,Crater
+Dvorak,-12.1299,-9.3963,75.0,AA,Crater
+Heine,-124.8843,32.4603,73.0,AA,Crater
+Boznanska,-40.7549,59.6448,72.0,AA,Crater
+Takanobu,-108.5622,30.6605,72.0,AA,Crater
+Bruegel,-109.4556,49.7274,72.0,AA,Crater
+Thoreau,-132.6373,5.9445,72.0,AA,Crater
+Leopardi,175.1597,-72.7552,71.45,AA,Crater
+To Ngoc Van,-111.7025,52.4863,71.0,AA,Crater
+Belinskij,-103.9246,-77.0939,70.67,AA,Crater
+Madu Facula,-74.87,-21.24,70.0,FA,Facula
+Camoes,-68.3909,-71.4193,70.0,AA,Crater
+Gauguin,-100.0072,66.3585,70.0,AA,Crater
+Po Chu I,-165.2833,-6.9449,70.0,AA,Crater
+Zola,-178.2461,49.7487,70.0,AA,Crater
+Marti,-168.2563,-75.9647,69.48,AA,Crater
+Navoi,160.4052,58.8197,69.0,AA,Crater
+Giambologna,-124.112,-42.5775,69.0,AA,Crater
+Li Ch ing Chao,-71.1707,-77.9635,69.0,AA,Crater
+Bronte,-127.0567,38.3918,68.0,AA,Crater
+Callicrates,-30.3734,-66.515,68.0,AA,Crater
+de Graft,1.8919,22.0543,68.0,AA,Crater
+Rude,-79.2887,-33.222,68.0,AA,Crater
+Bilokur,-108.33,-0.79,67.0,AA,Crater
+Hurley,-6.992,-87.3635,67.0,AA,Crater
+Villa Lobos,6.7934,5.2707,67.0,AA,Crater
+Spitteler,-60.2626,-69.181,67.0,AA,Crater
+Balzac,-144.666,10.6226,67.0,AA,Crater
+Calvino,-56.0324,-3.9913,67.0,AA,Crater
+Cezanne,-123.6887,-8.4696,67.0,AA,Crater
+Eastman,125.7629,9.5179,67.0,AA,Crater
+Sadi,-51.256,-79.2413,66.54,AA,Crater
+Nervo,-179.8914,42.7002,66.0,AA,Crater
+Okyo,-74.6611,-70.0539,66.0,AA,Crater
+Codesido,153.01,-68.19,64.0,AA,Crater
+Nakahi Facula,17.8,-52.7,64.0,FA,Facula
+Rizal,-146.98,82.48,64.0,AA,Crater
+Ruysch,94.1226,-10.7007,64.0,AA,Crater
+Seuss,33.1627,7.6523,64.0,AA,Crater
+Caral Vallis,129.29,62.6583,64.0,VA,Vallis
+Whitman,-111.6418,41.4023,64.0,AA,Crater
+Holberg,-59.5651,-67.37,64.0,AA,Crater
+Kosho,-139.8657,59.9261,64.0,AA,Crater
+Saikaku,-177.9722,71.959,64.0,AA,Crater
+Yelcho Rupes,135.89,23.54,63.0,RU,Rupes
+Echegaray,-20.2173,43.4798,63.0,AA,Crater
+Kuiper,-31.3203,-11.3363,62.0,AA,Crater
+LâEngle,69.6222,-86.6299,62.0,AA,Crater
+Le Guin,-102.74,-18.76,61.0,AA,Crater
+Traba,-117.53,5.56,61.0,AA,Crater
+Endeavour Rupes,-31.3808,38.3597,61.0,RU,Rupes
+Petofi,119.3499,-83.5549,61.0,AA,Crater
+Tung Yuan,-62.828,75.0249,60.46,AA,Crater
+Kandinsky,78.7837,87.8942,60.0,AA,Crater
+Beckett,111.2939,-40.2014,60.0,AA,Crater
+Damer,-115.8143,36.3643,60.0,AA,Crater
+Grieg,-15.36,52.49,59.0,AA,Crater
+Karsh,78.8538,-35.4858,58.0,AA,Crater
+Gordimer,-170.9,87.73,58.0,AA,Crater
+Guido d Arezzo,-18.5344,-38.4133,58.0,AA,Crater
+Rameau,-37.2387,-54.5849,58.0,AA,Crater
+Munch,152.8229,40.48,57.0,AA,Crater
+Futabatei,-83.5232,-16.0514,57.0,AA,Crater
+Weâwha,-151.32,-42.57,56.0,AA,Crater
+Horace,-50.0218,-69.3438,56.0,AA,Crater
+Nairne,1.59,-70.34,56.0,AA,Crater
+Gata Facula,38.6,-52.9,55.0,FA,Facula
+Kobro,81.2163,-82.16,54.0,AA,Crater
+Komeda,90.4712,-82.7449,54.0,AA,Crater
+Degas,-127.3399,37.0847,54.0,AA,Crater
+Pahinui,146.7904,-28.1556,54.0,AA,Crater
+Ngu Facula,-90.85,-22.77,53.0,FA,Facula
+Aristoxenus,-17.4574,83.9348,52.14,AA,Crater
+Motonobu,-65.32,0.78,52.0,AA,Crater
+Lucena,-156.1,-25.21,52.0,AA,Crater
+Lovecraft,-73.8159,-86.2387,51.97,AA,Crater
+Freire,145.54,-73.36,51.0,AA,Crater
+Martial,-178.3319,68.4682,51.0,AA,Crater
+Serao,-33.99,-50.01,50.0,AA,Crater
+Agwo Facula,146.3,22.4,50.0,FA,Facula
+Han Kan,-146.4019,-72.1294,50.0,AA,Crater
+Tolkien,148.9177,88.8191,50.0,AA,Crater
+Nampeyo,-49.9562,-40.3277,49.0,AA,Crater
+Erte,-117.3342,27.443,48.5,AA,Crater
+Coatl Facula,143.45,-29.75,48.29,FA,Facula
+Grotell,-31.6307,71.0869,48.25,AA,Crater
+Desprez,-101.2536,81.0752,47.05,AA,Crater
+Amru Al Qays,-176.1146,12.4276,47.0,AA,Crater
+Janacek,-154.8525,55.7152,47.0,AA,Crater
+Sander,154.5575,42.4271,47.0,AA,Crater
+Canova,-3.71,25.6,46.0,AA,Crater
+Theophanes,-142.7752,-5.0187,46.0,AA,Crater
+Mangeshkar,141.44,60.12,45.0,AA,Crater
+Ahas Facula,-89.4,-21.37,45.0,FA,Facula
+Amaru Facula,10.5,-49.8,45.0,FA,Facula
+Bellini,87.17,-33.77,45.0,AA,Crater
+Veronese,-55.95,5.3,45.0,AA,Crater
+Lorde,-49.57,-69.12,45.0,AA,Crater
+Halim,-100.94,48.87,44.0,AA,Crater
+Albizu,69.1,27.41,43.0,AA,Crater
+Burns,-117.374,54.1027,43.0,AA,Crater
+Flaiano,-76.7301,-21.29,43.0,AA,Crater
+Nasir,26.7,-20.33,42.0,AA,Crater
+Na Hye-sok,132.94,58.36,42.0,AA,Crater
+Wergeland,-56.3556,-37.9274,42.0,AA,Crater
+MacNicol,4.05,-68.19,42.0,AA,Crater
+Apollodorus,163.2836,30.5376,41.5,AA,Crater
+Yinshe Facula,168.78,-46.32,41.03,FA,Facula
+Sontag,166.66,36.59,41.0,AA,Crater
+Chiang K ui,-102.8012,14.7071,41.0,AA,Crater
+Ular Facula,-29.95,-55.1,41.0,FA,Facula
+Ovid,-20.2265,-69.7718,41.0,AA,Crater
+Rainey,-39.56,-33.55,40.0,AA,Crater
+Rivera,32.1802,69.2898,40.0,AA,Crater
+Benoit,104.3525,7.4832,40.0,AA,Crater
+Sarpa Facula,-30.87,-53.07,39.0,FA,Facula
+Bitin Facula,-28.45,-51.55,39.0,FA,Facula
+Kyosai,4.8556,25.1532,39.0,AA,Crater
+Piazzolla,-0.42,34.38,38.0,AA,Crater
+Masuka,-70.24,32.0,38.0,AA,Crater
+Price,59.16,15.15,38.0,AA,Crater
+Enwonwu,121.9562,-10.0062,38.0,AA,Crater
+Balanchine,175.5167,38.4689,38.0,AA,Crater
+Nawahi,145.259,35.8844,38.0,AA,Crater
+Chesterton,-126.8993,88.5137,37.23,AA,Crater
+Bunin,-141.76,84.47,37.0,AA,Crater
+Cunningham,157.0733,30.4106,37.0,AA,Crater
+Pasch,134.7496,46.1241,37.0,AA,Crater
+Baranauskas,-39.7579,50.7266,36.0,AA,Crater
+Hopper,-55.9592,-12.4421,36.0,AA,Crater
+Petronius,-40.5132,86.0603,36.0,AA,Crater
+Anguissola,142.65,80.69,35.41,AA,Crater
+Morrison,-127.43,79.66,35.0,AA,Crater
+Tuqan,-34.63,-53.01,35.0,AA,Crater
+Plath,-38.8405,37.8589,35.0,AA,Crater
+Zmija Facula,92.25,-37.35,34.7,FA,Facula
+Montgomery,108.15,23.27,34.0,AA,Crater
+Copley,-86.0099,-38.6255,34.0,AA,Crater
+Namatjira,-33.0375,58.8181,34.0,AA,Crater
+Brooks,-168.015,-45.217,34.0,AA,Crater
+Popova,-66.7304,-34.7211,34.0,AA,Crater
+Hovnatanian,172.7138,-7.6774,34.0,AA,Crater
+Du Fu,-93.6573,25.0021,33.0,AA,Crater
+Vazov,147.67,-65.4,33.0,AA,Crater
+Noonuccal,25.99,17.05,32.0,AA,Crater
+Suge Facula,59.6,26.1,32.0,FA,Facula
+Abeeso Facula,145.4,21.7,32.0,FA,Facula
+Bek,-50.987,21.1606,32.0,AA,Crater
+Kertesz,146.0762,27.3716,32.0,AA,Crater
+Berlioz,38.6616,79.363,31.44,AA,Crater
+Kulthum,93.5316,50.7211,31.0,AA,Crater
+Kirby,-151.32,82.96,31.0,AA,Crater
+Caruso,-76.3646,-2.3332,31.0,AA,Crater
+Tryggvadottir,-171.5579,89.5513,31.0,AA,Crater
+Nwapa,142.24,-10.8,30.0,AA,Crater
+Driscoll,-33.5841,30.5832,30.0,AA,Crater
+Josetsu,-134.93,83.58,30.0,AA,Crater
+Yoshikawa,106.0328,81.2134,30.0,AA,Crater
+Varma,-18.9745,80.0436,30.0,AA,Crater
+Fonteyn,95.5132,32.8217,29.0,AA,Crater
+Barney,59.7101,-11.6895,29.0,AA,Crater
+Maciji Facula,164.0,14.9,29.0,FA,Facula
+Burke,-171.5596,85.9085,28.5,AA,Crater
+Schoenberg,-136.0814,-16.0585,28.0,AA,Crater
+Sapkota,-132.7894,86.0879,27.4,AA,Crater
+Kuniyoshi,-37.4854,-57.8719,27.0,AA,Crater
+Jimenez,-152.31,81.83,27.0,AA,Crater
+Tansen,-71.6694,4.1081,27.0,AA,Crater
+Fuller,-42.6549,82.6328,26.96,AA,Crater
+Vonnegut,110.09,82.72,26.61,AA,Crater
+Makeba,-1.41,14.22,26.0,AA,Crater
+Remarque,-6.4556,84.9427,25.9,AA,Crater
+Laxness,-50.0377,83.2672,25.89,AA,Crater
+Berry,112.73,70.57,25.0,AA,Crater
+Thueban Facula,159.5,48.7,25.0,FA,Facula
+Myron,-84.8602,71.2118,25.0,AA,Crater
+Egonu,61.4805,67.1483,25.0,AA,Crater
+Ensor,-17.6513,82.3542,24.81,AA,Crater
+Carolan,31.766,83.8765,24.34,AA,Crater
+Matabei,-14.0456,-39.8545,24.0,AA,Crater
+Xiao Zhao,123.8416,10.5847,24.0,AA,Crater
+Calder,12.7469,3.5143,24.0,AA,Crater
+Matabei,-13.8978,-39.8707,23.52,AA,Crater
+Ailey,177.9231,45.5848,23.0,AA,Crater
+Havu Facula,-28.45,-52.22,23.0,FA,Facula
+Raden Saleh,158.8345,2.0733,23.0,AA,Crater
+Berkel,26.8101,-13.7259,23.0,AA,Crater
+David,67.8731,-17.6632,23.0,AA,Crater
+Rikyu,-22.7372,79.9075,22.39,AA,Crater
+Ashevak,-49.25,-29.91,21.0,AA,Crater
+Snorri,-83.244,-9.1684,21.0,AA,Crater
+Anyte,149.33,79.5,20.92,AA,Crater
+Nzoka Facula,165.3,15.4,20.0,FA,Facula
+Dominici,-36.4935,1.291,20.0,AA,Crater
+Qiu Ying,-85.7042,82.6672,20.0,AA,Crater
+Hodgkins,17.9696,29.1208,19.0,AA,Crater
+Angelou,-66.71,80.32,18.0,AA,Crater
+Ives,-111.9896,-32.8714,18.0,AA,Crater
+Bechet,-93.6628,83.0777,17.6,AA,Crater
+Yamada,136.1633,82.5404,17.1,AA,Crater
+Strauss,74.47,70.42,17.0,AA,Crater
+Nureyev,-173.1281,11.6775,16.0,AA,Crater
+Mena,-124.7349,-0.1705,15.0,AA,Crater
+Qi Baishi,164.3671,-4.3062,15.0,AA,Crater
+Waters,-105.4534,-8.9583,15.0,AA,Crater
+Ibab Facula,160.8,14.5,13.0,FA,Facula
+Martins,55.0694,-7.9999,12.4,AA,Crater
+Petipa,21.0524,11.5364,12.0,AA,Crater
+Monk,63.8059,66.0844,12.0,AA,Crater
+Hun Kal,-20.0089,-0.4551,1.13,AA,Crater
+Caduceata,-134.9999,45.0001,0.0,AL,Albedo Feature
+Solitudo Iovis,0.0001,0.0,0.0,AL,Albedo Feature
+Solitudo Admetei,-89.9999,55.0001,0.0,AL,Albedo Feature
+Gallia,-119.9999,40.0001,0.0,AL,Albedo Feature
+Solitudo Argiphontae,25.0001,-10.0,0.0,AL,Albedo Feature
+Pleias,-139.9999,15.0001,0.0,AL,Albedo Feature
+Solitudo Neptuni,-149.9999,30.0001,0.0,AL,Albedo Feature
+Solitudo Persephones,135.0001,-41.0,0.0,AL,Albedo Feature
+Apollonia,45.0001,45.0001,0.0,AL,Albedo Feature
+Australia,0.0001,-72.5,0.0,AL,Albedo Feature
+Aurora,-89.9999,45.0001,0.0,AL,Albedo Feature
+Borea,0.0001,75.0001,0.0,AL,Albedo Feature
+Solitudo Phoenicis,135.0001,25.0001,0.0,AL,Albedo Feature
+Solitudo Promethei,-142.4999,-45.0,0.0,AL,Albedo Feature
+Tricrena,-35.9999,0.0,0.0,AL,Albedo Feature
+Heliocaminus,-169.9999,40.0001,0.0,AL,Albedo Feature
+Hesperis,5.0001,-45.0,0.0,AL,Albedo Feature
+Pieria,90.0001,0.0,0.0,AL,Albedo Feature
+Cyllene,90.0001,-41.0,0.0,AL,Albedo Feature
+Liguria,135.0001,45.0001,0.0,AL,Albedo Feature
+Pentas,50.0001,5.0001,0.0,AL,Albedo Feature
+Phaethontias,-166.9999,0.0,0.0,AL,Albedo Feature
+Solitudo Lycaonis,-106.9999,0.0,0.0,AL,Albedo Feature
+Solitudo Alarum,70.0001,-15.0,0.0,AL,Albedo Feature
+Solitudo Aphrodites,70.0001,25.0001,0.0,AL,Albedo Feature
+Solitudo Atlantis,150.0001,-35.0,0.0,AL,Albedo Feature
+Solitudo Criophori,130.0001,0.0,0.0,AL,Albedo Feature
+Solitudo Helii,-179.9999,-10.0,0.0,AL,Albedo Feature
+Solitudo Hermae Trismegisti,-44.9999,-45.0,0.0,AL,Albedo Feature
+Solitudo Horarum,-114.9999,25.0001,0.0,AL,Albedo Feature
+Solitudo Maiae,-154.9999,-15.0,0.0,AL,Albedo Feature
+Solitudo Martis,-99.9999,-35.0,0.0,AL,Albedo Feature

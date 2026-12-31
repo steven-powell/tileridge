@@ -1,0 +1,197 @@
+name,lon,lat,diameter_km,code,type
+Mysia Sulci,-7.8,-7.0,5066.0,SU,Sulcus
+Marius Regio,172.3,2.5,4940.0,RE,Regio
+Galileo Regio,-127.0,45.0,4439.0,RE,Regio
+Melotte Regio,115.0,-12.0,4100.0,RE,Regio
+Nicholson Regio,-6.4,-33.1,3900.0,RE,Regio
+Arbela Sulcus,-4.0,-34.0,3850.0,SU,Sulcus
+Perrine Regio,-28.0,34.0,3800.0,RE,Regio
+Lakhmu Fossae,-128.0,50.4,3700.0,FO,Fossa
+Phrygia Sulcus,-20.6,12.0,3700.0,SU,Sulcus
+Borsippa Sulcus,0.0,-60.0,3300.0,SU,Sulcus
+Sippar Sulcus,-170.2,-19.9,3260.0,SU,Sulcus
+Barnard Regio,-11.6,-6.8,3200.0,RE,Regio
+Babylon Sulci,-95.5,-22.5,3100.0,SU,Sulcus
+Mashu Sulcus,150.0,34.0,2960.0,SU,Sulcus
+Zu Fossae,-150.5,38.5,2900.0,FO,Fossa
+Bubastis Sulci,135.0,-81.0,2730.0,SU,Sulcus
+Shuruppak Sulcus,128.25,-19.6183,2730.0,SU,Sulcus
+Mummu Sulci,180.0,-39.0,2680.0,SU,Sulcus
+Uruk Sulcus,-160.0,3.4,2200.0,SU,Sulcus
+Xibalba Sulcus,-71.1,43.0,2200.0,SU,Sulcus
+Hursag Sulcus,111.5381,-9.4939,2183.0,SU,Sulcus
+Sicyon Sulcus,-15.3,33.7,2125.0,SU,Sulcus
+Apsu Sulci,134.8,-37.5,1950.0,SU,Sulcus
+Nineveh Sulcus,-53.0,23.2,1700.0,SU,Sulcus
+Lagash Sulcus,-164.0111,-8.9896,1575.0,SU,Sulcus
+Nun Sulci,43.6,49.5,1500.0,SU,Sulcus
+Dardanus Sulcus,-12.7,-31.5,1500.0,SU,Sulcus
+Elam Sulci,160.0,60.0,1500.0,SU,Sulcus
+Nippur Sulcus,176.6466,35.4057,1425.0,SU,Sulcus
+Aquarius Sulcus,-4.0,52.4,1420.0,SU,Sulcus
+Harpagia Sulcus,46.5,-11.8,1400.0,SU,Sulcus
+Anshar Sulcus,161.3,18.9,1372.0,SU,Sulcus
+Tiamat Sulcus,150.9,4.14,1330.0,SU,Sulcus
+Umma Sulcus,110.5,4.1,1270.0,SU,Sulcus
+Kishar Sulcus,143.4,-6.4,1187.0,SU,Sulcus
+Ur Sulcus,-177.5,49.5,1145.0,SU,Sulcus
+Larsa Sulci,100.0,2.0,1130.0,SU,Sulcus
+Erech Sulcus,-179.2,-7.3,953.0,SU,Sulcus
+Philae Sulcus,-168.2,68.4,900.0,SU,Sulcus
+Byblus Sulcus,160.3,37.6,645.0,SU,Sulcus
+Philus Sulcus,150.1,44.5,465.0,SU,Sulcus
+Dukug Sulcus,-2.5,83.7,385.0,SU,Sulcus
+Lakhamu Fossa,132.8,-11.7,370.0,FO,Fossa
+Busiris Facula,144.7,16.0,369.0,FA,Facula
+Akitu Sulcus,166.0,39.0,365.0,SU,Sulcus
+Memphis Facula,-131.91,14.1,361.0,FA,Facula
+Thebes Facula,157.8,7.1,360.0,FA,Facula
+Epigeus,179.3496,22.9614,343.0,AA,Crater
+Coptos Facula,151.0,10.0,329.0,FA,Facula
+Terah Catena,82.4,7.1,283.0,CA,Catena
+Hermopolis Facula,164.7,22.3,260.0,FA,Facula
+Buto Facula,156.8,13.3,245.0,FA,Facula
+Akhmin Facula,170.2,28.3,245.0,FA,Facula
+Bigeh Facula,-94.3,29.0,224.0,FA,Facula
+Siwah Facula,-143.0,7.0,220.0,FA,Facula
+Anzu,-62.7329,63.5061,210.0,AA,Crater
+Nidaba,-123.434,17.7489,199.0,AA,Crater
+Ninki,-120.7901,-8.3659,194.0,AA,Crater
+Damkina,-4.8825,-30.1682,190.0,AA,Crater
+Tettu Facula,-160.96,37.6,189.0,FA,Facula
+Teshub,80.7153,-68.2973,188.0,AA,Crater
+Edfu Facula,-147.1,25.7,184.0,FA,Facula
+Abydos Facula,-153.44,33.3263,180.0,FA,Facula
+Ombos,123.8357,4.7516,177.0,AA,Crater
+Hathor,91.261,-66.9049,173.0,AA,Crater
+Zakar,26.3258,31.2763,170.0,AA,Crater
+Serapis,-44.1132,-12.4,169.0,AA,Crater
+Selket,-105.7044,15.0286,168.0,AA,Crater
+Enki Catena,-13.8562,38.8371,160.0,CA,Catena
+Gilgamesh,-124.8293,-62.8438,153.0,AA,Crater
+Menhit,-140.3204,-36.3121,140.0,AA,Crater
+Punt,120.1472,-24.889,135.0,AA,Crater
+Tashmetum,95.4594,-39.7197,135.0,AA,Crater
+Atra hasis,105.8912,22.5439,133.0,AA,Crater
+Lagamal,115.7861,64.2951,131.0,AA,Crater
+Enkidu,34.8747,-26.6061,122.0,AA,Crater
+Hershef,90.6192,47.389,120.0,AA,Crater
+Irkalla,-114.8395,-32.5176,117.0,AA,Crater
+Anubis,-128.6643,-84.4409,114.0,AA,Crater
+Harakhtes,-100.2577,35.9494,108.0,AA,Crater
+Osiris,-166.3083,-38.0006,107.0,AA,Crater
+Hedetet,108.9857,-32.9066,106.0,AA,Crater
+Melkart,173.9286,-9.8582,105.0,AA,Crater
+Nanshe Catena,7.1,15.4,103.8,CA,Catena
+Seker,14.6247,-39.1561,103.0,AA,Crater
+Amon,139.3857,33.6939,102.0,AA,Crater
+Thoth,-147.2516,-43.222,102.0,AA,Crater
+Mush,-114.7742,-15.117,99.0,AA,Crater
+Eshmun,167.8813,-17.45,98.0,AA,Crater
+Hapi,147.3374,-30.572,96.0,AA,Crater
+Yaroun Patera,-142.1539,-46.6496,96.0,PE,Patera
+Sati,-12.8022,30.8368,95.0,AA,Crater
+Ta urt,55.8011,27.6588,94.0,AA,Crater
+Tros,-27.2632,11.1418,94.0,AA,Crater
+Kulla,-113.8659,33.2192,93.0,AA,Crater
+Ninlil,-118.3242,6.2698,91.0,AA,Crater
+Ilus,-110.4318,-13.4555,90.0,AA,Crater
+Halieus,-167.1406,34.4494,90.0,AA,Crater
+Neith,-6.9737,29.4549,90.0,AA,Crater
+Nut,90.7978,-54.2115,90.0,AA,Crater
+Isimu,0.0,8.5,89.5,AA,Crater
+Misharu,24.1082,-4.3055,88.0,AA,Crater
+Ninsum,-140.5522,-14.3451,88.0,AA,Crater
+Kadi,-178.5044,47.6753,87.0,AA,Crater
+Wepwawet,-59.8132,-69.889,86.0,AA,Crater
+Ashima,-122.9802,-39.0478,84.0,AA,Crater
+Dendera,104.5368,-1.1165,82.0,AA,Crater
+Ninkasi,-48.8522,59.2061,81.0,AA,Crater
+Khonsu,169.1698,-37.5137,80.0,AA,Crater
+Kishar,10.5401,72.6994,78.0,AA,Crater
+Kingu,132.9731,-34.6594,78.0,AA,Crater
+Bau,-48.6698,23.0527,77.0,AA,Crater
+Ilah,-160.6242,22.0022,76.0,AA,Crater
+Isis,158.8027,-67.278,75.0,AA,Crater
+Agrotes,167.3802,60.933,74.0,AA,Crater
+Gir,-145.7467,34.0473,73.0,AA,Crater
+Gad,-137.5583,-13.5643,72.0,AA,Crater
+Cisti,-64.2269,-31.5951,70.0,AA,Crater
+Haroeris,63.1758,28.5275,70.0,AA,Crater
+Musa Patera,171.5374,-31.349,69.0,PE,Patera
+Ishkur,-8.3714,0.3659,67.0,AA,Crater
+Khnum Catena,10.7312,32.902,66.0,CA,Catena
+Lugalmeslam,166.1148,23.7198,64.0,AA,Crater
+Laomedon,-77.9,20.9,64.0,AA,Crater
+Agreus,127.3022,15.8714,63.0,AA,Crater
+Bes,179.0401,-25.4775,63.0,AA,Crater
+Ammura,17.6478,31.7637,61.5,AA,Crater
+Sebek,3.2241,61.2544,61.0,AA,Crater
+Geb,177.3549,56.4104,60.0,AA,Crater
+Lumha,-154.2335,36.011,58.0,AA,Crater
+Adapa,-31.3192,73.0835,57.0,AA,Crater
+Apophis,83.8358,-8.1236,57.0,AA,Crater
+Khumbam,24.6478,-24.1,57.0,AA,Crater
+Danel,-21.2961,-4.3308,56.0,AA,Crater
+Geinos,140.5643,18.6426,56.0,AA,Crater
+Nanna,118.1302,-17.6061,56.0,AA,Crater
+Sapas,-33.9906,57.4522,56.0,AA,Crater
+Anu,15.7527,65.2363,55.0,AA,Crater
+El,-151.3577,1.0055,55.0,AA,Crater
+Neheh,-62.6626,72.1275,54.0,AA,Crater
+Nigirsu,39.4313,-58.2555,53.0,AA,Crater
+Andjeti,-161.1049,-52.75,52.0,AA,Crater
+Tammuz,129.2401,13.45,51.0,AA,Crater
+Namtar,19.3022,-58.3412,50.0,AA,Crater
+Heliopolis Facula,-147.0,18.5,50.0,FA,Facula
+Nah Hunte,-85.2626,-17.7574,47.0,AA,Crater
+Mehit,-164.3865,28.9547,47.0,AA,Crater
+Khepri,-147.5577,20.4137,47.0,AA,Crater
+Etana,19.6456,74.7439,46.0,AA,Crater
+Hammamat Patera,41.8968,-24.2284,45.0,PE,Patera
+Shu,3.1588,43.1602,44.0,AA,Crater
+Hamra Patera,-171.3743,-77.3546,43.0,PE,Patera
+Ba al,30.0272,24.9225,43.0,AA,Crater
+Latpon,-171.2137,58.7363,43.0,AA,Crater
+Mor,32.6519,30.5514,41.0,AA,Crater
+Gushkin,-45.9756,20.7477,40.5,AA,Crater
+Achelous,-11.7769,61.9022,40.0,AA,Crater
+Diment,8.2327,23.1398,40.0,AA,Crater
+Humbaba,-67.3091,-55.1459,40.0,AA,Crater
+Saltu,7.2264,-14.1527,40.0,AA,Crater
+Nabu,-1.1918,-45.3885,40.0,AA,Crater
+Adad,1.9776,57.4267,39.0,AA,Crater
+Seima,144.0253,17.0945,38.0,AA,Crater
+Rum Patera,177.1836,-30.6563,38.0,PE,Patera
+Aya,37.9769,68.3412,38.0,AA,Crater
+Gula,-12.2973,64.1467,38.0,AA,Crater
+Natrun Patera,176.7446,-30.9327,37.5,PE,Patera
+We ila,69.6527,-12.3621,36.0,AA,Crater
+Enlil,47.9041,55.3637,34.6,AA,Crater
+Min,-1.2558,29.2335,33.0,AA,Crater
+Zaqar,-37.4146,58.161,33.0,AA,Crater
+Ningishzida,170.1615,14.1061,32.0,AA,Crater
+Maa,156.369,1.2992,31.0,AA,Crater
+Erichthonius,-175.2637,-15.3233,31.0,AA,Crater
+Ptah,142.9478,-65.9,30.0,AA,Crater
+Nefertum,38.9629,44.35,29.0,AA,Crater
+Hay tau,-133.1255,14.4355,27.0,AA,Crater
+Tanit,-36.6234,57.4918,26.0,AA,Crater
+Asshur,26.517,54.1643,25.5,AA,Crater
+Anhur,167.6779,32.6253,25.0,AA,Crater
+Mot,-165.9495,9.9335,23.0,AA,Crater
+Ea,-148.731,17.7165,20.0,AA,Crater
+Sin,2.5357,52.9426,19.0,AA,Crater
+Khensu,-152.9295,1.0225,17.0,AA,Crater
+Upuant,40.4588,46.4041,17.0,AA,Crater
+Ruti,51.3533,13.2275,16.0,AA,Crater
+Kittu,25.3951,0.4,15.0,AA,Crater
+Mont,48.0471,44.6205,15.0,AA,Crater
+Antum,141.0636,5.0876,14.75,AA,Crater
+Aleyin,-134.0803,15.139,12.4,AA,Crater
+Amset,-178.7536,-14.4074,11.0,AA,Crater
+Nergal,159.6691,38.5849,9.6,AA,Crater
+Mir,129.7018,-3.3007,8.0,AA,Crater
+Chrysor,-134.3386,15.3,7.0,AA,Crater
+En zu,-168.3999,11.5949,5.0,AA,Crater
+Anat,-128.0,-4.1,2.9,AA,Crater

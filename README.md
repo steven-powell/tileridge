@@ -21,6 +21,7 @@ into an ASP.NET page), and headlessly, as a console renderer that writes video f
 | `TileRidge.Avalonia.Vulkan` | An Avalonia control drawing with Vulkan. |
 | `TileRidge.Web` | A WebGL2 control for WebAssembly. Ships its JavaScript as static web assets, so a host page finds it at `_content/TileRidge.Web/`. |
 | `TileRidge.Weather` | Real weather as data fields: cloud, temperature, precipitation and wind, from Open-Meteo and RainViewer. |
+| `TileRidge.Planets` | Other worlds: the Moon, Mars, Mercury, Venus, Io, Europa, Ganymede, Titan, Enceladus, Ceres, Vesta and Phobos, with named features from the IAU gazetteer. |
 | `TileRidge.Render` | The headless renderer, as a .NET tool. Needs the .NET 10 SDK to install. |
 
 ## Quick start
@@ -912,6 +913,93 @@ layers at once put both through a composite:
 engine.SetVectorSource(new CompositeTileSource(pictures, new MapsuiVectorSource(map)));
 ```
 
+## Other worlds
+
+```csharp
+PlanetView.Show(engine, PlanetaryBodies.Mars);                       // imagery, size, polar colour
+PlanetView.Show(engine, PlanetaryBodies.Moon, PlanetaryBodies.Moon.Layers[1]);   // a different mosaic
+```
+
+Twelve bodies, all keyless, from NASA's Solar System Treks: Mercury, Venus, the Moon, Mars,
+Phobos, Vesta, Ceres, Io, Europa, Ganymede, Titan and Enceladus. `PlanetaryBodies.All` lists them, each with the mosaics
+that were verified to serve tiles and the deepest level the service actually published.
+
+Nothing in the engine is planet-aware. Map space is 2 pi R across for every world, so a smaller
+body is not a smaller globe - it is the same globe with more of its own metres wrapped onto it.
+What a body changes is the one conversion between map units and real metres:
+
+```csharp
+engine.Body = new MapBody("Europa", 1_560_800);     // name and mean radius, and that is all
+```
+
+After that a scale bar, a camera height, an elevation and the globe's own resolution band all
+read in that world's metres. `MapBody.Earth` is the default and nothing moves on it.
+
+Planetary services publish in simple cylindrical rather than Web Mercator, so `EquirectangularSource`
+reprojects: both grids are cylindrical and share their columns exactly, so all that differs is
+which row of the source a row of the output comes from. Wrap any equirectangular source in it and
+the existing pyramid, terrain, globe and all three backends carry over unchanged.
+
+```csharp
+var trek = new TrekTileSource("Mars", "Mars_Viking_MDIM21_ClrMosaic_global_232m", "jpg", maxLevel: 7);
+engine.SetTileSource(new EquirectangularSource(trek, "Mars", sourceMaxLevel: 7, maxLevel: 8));
+```
+
+**Names.** The IAU Gazetteer of Planetary Nomenclature, embedded, so it works with no network -
+up to 1,500 features a body, largest first.
+
+```csharp
+foreach (var f in PlanetaryNames.Worth(PlanetaryBodies.Mars, camera.GroundResolution, limit: 24))
+    Console.WriteLine($"{f.Name}  {f.Longitude}, {f.Latitude}  {f.DiameterKm} km");
+```
+
+`Worth` keeps what is bigger than its own label and smaller than the frame, so a whole-planet view
+names the great basins and a close one names the craters in them, from one table and one rule.
+
+To place a name on the ground, use `SurfaceProjector` rather than `GroundProjector`: it runs the
+tile shader's own globe warp forward, and reports a point round the far side as not visible - which
+a flat projection cannot do, since a crater on the far side still projects to a plausible pixel.
+
+```csharp
+var surface = new SurfaceProjector(camera);
+var (x, y, visible) = surface.ToScreenLonLat(feature.Longitude, feature.Latitude);
+```
+
+**Which way it is facing** is an input, not something worked out here. Whatever already knows
+where the planets are knows this too, and two programs computing it separately is two chances to
+disagree quietly.
+
+```csharp
+BodyView.Face(engine, new BodyOrientation(subEarthLon, subEarthLat, polePositionAngle));
+BodyView.Fit(engine, 0.8);                       // fills 80% of the shorter side
+var across = BodyView.ApparentDiameterPixels(engine);
+```
+
+Web Mercator cannot reach a pole, so about five degrees at each end is painted
+`Globe.CapColour` rather than drawn - the same hole it leaves on the earth, more noticeable where
+the cap is the most recognisable thing on the body. Each body carries a colour to suit.
+
+Terrain is off on other worlds. Trek's elevation layers are 8-bit renderings with no documented
+range, so they are offered as imagery - the Moon's "LOLA relief" - rather than wired into the
+terrain, which would mean inventing a minimum and maximum and getting plausible-looking relief
+that is wrong by an unknown factor.
+
+### Several bodies at once
+
+A planetarium drawing a planet and its moons wants something else: one image per body on one
+sphere each, not a tile pyramid. No cache, no camera, no hole at the poles - and a gas giant,
+which has no surface to map and no tiles published anywhere, becomes just another picture.
+
+```csharp
+var level = BodyTexture.LevelFor(PlanetaryBodies.Io, diameterPixels: 240);
+var io = await BodyTexture.BuildAsync(PlanetaryBodies.Io, level: level);   // RGBA8, 2:1
+var (positions, texCoords, indices) = BodyTexture.UnitSphere(segments: 64);
+```
+
+The image is handed back rather than uploaded, and the mesh is a unit sphere with +Z through the
+north pole: scale it by the body's radius and draw it on whatever surface the stars are already
+being drawn on. `BodyOrientation` turns it.
+
 ## Markers
 
 Pins that stand on the terrain, keep their size on screen, and answer clicks:
@@ -1442,6 +1530,20 @@ Each opens on an aerial basemap with terrain on. The control panel is one scroll
 everyday map, High for everything the renderer can draw -- and touching any switch below puts it
 to Custom. The sun and the time of day are left out of it. Every control has a tooltip, and the
 whole panel hides.
+
+### Planets
+
+```bash
+dotnet run --project samples/TileRidge.Sample.Planets
+```
+
+![Mars as a sphere, with named features labelled](docs/planets-mars.png)
+
+Another world in the same renderer, on Vulkan. Pick a body, drag to look around it, pull back
+until it rolls up into a sphere. No buildings, no roads, no weather, because none of them is on
+any of these worlds - what is left is the pyramid, the camera and the globe. Names come from the
+IAU gazetteer and sit on the surface itself, so one goes round the limb with the ground it
+belongs to.
 
 ### Miami
 

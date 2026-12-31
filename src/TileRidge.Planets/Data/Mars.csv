@@ -1,0 +1,1501 @@
+name,lon,lat,diameter_km,code,type
+Terra Cimmeria,147.7458,-32.6795,5855.87,TA,Terra
+Noachis Terra,-5.1567,-50.4072,5519.45,TA,Terra
+Arabia Terra,5.7185,21.249,4851.74,TA,Terra
+Terra Sabaea,51.3035,2.7188,4688.44,TA,Terra
+Aonia Terra,-97.0453,-60.2034,3873.48,TA,Terra
+Valles Marineris,-58.5877,-14.0059,3761.28,VA,Vallis
+Terra Sirenum,-154.1521,-39.4946,3635.18,TA,Terra
+Utopia Planitia,117.5168,46.7363,3560.45,PL,Planitia
+Acidalia Planitia,-20.74,49.76,3505.0,PL,Planitia
+Promethei Terra,97.0044,-64.3701,3244.3,TA,Terra
+Elysium Planitia,154.7372,2.979,3000.79,PL,Planitia
+Phlegra Dorsa,170.37,25.08,2818.61,DO,Dorsum
+Amazonis Planitia,-162.9128,25.7461,2809.04,PL,Planitia
+Margaritifer Terra,-24.9223,-1.8497,2733.22,TA,Terra
+Sirenum Fossae,-162.7382,-35.5739,2731.21,FO,Fossa
+Utopia Rupes,86.0326,43.5326,2492.68,RU,Rupes
+Tyrrhena Terra,88.8357,-11.899,2470.14,TA,Terra
+Tantalus Fossae,-96.087,49.8345,2361.86,FO,Fossa
+Hellas Planitia,70.5025,-42.4301,2299.16,PL,Planitia
+Arcadia Planitia,-171.85,49.02,2245.0,PL,Planitia
+Nepenthes Mensae,119.4206,9.1922,2176.23,MN,Mensa
+Tempe Fossae,-71.4002,40.4186,2116.24,FO,Fossa
+Icaria Fossae,-125.1617,-48.0888,2115.45,FO,Fossa
+Alba Fossae,-106.8249,49.3945,2072.02,FO,Fossa
+Tharsis Montes,-112.5835,1.5703,2058.91,MO,Mons
+Claritas Fossae,-104.2377,-27.8873,2030.64,FO,Fossa
+Vastitas Borealis,32.5298,87.7297,2002.91,VS,Vastitas
+Tempe Terra,-70.6143,38.6877,1954.94,TA,Terra
+Arcadia Dorsa,-137.5601,55.8961,1952.65,DO,Dorsum
+Daedalia Planum,-125.9495,-18.3477,1922.02,PM,Planum
+Olympus Rupes,-133.5645,18.402,1914.77,RU,Rupes
+Mareotis Fossae,-76.1231,44.3428,1907.94,FO,Fossa
+Xanthe Terra,-48.0534,1.5956,1867.65,TA,Terra
+Lunae Planum,-65.5123,10.7933,1817.66,PM,Planum
+Solis Planum,-89.6669,-26.3994,1811.23,PM,Planum
+Ares Vallis,-25.6083,10.2924,1757.67,VA,Vallis
+Tiu Valles,-34.8618,16.2262,1720.0,VA,Vallis
+Hephaestus Rupes,114.9028,23.5385,1707.44,RU,Rupes
+Tartarus Colles,175.189,21.245,1672.69,CO,Collis
+Nepenthes Planum,113.792,14.0097,1650.14,PM,Planum
+Hesperia Planum,109.894,-21.4226,1601.73,PM,Planum
+Memnonia Fossae,-153.8211,-23.6269,1585.28,FO,Fossa
+Kasei Valles,-62.8784,25.1357,1580.0,VA,Vallis
+Cydnus Rupes,112.2092,52.5315,1550.81,RU,Rupes
+Chryse Planitia,-40.3073,28.4333,1542.44,PL,Planitia
+Scandia Colles,-139.1276,65.467,1521.68,CO,Collis
+Maja Valles,-58.3799,10.227,1515.0,VA,Vallis
+Olympia Undae,178.48,81.16,1507.96,UN,Unda
+Labeatis Fossae,-84.5281,24.5762,1496.36,FO,Fossa
+Capri Chasma,-42.0659,-8.2737,1471.56,CM,Chasma
+Planum Australe,157.7,-83.35,1429.87,PM,Planum
+Oenotria Scopuli,77.11,-6.62,1425.0,SC,Scopulus
+Sacra Dorsa,-66.0857,11.2146,1416.0,DO,Dorsum
+Promethei Rupes,90.2434,-75.5416,1379.21,RU,Rupes
+Argentea Planum,-61.6655,-72.4944,1370.64,PM,Planum
+Phlegra Montes,163.7142,40.3967,1350.65,MO,Mons
+Lycus Sulci,-144.4701,28.1404,1350.61,SU,Sulcus
+Amenthes Cavi,114.5201,16.231,1330.5,CB,Cavus
+Eos Chasma,-39.1737,-12.1472,1305.69,CM,Chasma
+Cerberus Fossae,166.3738,11.2766,1235.0,FO,Fossa
+Isidis Planitia,88.3772,13.9357,1224.58,PL,Planitia
+Syrtis Major Planum,67.103,9.2007,1214.86,PM,Planum
+Olympia Rupes,174.1646,86.0386,1197.04,RU,Rupes
+Noctis Labyrinthus,-101.1889,-6.3625,1190.31,LB,Labyrinthus
+Ceraunius Fossae,-110.1478,27.0037,1166.63,FO,Fossa
+Marikh Vallis,4.3191,-19.1583,1147.22,VA,Vallis
+Nereidum Montes,-43.2113,-37.5732,1142.58,MO,Mons
+Panchaia Rupes,129.8345,64.3717,1113.4,RU,Rupes
+Tartarus Montes,167.5435,15.4593,1086.46,MO,Mons
+Isidis Dorsa,88.2121,12.9239,1074.7,DO,Dorsum
+Eridania Planitia,122.2145,-38.1485,1062.13,PL,Planitia
+Meridiani Planum,-3.14,-0.04,1058.53,PM,Planum
+Reull Vallis,104.9524,-42.1449,1051.94,VA,Vallis
+Elysium Fossae,146.1428,24.076,1044.0,FO,Fossa
+Libya Montes,88.2284,1.4424,1043.63,MO,Mons
+Protonilus Mensae,48.8636,43.8694,1033.97,MN,Mensa
+Sisyphi Planum,6.4135,-69.6417,1032.87,PM,Planum
+Shalbatana Vallis,-42.0899,7.327,1029.0,VA,Vallis
+Parva Planum,-95.071,-73.6689,1027.32,PM,Planum
+Mamers Valles,17.9437,40.6537,1020.0,VA,Vallis
+Eridania Scopulus,141.7941,-52.6127,1017.66,SC,Scopulus
+Sacra Sulci,-74.7,22.1627,1009.05,SU,Sulcus
+Gemini Scopuli,26.1,80.39,1000.36,SC,Scopulus
+Thaumasia Fossae,-91.049,-47.7503,996.18,FO,Fossa
+Simud Valles,-38.0075,19.0867,987.99,VA,Vallis
+Hrad Vallis,135.9131,38.1681,974.4,VA,Vallis
+Coprates Chasma,-60.7385,-13.3654,958.31,CM,Chasma
+Amenthes Planum,105.92,3.4,953.0,PM,Planum
+Claritas Rupes,-105.2607,-25.037,952.87,RU,Rupes
+Sacra Fossae,-70.0009,20.3611,950.0,FO,Fossa
+Charitum Montes,-40.2921,-58.0971,933.54,MO,Mons
+Deuteronilus Mensae,23.9184,45.1095,919.17,MN,Mensa
+Cyane Fossae,-121.1714,31.2538,913.17,FO,Fossa
+Ma adim Vallis,177.5021,-21.9808,913.11,VA,Vallis
+Tractus Catena,-102.7917,26.9991,910.57,CA,Catena
+Nilokeras Scopulus,-55.8519,31.7153,901.48,SC,Scopulus
+Sinai Planum,-87.7617,-13.7205,901.44,PM,Planum
+Mangala Valles,-151.3921,-11.3247,900.0,VA,Vallis
+Lucus Planum,-177.17,-4.99,899.87,PM,Planum
+Argyre Planitia,-43.3098,-49.8406,892.93,PL,Planitia
+Hyblaeus Dorsa,130.3232,13.1629,887.53,DO,Dorsum
+Boreales Scopuli,-90.16,88.88,873.0,SC,Scopulus
+Malea Planum,62.9429,-65.8214,872.47,PM,Planum
+Peneus Palus,56.7106,-35.0558,870.0,PA,Palus
+Adamas Labyrinthus,105.1166,35.7035,853.0,LB,Labyrinthus
+Aeolis Planum,144.7648,-1.1366,852.81,PM,Planum
+Amenthes Fossae,102.6843,9.0748,850.0,FO,Fossa
+Ulysses Fossae,-123.0672,9.9474,849.94,FO,Fossa
+Ius Chasma,-84.3891,-7.2894,839.91,CM,Chasma
+Tithoniae Fossae,-83.0389,-4.3198,838.0,FO,Fossa
+Promethei Planum,88.3602,-79.1841,831.28,PM,Planum
+Hesperia Dorsa,113.1555,-22.8014,818.25,DO,Dorsum
+Erebus Montes,-174.9771,35.6613,811.67,MO,Mons
+Candor Chasma,-70.7793,-6.5328,810.61,CM,Chasma
+Olympia Planum,-171.19,82.18,804.39,PM,Planum
+Tithonium Chasma,-84.2894,-4.6046,802.78,CM,Chasma
+Thaumasia Planum,-65.2236,-21.6566,799.6,PM,Planum
+Tantalus Fluctus,-95.6842,35.9263,794.34,FL,Fluctus
+Dao Vallis,88.8868,-37.6126,794.0,VA,Vallis
+Loire Valles,-17.0299,-17.6927,790.0,VA,Vallis
+Aeolis Mensae,140.6307,-3.2532,785.09,MN,Mensa
+Solis Dorsa,-79.7448,-22.8764,779.5,DO,Dorsum
+Tyrrhena Dorsa,115.7222,-24.1994,779.4,DO,Dorsum
+Granicus Valles,129.9709,30.5765,777.78,VA,Vallis
+Gemina Lingula,2.59,81.87,772.89,LN,Lingula
+Cydonia Mensae,-12.3333,34.5618,764.96,MN,Mensa
+Coracis Fossae,-80.863,-35.8159,748.96,FO,Fossa
+Syria Planum,-103.9002,-12.0883,735.74,PM,Planum
+Bosporos Planum,-64.4937,-33.8722,729.58,PM,Planum
+Nili Fossae,76.6948,22.0182,727.91,FO,Fossa
+Echus Palus,-77.27,12.29,715.0,PA,Palus
+Aurorae Chaos,-34.8149,-8.4693,713.92,CH,Chaos
+Noctis Fossae,-98.8482,-2.6934,712.73,FO,Fossa
+Hellespontus Montes,42.7599,-44.3682,711.46,MO,Mons
+Ogygis Planum,-60.77,-40.96,711.0,PM,Planum
+Acheron Fossae,-135.0238,38.2742,703.11,FO,Fossa
+Cerberus Tholi,164.414,4.4815,698.0,TH,Tholus
+Mangala Fossa,-145.8837,-17.274,695.0,FO,Fossa
+Nilosyrtis Mensae,68.4704,34.7749,676.03,MN,Mensa
+Naktong Vallis,33.3932,4.8874,669.63,VA,Vallis
+Rupes Tenuis,-85.4694,81.5952,669.03,RU,Rupes
+Scandia Cavi,-150.3482,77.553,663.8,CB,Cavus
+Samara Valles,-18.7291,-24.1682,661.84,VA,Vallis
+Chryse Chaos,-37.1896,9.8646,658.89,CH,Chaos
+Colles Nili,62.8762,38.7204,653.67,CO,Collis
+Dorsa Brevia,63.1805,-71.0471,650.99,DO,Dorsum
+Ophir Planum,-57.8201,-8.4548,642.24,PM,Planum
+Cavi Angusti,-74.7473,-78.1636,640.04,CB,Cavus
+Mawrth Vallis,-16.9726,22.4304,634.63,VA,Vallis
+Hephaestus Fossae,122.847,20.8358,633.32,FO,Fossa
+Alpheus Colles,61.5326,-39.3795,633.03,CO,Collis
+Syria Colles,-100.7314,-13.4615,630.0,CO,Collis
+Nectaris Fossae,-57.1568,-23.085,623.07,FO,Fossa
+Cerberus Dorsa,105.2908,-13.7396,623.05,DO,Dorsum
+Ascuris Planum,-80.7765,40.5923,617.66,PM,Planum
+Galaxias Colles,147.4815,36.8022,610.34,CO,Collis
+Olympus Mons,-133.8025,18.6528,610.13,MO,Mons
+Nirgal Vallis,-41.6848,-28.1596,610.0,VA,Vallis
+Galaxias Fluctus,143.0287,30.9565,607.03,FL,Fluctus
+Al Qahira Vallis,162.4073,-18.2333,600.0,VA,Vallis
+Astapus Colles,88.0803,35.4585,597.0,CO,Collis
+Liris Valles,58.2466,-10.4952,596.24,VA,Vallis
+Oxia Colles,-26.2714,21.2373,595.24,CO,Collis
+Hellas Chaos,64.4081,-47.1212,590.62,CH,Chaos
+Sinai Fossae,-78.6684,-14.0816,589.15,FO,Fossa
+Arena Colles,82.9305,24.6276,580.12,CO,Collis
+Sacra Mensa,-68.2152,24.642,577.0,MN,Mensa
+Planum Chronium,139.4978,-59.1362,576.38,PM,Planum
+Coloe Fossae,56.7804,36.6501,575.89,FO,Fossa
+Zephyria Planum,153.7297,-1.0807,575.11,PM,Planum
+Ganges Chasma,-47.8851,-7.9552,574.08,CM,Chasma
+Promethei Lingula,119.892,-82.7969,571.63,LN,Lingula
+Eumenides Dorsum,-156.3978,4.7921,569.26,DO,Dorsum
+Melas Fossae,-71.522,-26.283,568.18,FO,Fossa
+Icaria Planum,-106.0356,-43.2703,566.59,PM,Planum
+Aurorae Planum,-48.6217,-10.4129,564.49,PM,Planum
+Melas Chasma,-72.5387,-10.5178,563.52,CM,Chasma
+Aonia Planum,-78.6745,-57.8975,563.45,PM,Planum
+Tithoniae Catenae,-81.8244,-5.4957,562.0,CA,Catena
+Ultimi Scopuli,179.0448,-77.8791,560.47,SC,Scopulus
+Galaxias Fossae,142.0008,36.6336,552.0,FO,Fossa
+Ultima Lingula,142.5628,-76.3219,551.28,LN,Lingula
+Charybdis Scopulus,20.0762,-24.1412,551.26,SC,Scopulus
+Nanedi Valles,-48.6163,5.0487,550.0,VA,Vallis
+Thyles Rupes,132.2839,-69.3239,548.75,RU,Rupes
+Alba Mons,-110.7094,41.082,548.02,MO,Mons
+Uranius Dorsum,-75.0438,23.7933,542.08,DO,Dorsum
+Aeolis Serpens,149.5679,-1.3843,538.55,SE,Serpens
+Mad Vallis,76.4676,-56.2729,537.37,VA,Vallis
+Aganippe Fossa,-126.0027,-8.4885,537.16,FO,Fossa
+Bosporos Rupes,-57.5536,-42.7447,531.42,RU,Rupes
+Enipeus Vallis,-92.7979,36.7964,527.07,VA,Vallis
+Harmakhis Vallis,90.0638,-40.9776,526.66,VA,Vallis
+Louros Valles,-81.7746,-8.41,516.14,VA,Vallis
+Ophir Catenae,-59.4,-9.46,509.0,CA,Catena
+Phison Patera,48.7,30.27,506.0,PE,Patera
+Australe Scopuli,-112.9377,-83.4768,504.58,SC,Scopulus
+Arsia Sulci,-129.812,-6.2853,500.0,SU,Sulcus
+Navua Valles,82.6838,-33.9351,500.0,VA,Vallis
+Xanthe Montes,-54.9182,18.132,499.32,MO,Mons
+Eos Chaos,-46.522,-16.8183,497.85,CH,Chaos
+Melas Dorsa,-72.096,-18.9187,486.81,DO,Dorsum
+Gordii Dorsum,-144.1422,4.1069,481.56,DO,Dorsum
+Juventae Dorsa,-71.0183,0.3885,481.41,DO,Dorsum
+Echus Chaos,-74.719,10.7879,480.51,CH,Chaos
+Scylla Scopulus,18.3372,-25.2199,476.91,SC,Scopulus
+Arsia Mons,-120.0925,-8.2571,470.0,MO,Mons
+Huygens,55.5817,-13.8819,467.25,AA,Crater
+Cerberus Palus,148.1452,5.7765,466.68,PA,Palus
+Hyperboreae Undae,-49.4855,79.965,463.65,UN,Unda
+Chasma Boreale,-47.6403,82.5412,459.88,CM,Chasma
+Aeolis Dorsa,152.6345,-5.0465,459.17,DO,Dorsum
+Schiaparelli,16.7716,-2.7138,458.52,AA,Crater
+Greeley,3.9177,-36.7932,457.45,AA,Crater
+Sinai Dorsa,-78.9245,-12.7715,456.54,DO,Dorsum
+Ascraeus Mons,-104.0808,11.9216,456.4,MO,Mons
+Memnonia Sulci,-175.8269,-7.1612,452.66,SU,Sulcus
+Nilokeras Mensae,-51.9487,30.4806,450.88,MN,Mensa
+Iani Chaos,-17.042,-2.1921,450.51,CH,Chaos
+Hadriacus Mons,91.8567,-31.2938,450.0,MO,Mons
+Chico Valles,-152.2323,-66.7688,446.35,VA,Vallis
+Abalos Undae,-87.4993,78.5167,442.74,UN,Unda
+Naro Vallis,60.7115,-3.997,442.72,VA,Vallis
+Vichada Valles,88.1348,-19.8709,438.31,VA,Vallis
+Australe Lingula,68.5593,-84.0527,436.33,LN,Lingula
+Axius Valles,70.7247,-54.5265,435.95,VA,Vallis
+Pityusa Rupes,28.3197,-63.9552,430.14,RU,Rupes
+Pyrrhae Fossae,-23.8,-29.2,430.0,FO,Fossa
+Pavonis Sulci,-117.3686,4.0135,425.8,SU,Sulcus
+Sisyphi Cavi,-6.3,-72.2,423.63,CB,Cavus
+Acheron Catena,-100.7965,37.474,421.77,CA,Catena
+Echus Fossae,-76.7465,2.6112,421.03,FO,Fossa
+Olympica Fossae,-113.9219,24.8531,420.0,FO,Fossa
+Hydraotes Chaos,-35.2915,1.1179,419.04,CH,Chaos
+Gigas Sulci,-127.7283,10.0188,418.56,SU,Sulcus
+Amazonis Mensa,-146.9043,-1.9776,414.04,MN,Mensa
+Phrixi Rupes,-67.0325,-44.6725,413.09,RU,Rupes
+Australe Montes,14.0518,-80.1866,411.67,MO,Mons
+Cassini,32.1103,23.3513,408.23,AA,Crater
+Chalcoporos Rupes,20.5659,-55.6382,404.98,RU,Rupes
+Morpheos Rupes,125.5765,-35.9997,404.15,RU,Rupes
+Tractus Fossae,-101.2827,25.8938,403.06,FO,Fossa
+Elysium Mons,147.2138,25.0232,401.0,MO,Mons
+Antoniadi,60.8311,21.3819,400.95,AA,Crater
+Tinjar Valles,124.2679,37.5382,400.58,VA,Vallis
+Sulci Gordii,-125.7259,19.0248,400.0,SU,Sulcus
+Phlegethon Catena,-103.2762,38.8251,399.69,CA,Catena
+Scandia Tholi,-158.7197,73.9139,398.27,TH,Tholus
+Echus Montes,-77.95,7.8145,397.06,MO,Mons
+Uranius Fossae,-90.1295,25.2883,394.11,FO,Fossa
+Echus Chasma,-79.9618,2.4716,391.1,CM,Chasma
+Maumee Valles,-52.8531,19.507,390.0,VA,Vallis
+Ravius Valles,-110.1746,46.1235,388.18,VA,Vallis
+Orcus Patera,178.3538,14.1332,387.64,PE,Patera
+Brazos Valles,18.7032,-6.0791,387.51,VA,Vallis
+Stygis Fossae,149.8336,26.9153,385.0,FO,Fossa
+Tisia Valles,46.7155,-10.7547,384.05,VA,Vallis
+Margaritifer Chaos,-21.7046,-9.3015,383.67,CH,Chaos
+Ulyxis Rupes,160.0181,-68.776,383.09,RU,Rupes
+Thyles Montes,126.5379,-69.8798,380.0,MO,Mons
+Nia Fossae,-71.7745,-14.7331,379.56,FO,Fossa
+Geryon Montes,-81.6163,-7.7235,377.83,MO,Mons
+Hyblaeus Fossae,137.0557,21.4377,375.0,FO,Fossa
+Oti Fossae,-117.0895,-9.6303,373.59,FO,Fossa
+Arena Dorsum,68.937,12.706,372.03,DO,Dorsum
+Gordii Fossae,-127.6,14.8317,369.0,FO,Fossa
+Pavonis Mons,-112.9624,1.4801,366.53,MO,Mons
+Morava Valles,-24.2041,-13.5669,364.1,VA,Vallis
+Dollfus,-4.2627,-21.5881,363.08,AA,Crater
+Cydonia Colles,-12.2208,39.0744,362.78,CO,Collis
+Niger Vallis,92.5682,-34.9595,360.0,VA,Vallis
+Evros Vallis,13.8265,-12.6545,358.01,VA,Vallis
+Australe Sulci,133.062,-84.9859,357.91,SU,Sulcus
+Acidalia Colles,-23.0886,50.336,356.3,CO,Collis
+Planum Boreum,54.96,87.32,354.63,PM,Planum
+Uzboi Vallis,-36.9806,-29.4643,353.53,VA,Vallis
+Chasma Australe,95.0315,-82.3546,352.61,CM,Chasma
+Locras Valles,48.2644,8.8434,351.32,VA,Vallis
+Calydon Fossa,-87.9816,-7.4341,351.25,FO,Fossa
+Aureum Chaos,-26.9634,-3.8947,351.03,CH,Chaos
+Jhelum Vallis,-23.69,6.19,351.0,VA,Vallis
+Coprates Montes,-65.3908,-13.0007,350.0,MO,Mons
+Jovis Fossae,-115.826,19.7665,348.63,FO,Fossa
+Auqakuh Vallis,60.4078,30.2461,347.0,VA,Vallis
+Eos Mensa,-42.1609,-11.009,346.67,MN,Mensa
+Rahway Valles,173.5843,8.4648,346.19,VA,Vallis
+Sungari Vallis,88.5013,-40.3284,344.82,VA,Vallis
+Cydonia Labyrinthus,-12.0566,41.2907,344.05,LB,Labyrinthus
+Grjota Valles,166.3798,15.3768,343.77,VA,Vallis
+Tikhonravov,35.9266,13.2777,343.7,AA,Crater
+Olympia Cavi,-177.77,85.06,342.78,CB,Cavus
+Indus Vallis,38.8777,18.9491,342.0,VA,Vallis
+Dorsa Argentea,-33.3872,-77.6285,339.26,DO,Dorsum
+Hydaspis Chaos,-26.929,3.0875,336.04,CH,Chaos
+Cyane Sulci,-128.659,25.4033,335.94,SU,Sulcus
+Argyre Rupes,-68.7538,-62.1536,335.42,RU,Rupes
+Olympia Mensae,119.9751,78.0016,335.42,MN,Mensa
+Amenthes Rupes,110.6759,1.5093,335.25,RU,Rupes
+Zephyria Mensae,171.9819,-11.6239,333.61,MN,Mensa
+Ausonia Montes,99.0444,-25.4165,333.13,MO,Mons
+Huo Hsing Vallis,66.6052,30.1874,332.3,VA,Vallis
+Parana Valles,-9.7952,-23.189,329.13,VA,Vallis
+Dzigai Vallis,-36.5928,-58.1017,327.31,VA,Vallis
+Hebrus Valles,126.7387,19.8793,325.0,VA,Vallis
+Fortuna Fossae,-92.692,4.6434,324.28,FO,Fossa
+Ultimum Chasma,151.3677,-81.0972,322.09,CM,Chasma
+Hebes Chasma,-76.059,-1.0745,316.74,CM,Chasma
+Ophir Chasma,-72.3516,-4.0031,314.71,CM,Chasma
+Hiddekel Rupes,16.47,16.77,313.0,RU,Rupes
+Arnus Vallis,70.6149,13.9672,311.61,VA,Vallis
+Rubicon Valles,-117.5173,44.4075,308.21,VA,Vallis
+Zephyrus Fossae,144.1887,23.9281,306.19,FO,Fossa
+Tyrrhena Fossae,105.7981,-22.2305,305.55,FO,Fossa
+Juventae Chasma,-61.387,-3.3662,304.99,CM,Chasma
+de Vaucouleurs,170.9961,-13.3127,302.27,AA,Crater
+Coprates Catena,-62.0873,-15.0039,302.06,CA,Catena
+Copernicus,-168.828,-48.8446,301.83,AA,Crater
+Coogoon Valles,-21.7391,17.1888,300.0,VA,Vallis
+Newton,-158.0288,-40.502,299.94,AA,Crater
+Pyramus Fossae,66.3129,50.3948,298.18,FO,Fossa
+Herschel,129.893,-14.48,297.92,AA,Crater
+Koval sky,-141.5409,-29.5601,296.67,AA,Crater
+Avernus Dorsa,170.9004,-6.032,296.59,DO,Dorsum
+Promethei Chasma,141.3855,-82.664,295.28,CM,Chasma
+Nilus Dorsa,-79.0645,20.6827,292.9,DO,Dorsum
+Schroeter,55.9937,-1.8957,291.59,AA,Crater
+Ismeniae Fossae,38.3526,41.3145,286.91,FO,Fossa
+Okavango Valles,8.9665,38.0978,285.12,VA,Vallis
+Aram Chaos,-22.3916,2.5233,283.81,CH,Chaos
+Nilus Chaos,-76.9547,25.3871,283.0,CH,Chaos
+Capri Mensa,-47.188,-13.7304,282.35,MN,Mensa
+Pasithea Dorsum,-41.5769,-55.1381,282.2,DO,Dorsum
+Sabrina Vallis,-49.042,10.9922,280.0,VA,Vallis
+Artynia Catena,-119.4513,47.6924,279.28,CA,Catena
+Medusae Fossae,-164.1956,-2.1663,278.52,FO,Fossa
+Aesacus Dorsum,153.1471,36.8177,276.69,DO,Dorsum
+Apollinaris Mons,174.793,-9.1712,275.4,MO,Mons
+Centauri Montes,95.5219,-38.6712,271.0,MO,Mons
+Athabasca Valles,155.0129,8.5358,270.0,VA,Vallis
+Tyrrhenus Mons,105.8809,-21.6299,269.77,MO,Mons
+Bahram Vallis,-57.1439,20.4215,269.68,VA,Vallis
+Scamander Vallis,28.5328,15.8912,269.0,VA,Vallis
+Dryas Mons,-172.41,-44.39,267.49,MO,Mons
+Nilokeras Fossa,-57.8285,24.5946,267.0,FO,Fossa
+Uranius Mons,-92.1503,26.8984,265.17,MO,Mons
+Moa Valles,-54.6996,35.6204,265.0,VA,Vallis
+Coronae Planum,65.4092,-32.6822,265.0,PM,Planum
+Capri Montes,-59.72,-19.2,265.0,MO,Mons
+Protva Valles,-60.5777,-29.1054,259.71,VA,Vallis
+Labou Vallis,-154.4239,-8.6277,257.79,VA,Vallis
+Ortygia Colles,-9.3044,53.9028,255.62,CO,Collis
+Newcomb,1.0438,-24.2738,254.13,AA,Crater
+Tartarus Scopulus,177.2527,-4.2305,251.31,SC,Scopulus
+Frento Vallis,-14.8383,-50.0285,251.09,VA,Vallis
+Charis Dorsum,-41.4663,-55.8627,251.0,DO,Dorsum
+Amazonis Sulci,-143.7094,-2.1507,250.59,SU,Sulcus
+Cusus Valles,50.3724,14.0451,250.24,VA,Vallis
+Zea Dorsa,80.5395,-48.8708,249.02,DO,Dorsum
+Coronae Montes,86.1094,-34.3094,247.4,MO,Mons
+Oenotria Cavi,78.9,-3.86,247.0,CB,Cavus
+Bashkaus Valles,-3.2635,-25.6776,246.93,VA,Vallis
+Coronae Scopulus,64.9436,-33.2559,245.24,SC,Scopulus
+Rhabon Valles,-91.2717,21.211,245.0,VA,Vallis
+Melas Mensa,-74.1522,-10.7232,245.0,MN,Mensa
+Ladon Valles,-28.6084,-22.4322,244.59,VA,Vallis
+Felis Dorsa,-65.9,-21.8652,244.0,DO,Dorsum
+Malea Patera,51.5855,-63.5428,241.61,PE,Patera
+Havel Vallis,-57.4558,0.7665,240.19,VA,Vallis
+Durius Valles,171.9763,-17.3008,240.0,VA,Vallis
+Licus Vallis,126.3519,-3.0499,240.0,VA,Vallis
+Coprates Mensa,-71.1635,-12.2004,240.0,MN,Mensa
+Avernus Colles,171.0221,-1.734,238.7,CO,Collis
+Lethe Vallis,154.9678,3.1572,236.65,VA,Vallis
+Flaugergues,19.2218,-16.7988,236.06,AA,Crater
+Abalos Colles,-71.6499,76.8291,235.83,CO,Collis
+Galaxias Chaos,146.5183,33.8276,234.48,CH,Chaos
+Marte Vallis,-177.0958,14.0769,231.43,VA,Vallis
+Oxia Planum,-25.71,17.28,231.03,PM,Planum
+Kepler,140.9798,-46.6938,228.24,AA,Crater
+Waikato Vallis,113.7799,-33.3255,228.03,VA,Vallis
+Acidalia Mensa,-25.3424,46.6938,226.86,MN,Mensa
+Galle,-30.9993,-50.6286,223.53,AA,Crater
+Secchi,102.1534,-57.8355,223.41,AA,Crater
+Avernus Rupes,172.7957,-9.1954,223.32,RU,Rupes
+Siton Undae,-62.7197,75.5509,222.97,UN,Unda
+Cimmeria Tholi,158.55,-34.59,222.43,TH,Tholus
+Lyot,29.3413,50.4671,221.53,AA,Crater
+Labeatis Catenae,-93.1709,19.4879,220.6,CA,Catena
+Hypanis Valles,-46.4157,9.4627,220.0,VA,Vallis
+Nectaris Montes,-54.6476,-14.6385,220.0,MO,Mons
+Aspledon Undae,-50.346,73.0556,215.2,UN,Unda
+Sabis Vallis,-152.5075,-5.013,212.91,VA,Vallis
+Vinogradov,-37.743,-19.8271,209.66,AA,Crater
+Nilus Mensae,-72.2271,22.2002,206.84,MN,Mensa
+Planum Angustum,-83.2025,-79.8007,206.41,PM,Planum
+Warrego Valles,-92.148,-41.8385,205.08,VA,Vallis
+Cyane Catena,-118.3033,36.2544,204.06,CA,Catena
+Phison Rupes,50.3472,26.7032,203.07,RU,Rupes
+Nen Valles,123.08,0.64,203.0,VA,Vallis
+Lowell,-81.5044,-51.9579,202.22,AA,Crater
+Idaeus Fossae,-51.1957,37.3317,202.01,FO,Fossa
+Kaiser,19.1086,-46.194,201.67,AA,Crater
+Schmidt,-77.896,-72.0661,201.35,AA,Crater
+Aeolis Chaos,150.6,-7.13,201.0,CH,Chaos
+Arsinoes Chaos,-27.916,-7.6574,200.08,CH,Chaos
+Sisyphi Montes,13.0797,-69.6535,200.0,MO,Mons
+Tader Valles,-152.2992,-48.7843,200.0,VA,Vallis
+Sinai Tholus,-80.03,-15.54,200.0,TH,Tholus
+Schoner,50.6993,19.931,198.97,AA,Crater
+Mutch,-55.207,0.5954,198.81,AA,Crater
+Pityusa Patera,36.8634,-66.8798,196.51,PE,Patera
+Vistula Valles,-51.966,13.4055,193.0,VA,Vallis
+Arimanes Rupes,-147.6958,-9.8387,192.67,RU,Rupes
+Tinto Vallis,111.4952,-3.9689,191.97,VA,Vallis
+Mosa Vallis,22.2044,-15.0915,191.6,VA,Vallis
+Medusae Sulci,-159.7029,-5.0423,191.52,SU,Sulcus
+Gigas Fossae,-129.5639,3.5508,190.0,FO,Fossa
+Apollinaris Sulci,177.4663,-11.0642,188.64,SU,Sulcus
+Ariadnes Colles,172.7754,-34.4978,188.01,CO,Collis
+Phillips,-44.891,-66.3351,185.45,AA,Crater
+Dawes,38.0584,-9.1062,185.32,AA,Crater
+Ogygis Rupes,-54.5261,-33.0279,184.23,RU,Rupes
+Green,-8.544,-52.3007,182.07,AA,Crater
+Hecates Tholus,150.2443,32.1195,181.57,TH,Tholus
+Atlantis Chaos,-177.309,-34.2757,181.37,CH,Chaos
+Baldet,65.4819,22.762,181.31,AA,Crater
+Baetis Mensa,-72.4521,-5.1663,181.1,MN,Mensa
+Margulis,8.49,-23.16,180.0,AA,Crater
+Trebia Valles,150.1209,32.0845,179.8,VA,Vallis
+Savich,96.1219,-27.4861,179.06,AA,Crater
+Elaver Vallis,-49.5236,-9.3846,178.92,VA,Vallis
+Tanaica Montes,-90.8307,39.5495,178.55,MO,Mons
+Darwin,-19.1511,-56.9706,176.38,AA,Crater
+Hadriacus Palus,77.2969,-27.2473,176.33,PA,Palus
+Himera Valles,-22.6567,-21.54,175.0,VA,Vallis
+Flammarion,48.2764,25.2209,173.7,AA,Crater
+Arda Valles,-32.3128,-20.403,173.67,VA,Vallis
+Tanais Fossae,-86.4913,38.7372,172.95,FO,Fossa
+Patapsco Vallis,152.5068,23.7044,172.87,VA,Vallis
+Proctor,29.7223,-47.6349,172.56,AA,Crater
+Australe Mensa,-2.76,-86.876,172.0,MN,Mensa
+Terby,74.1408,-27.9614,171.5,AA,Crater
+Allegheny Vallis,-53.8972,-9.007,171.08,VA,Vallis
+Wallace,110.9028,-52.4812,170.78,AA,Crater
+Oltis Valles,-21.6471,-23.5017,169.3,VA,Vallis
+Molesworth,149.2705,-27.4952,168.87,AA,Crater
+Biblis Tholus,-124.3827,2.5236,168.6,TH,Tholus
+Henry,23.4465,10.7899,167.57,AA,Crater
+Oceanidum Fossa,-29.5114,-61.5797,167.16,FO,Fossa
+Chrysas Mensa,-70.0976,-6.7662,167.0,MN,Mensa
+Becquerel,-7.943,21.8922,165.23,AA,Crater
+Ptolemaeus,-157.6013,-45.8762,165.18,AA,Crater
+Phaenna Dorsum,-43.292,-53.7869,164.16,DO,Dorsum
+Osuga Valles,-38.5909,-15.3075,164.0,VA,Vallis
+Pyrrhae Chaos,-28.3994,-10.4609,162.35,CH,Chaos
+Stoney,-138.511,-69.6095,161.37,AA,Crater
+Oxia Dorsum,-23.61,18.11,161.0,DO,Dorsum
+Ius Mensa,-75.3179,-8.6026,160.0,MN,Mensa
+Icaria Rupes,-139.68,-35.79,159.81,RU,Rupes
+Denning,33.5247,-17.4277,159.72,AA,Crater
+Hellas Montes,97.6087,-37.6341,159.65,MO,Mons
+Drava Valles,165.9869,-48.8642,159.03,VA,Vallis
+Schaeberle,50.225,-24.374,158.67,AA,Crater
+Albor Tholus,150.4661,18.867,158.38,TH,Tholus
+Gusev,175.5244,-14.5308,158.12,AA,Crater
+Thymiamata Serpens,-7.83,10.47,158.0,SE,Serpens
+Dittaino Valles,-66.8632,-1.428,157.42,VA,Vallis
+Mariner,-164.235,-34.6817,156.58,AA,Crater
+Pavonis Fossae,-111.2856,4.1486,156.08,FO,Fossa
+Erythraea Fossa,-30.9427,-27.2704,155.19,FO,Fossa
+Albor Fossae,150.7761,18.0891,155.0,FO,Fossa
+Graff,153.8081,-21.1806,154.49,AA,Crater
+Gale,137.811,-5.3672,154.08,AA,Crater
+Janssen,37.6094,2.6928,153.63,AA,Crater
+Bakhuysen,15.7278,-22.9729,152.9,AA,Crater
+Holden,-34.019,-26.04,152.66,AA,Crater
+Arago,29.9262,10.2212,152.35,AA,Crater
+Dejnev,-164.641,-25.1367,152.09,AA,Crater
+Robert Sharp,133.4229,-4.1666,152.08,AA,Crater
+Lohse,-16.6876,-43.236,151.01,AA,Crater
+Silinka Vallis,-28.0535,9.1306,150.93,VA,Vallis
+Gorgonum Chaos,-170.9023,-37.2621,150.71,CH,Chaos
+Tharsis Tholus,-90.6927,13.2541,149.3,TH,Tholus
+Trouvelot,-12.9814,16.0946,148.78,AA,Crater
+Ravi Vallis,-40.482,-0.4188,148.78,VA,Vallis
+Hellas Chasma,65.466,-34.6372,148.0,CM,Chasma
+Erythraeum Chaos,-12.3776,-21.8447,147.63,CH,Chaos
+Halex Fossae,-126.0448,27.3461,147.25,FO,Fossa
+Clasia Vallis,57.0355,33.7733,147.0,VA,Vallis
+Juventae Mons,-59.17,-1.92,147.0,MO,Mons
+Miyamoto,-6.9499,-2.868,145.21,AA,Crater
+Alba Catena,-114.5774,35.0444,144.86,CA,Catena
+Tagus Valles,114.5363,-6.6756,144.58,VA,Vallis
+Teviot Vallis,102.2629,-43.3658,143.89,VA,Vallis
+Hegemone Dorsum,-44.9034,-54.7205,143.63,DO,Dorsum
+Eridania Mons,137.8649,-57.0205,143.29,MO,Mons
+Elysium Rupes,148.0388,25.2442,140.5,RU,Rupes
+Wislicenus,11.3867,-18.1651,140.15,AA,Crater
+Hibes Montes,171.3429,3.7909,140.0,MO,Mons
+Nia Vallis,-34.8074,-53.5278,140.0,VA,Vallis
+Nord Rupes,-127.26,85.99,140.0,RU,Rupes
+Doanus Vallis,-25.5903,-63.0244,139.91,VA,Vallis
+Roddenberry,-4.4253,-49.375,139.15,AA,Crater
+Maggini,9.4997,27.7818,139.06,AA,Crater
+Ascraeus Sulci,-108.7538,12.0609,138.7,SU,Sulcus
+Hooke,-44.396,-44.9207,137.65,AA,Crater
+Le Verrier,17.0951,-37.7129,137.55,AA,Crater
+Hale,-36.3616,-35.6879,137.31,AA,Crater
+Galilaei,-26.909,5.7212,137.17,AA,Crater
+Quenisset,40.6717,34.2678,136.66,AA,Crater
+Mitchel,76.0077,-67.526,135.9,AA,Crater
+Ganges Mensa,-48.7531,-7.2252,135.9,MN,Mensa
+Russell,12.4325,-54.5048,135.08,AA,Crater
+Hesperus Tholus,138.72,-37.56,135.0,TH,Tholus
+Candor Labes,-75.9949,-4.7907,134.94,LA,Labes
+Pallacopas Vallis,-20.4765,-54.7337,134.77,VA,Vallis
+Liu Hsin,-171.5528,-53.1973,134.51,AA,Crater
+Buvinda Vallis,151.9641,33.1683,134.17,VA,Vallis
+Phlegra,170.0,30.0,134.0,AL,Albedo Feature
+Ceti Mensa,-76.022,-5.8939,133.95,MN,Mensa
+Verde Vallis,29.8797,-0.5013,133.0,VA,Vallis
+Cleia Dorsum,-45.9872,-54.8625,131.69,DO,Dorsum
+Moreux,44.5439,41.7922,131.55,AA,Crater
+Lomonosov,-9.235,65.0406,130.53,AA,Crater
+Elysium Chasma,141.5142,22.3852,130.0,CM,Chasma
+Amphitrites Patera,60.8676,-58.6962,129.8,PE,Patera
+Abalos Mensa,-75.6041,81.1699,129.18,MN,Mensa
+Ceraunius Tholus,-97.2514,24.0021,128.58,TH,Tholus
+Nili Planum,77.1,18.6,128.55,PM,Planum
+Peneus Patera,52.6453,-57.8166,128.5,PE,Patera
+Bernard,-154.2053,-23.2439,128.1,AA,Crater
+Slipher,-84.4587,-47.3434,127.14,AA,Crater
+Ochus Valles,-45.0432,7.0674,127.0,VA,Vallis
+Rayleigh,118.9443,-75.5714,125.66,AA,Crater
+Campbell,165.581,-54.2541,125.26,AA,Crater
+Hyperborea Lingula,-53.5382,80.318,124.8,LN,Lingula
+Labeatis Mensa,-74.4662,25.5042,124.67,MN,Mensa
+Madler,2.7656,-10.6538,124.16,AA,Crater
+Oudemans,-91.771,-9.8446,124.16,AA,Crater
+Olympus Maculae,-142.84,17.36,124.0,MA,Macula
+Knobel,133.31,-6.5739,123.31,AA,Crater
+Byrd,127.83,-65.2216,123.27,AA,Crater
+Williams,-164.1362,-18.3865,123.2,AA,Crater
+Ituxi Vallis,153.3186,25.4484,123.07,VA,Vallis
+Deuteronilus Cavus,14.01,36.15,123.0,CB,Cavus
+Sirenum Mons,-147.8491,-38.215,122.86,MO,Mons
+Liais,106.9293,-75.3044,122.78,AA,Crater
+Arrhenius,122.7059,-40.0418,122.72,AA,Crater
+Lyell,-15.472,-69.9068,121.83,AA,Crater
+Apsus Vallis,134.9913,34.9112,121.56,VA,Vallis
+Gilbert,86.0823,-67.999,121.34,AA,Crater
+Barnard,61.5894,-61.0629,121.11,AA,Crater
+Tenuis Mensa,-92.9591,81.1273,120.92,MN,Mensa
+Vogel,-13.2832,-36.7738,120.69,AA,Crater
+Barabashov,-68.7515,47.3252,120.67,AA,Crater
+Muller,127.8865,-25.7357,120.52,AA,Crater
+Wirtz,-25.8599,-48.2356,120.26,AA,Crater
+Chamberlin,-124.2911,-65.8441,120.25,AA,Crater
+Comas Sola,-158.512,-19.59,120.23,AA,Crater
+Roemer,8.09,-27.46,120.0,AA,Crater
+Burton,-156.331,-13.8805,119.27,AA,Crater
+Drilon Vallis,-52.336,7.1717,118.53,VA,Vallis
+Maraldi,-31.9564,-61.9189,118.24,AA,Crater
+Vedra Valles,-55.4835,19.1192,118.0,VA,Vallis
+Her Desher Vallis,-47.9337,-25.0751,117.29,VA,Vallis
+Arkhangelsky,-24.788,-41.0876,116.83,AA,Crater
+Candor Mensa,-73.5221,-6.2643,116.56,MN,Mensa
+Moroz,-20.573,-23.7713,116.3,AA,Crater
+Pasteur,24.6181,19.3091,116.15,AA,Crater
+Juventae Mensa,-65.6255,-7.93,116.0,MN,Mensa
+Orson Welles,-45.9003,-0.1902,115.99,AA,Crater
+Hadley,156.973,-19.2625,115.46,AA,Crater
+Masursky,-32.305,12.0673,115.34,AA,Crater
+Pickering,-132.6147,-33.4786,115.2,AA,Crater
+Wien,139.751,-10.572,115.14,AA,Crater
+Avernus Cavi,172.5191,-3.7173,115.0,CB,Cavus
+Teisserenc de Bort,45.0726,0.4335,114.89,AA,Crater
+Very,-177.0251,-49.169,114.81,AA,Crater
+Niesten,57.7455,-27.9996,114.81,AA,Crater
+Lunae Mensa,-62.5005,23.9108,114.75,MN,Mensa
+Clota Vallis,-20.5023,-25.5913,114.36,VA,Vallis
+Cerulli,22.1161,32.2019,114.28,AA,Crater
+Fournier,72.6378,-4.2994,114.28,AA,Crater
+Holmes,66.5497,-74.8552,114.06,AA,Crater
+Uranius Patera,-92.804,26.3168,114.0,PE,Patera
+Wright,-151.0126,-58.5128,113.78,AA,Crater
+Ganges Chaos,-46.0401,-9.7611,113.73,CH,Chaos
+Milankovic,-146.5786,54.4617,113.51,AA,Crater
+Millochau,85.1049,-21.1894,112.89,AA,Crater
+Burroughs,117.0992,-72.2898,112.69,AA,Crater
+Columbus,-165.9821,-29.2933,112.6,AA,Crater
+Hebes Mensa,-76.7762,-1.0154,112.46,MN,Mensa
+Hyperboreus Labyrinthus,-59.7509,80.2838,111.97,LB,Labyrinthus
+Aeolis Palus,137.4215,-4.4652,111.63,PA,Palus
+Helmholtz,-21.273,-45.3974,111.26,AA,Crater
+Curie,-4.7508,28.7832,111.11,AA,Crater
+Krishtofovich,97.3443,-48.0864,111.09,AA,Crater
+Barth,25.67,7.44,111.0,AA,Crater
+Pohl,-36.99,34.04,111.0,AA,Crater
+Main,49.0091,-76.5411,110.99,AA,Crater
+Crommelin,-10.137,5.0776,110.08,AA,Crater
+Tikhov,105.797,-50.6817,110.07,AA,Crater
+Radau,-4.706,16.954,109.96,AA,Crater
+Sklodowska,-2.9539,33.5162,109.72,AA,Crater
+Abalos Scopuli,-76.5602,80.7206,109.16,SC,Scopulus
+Ister Chaos,-56.5629,12.9536,109.1,CH,Chaos
+Agassiz,-88.8855,-69.8826,108.77,AA,Crater
+Lasswitz,138.306,-9.3114,108.03,AA,Crater
+Bouguer,27.2666,-18.4611,107.78,AA,Crater
+Melas Labes,-71.7036,-8.5318,107.24,LA,Labes
+Rudaux,50.9584,38.0334,107.18,AA,Crater
+Boeddicker,162.4873,-14.8216,107.12,AA,Crater
+Rutherford,-10.5944,19.0324,107.08,AA,Crater
+Rabe,34.9067,-43.6099,106.95,AA,Crater
+Lau,-107.4754,-74.3032,106.92,AA,Crater
+Huxley,100.77,-62.6737,106.52,AA,Crater
+Charlier,-168.4678,-68.5606,106.28,AA,Crater
+Li Fan,-153.061,-46.8808,105.58,AA,Crater
+Tycho Brahe,146.1175,-49.4052,105.27,AA,Crater
+Ascraeus Chasmata,-105.6281,8.7654,105.2,CM,Chasma
+Atlantis Mons,-175.23,-28.71,105.0,MO,Mons
+Mellish,-23.741,-72.6274,104.95,AA,Crater
+Bond,-35.9394,-32.7946,104.69,AA,Crater
+Electris Mons,152.7278,-45.669,104.47,MO,Mons
+Porter,-113.759,-50.3619,103.99,AA,Crater
+Magelhaens,-174.5784,-32.3566,103.8,AA,Crater
+Steno,-115.3731,-67.7511,103.54,AA,Crater
+Caralis Chaos,178.6048,-37.2004,103.35,CH,Chaos
+Ophir Mensa,-73.4908,-3.9945,103.33,MN,Mensa
+Tigre Valles,-37.091,-12.02,102.82,VA,Vallis
+Tyrrhenus Labyrinthus,101.1155,-16.1817,102.68,LB,Labyrinthus
+Ausonia Mensa,97.7203,-30.0156,102.51,MN,Mensa
+Ulysses Tholus,-121.5028,2.963,102.47,TH,Tholus
+Nicholson,-164.4305,0.2111,102.45,AA,Crater
+Neukum,28.4,-44.9,102.0,AA,Crater
+South,21.909,-76.9357,101.84,AA,Crater
+Coblentz,-90.3081,-54.8999,101.75,AA,Crater
+Luzin,31.2821,27.0622,101.04,AA,Crater
+Mie,139.6548,48.1646,100.91,AA,Crater
+Oyama,-20.112,23.5662,100.78,AA,Crater
+Chalce Montes,-37.6525,-53.7234,100.0,MO,Mons
+Sharonov,-58.5305,26.9977,99.92,AA,Crater
+Hussey,-126.5858,-53.318,99.71,AA,Crater
+Hartwig,-15.863,-38.6588,99.33,AA,Crater
+Tyras Vallis,-50.1546,8.3298,99.13,VA,Vallis
+Eudoxus,-147.2227,-44.5171,98.51,AA,Crater
+Wells,122.403,-59.9353,98.28,AA,Crater
+Melosh,-15.97,2.44,98.0,AA,Crater
+Clark,-133.204,-55.1437,97.5,AA,Crater
+Tartarus Rupes,175.7144,-6.5018,97.46,RU,Rupes
+Arsia Chasmata,-119.3461,-7.4691,97.06,CM,Chasma
+Pizzarello,28.89,-40.95,97.0,AA,Crater
+Marth,-3.4471,12.9366,96.69,AA,Crater
+Pollack,25.2565,-7.79,96.35,AA,Crater
+Da Vinci,-39.2647,1.4668,96.3,AA,Crater
+Du Martheray,93.5809,5.4543,96.12,AA,Crater
+Baphyras Catena,-84.1583,38.8301,95.52,CA,Catena
+Nia Mensa,-67.3152,-7.7219,95.0,MN,Mensa
+Meridiani Serpentes,8.1,1.3,95.0,SE,Serpens
+Hipparchus,-151.2049,-44.4523,94.81,AA,Crater
+Juventae Cavi,-58.1596,-3.9089,94.4,CB,Cavus
+Peridier,83.9134,25.5101,94.21,AA,Crater
+Cobres,-153.598,-11.6966,93.76,AA,Crater
+Jarry Desloges,83.8533,-9.3749,93.36,AA,Crater
+Briault,89.6824,-9.9784,93.06,AA,Crater
+Alexey Tolstoy,125.3387,-47.4389,93.04,AA,Crater
+Douglass,-70.536,-51.3446,92.95,AA,Crater
+Hyperborei Cavi,-49.6973,79.9145,92.81,CB,Cavus
+Martz,144.1769,-34.9148,92.74,AA,Crater
+Lambert,25.3869,-19.9694,92.53,AA,Crater
+Ophir Labes,-68.2789,-11.0105,92.53,LA,Labes
+Huallaga Vallis,79.0746,-26.6666,92.5,VA,Vallis
+Pettit,-173.8663,12.2524,92.49,AA,Crater
+Baetis Chasma,-64.8704,-4.2851,92.21,CM,Chasma
+Townsend,21.03,-51.88,92.0,AA,Crater
+Murray,28.0629,-23.2938,92.0,AA,Crater
+Chia,-59.653,1.571,91.91,AA,Crater
+Hutton,104.6002,-71.6349,91.74,AA,Crater
+Simois,-163.24,-42.67,91.53,MO,Mons
+Cantabras Dorsum,-5.28,9.5,91.0,DO,Dorsum
+McLaughlin,-22.367,21.8966,90.92,AA,Crater
+Maunder,1.7514,-49.6039,90.84,AA,Crater
+Reynolds,-157.5927,-74.9872,90.69,AA,Crater
+Styx Dorsum,151.8573,30.8149,90.67,DO,Dorsum
+Ismenius Cavus,17.075,33.8981,90.61,CB,Cavus
+Von Karman,-58.702,-64.2677,90.29,AA,Crater
+Sagan,-30.6032,10.723,90.26,AA,Crater
+Adams,163.1,30.9137,90.22,AA,Crater
+Keeler,-151.2446,-60.6918,90.19,AA,Crater
+Varus Valles,-155.9942,-8.5735,90.12,VA,Vallis
+Jones,-19.8251,-18.884,90.11,AA,Crater
+Firsoff,-9.3745,2.7345,90.0,AA,Crater
+Minio Vallis,-151.6716,-4.3797,90.0,VA,Vallis
+McCauley,83.23,-27.35,90.0,AA,Crater
+Apollinaris Patera,174.1825,-8.5743,89.6,PE,Patera
+Sytinskaya,-53.055,42.4183,89.16,AA,Crater
+Richardson,-179.8643,-72.4705,89.0,AA,Crater
+Ramanathan,27.9,28.09,89.0,AA,Crater
+Aeolis Mons,137.8453,-5.0834,88.99,MO,Mons
+Euripus Mons,105.1835,-44.823,88.91,MO,Mons
+Bjerknes,171.4831,-43.0126,88.64,AA,Crater
+Dana,-32.7941,-72.4923,88.49,AA,Crater
+Baetis Labes,-71.4572,-3.6721,88.0,LA,Labes
+Cruls,163.0256,-42.9125,87.89,AA,Crater
+Chekalin,-26.8085,-24.2753,87.78,AA,Crater
+Ogygis Undae,-66.2111,-49.6616,87.7,UN,Unda
+Napo Vallis,78.0257,-25.9689,87.5,VA,Vallis
+Fesenkov,-86.526,21.664,87.38,AA,Crater
+Iberus Vallis,152.0721,21.2483,87.26,VA,Vallis
+Lederberg,-45.9174,13.0078,87.25,AA,Crater
+Kasimov,-22.9398,-24.63,87.18,AA,Crater
+Barlow,-89.91,-11.65,87.0,AA,Crater
+Novara,-10.6878,-24.8979,86.98,AA,Crater
+Simois Colles,-176.5917,-37.7189,86.94,CO,Collis
+Ibragimov,-59.57,-25.4316,86.77,AA,Crater
+Eddie,142.1958,12.3238,86.38,AA,Crater
+Timoshenko,-64.0026,41.7629,86.11,AA,Crater
+Cantabras Serpens,-4.75,9.94,86.0,SE,Serpens
+Roddy,-39.3887,-21.6458,85.82,AA,Crater
+Lassell,-62.4575,-20.608,85.6,AA,Crater
+Nordenskiold,-158.7592,-52.3664,85.6,AA,Crater
+Beer,-8.169,-14.4723,85.5,AA,Crater
+Heinlein,116.3096,-64.4815,85.34,AA,Crater
+Lopez,98.0442,-14.5679,85.0,AA,Crater
+Olympus Paterae,-133.19,18.32,85.0,PE,Patera
+Columbia Valles,-42.9015,-9.4391,84.82,VA,Vallis
+Ulysses Colles,-123.0867,6.1415,84.81,CO,Collis
+Reuyl,166.9287,-9.6306,84.27,AA,Crater
+Halley,-59.267,-48.3415,83.72,AA,Crater
+Aram Dorsum,-11.2372,7.7986,83.31,DO,Dorsum
+Heaviside,-95.216,-70.5042,83.28,AA,Crater
+Gill,5.5471,15.7631,83.17,AA,Crater
+Tyndall,169.9733,39.733,83.05,AA,Crater
+Perrotin,-77.9375,-2.8219,82.82,AA,Crater
+Huggins,155.844,-49.0361,82.64,AA,Crater
+Ross,-107.8387,-57.3921,82.51,AA,Crater
+Saheki,73.1354,-21.7416,82.44,AA,Crater
+Hunten,23.6915,-39.1772,82.44,AA,Crater
+Auxo Dorsum,-41.7566,-55.7177,82.05,DO,Dorsum
+Weinbaum,114.5713,-65.5301,82.01,AA,Crater
+Ismenia Patera,1.7994,38.551,82.0,PE,Patera
+Du Toit,-49.5965,-71.6225,81.82,AA,Crater
+Kuiper,-157.1346,-56.9936,81.78,AA,Crater
+Harris,66.8073,-21.9047,81.56,AA,Crater
+Korolev,164.584,72.7677,81.37,AA,Crater
+Ganges Catena,-68.7814,-2.7,81.27,CA,Catena
+Asimov,4.9252,-46.9681,80.82,AA,Crater
+Vishniac,84.1219,-76.5184,80.47,AA,Crater
+Rossby,167.9231,-47.5249,80.42,AA,Crater
+Newton Tholus,-165.11,-40.48,80.39,TH,Tholus
+Surinda Valles,-35.1147,-28.8001,80.07,VA,Vallis
+Fontana,-72.1185,-62.9088,80.06,AA,Crater
+Lobo Vallis,-61.1657,26.8202,80.0,VA,Vallis
+Minami,33.17,-37.49,80.0,AA,Crater
+Knudsen,34.5,-40.67,80.0,AA,Crater
+Eden Patera,-11.0574,33.7692,80.0,PE,Patera
+Bozkir,-32.1791,-44.1384,79.89,AA,Crater
+Daly,-23.1167,-66.2945,79.72,AA,Crater
+Owen,83.8432,-13.4817,79.33,AA,Crater
+Picardi,-159.5,-8.06,79.0,AA,Crater
+Sumgin,-48.6709,-36.5315,78.6,AA,Crater
+Gledhill,87.1017,-53.1744,78.47,AA,Crater
+Marca,-158.1491,-9.9804,78.35,AA,Crater
+Perepelkin,-64.8318,52.4358,77.46,AA,Crater
+Brashear,-119.028,-53.8149,77.45,AA,Crater
+Mendel,161.2488,-58.7836,77.32,AA,Crater
+Ritchey,-50.9898,-28.4228,77.23,AA,Crater
+Isil,87.9329,-27.0173,77.12,AA,Crater
+Krishnan,-52.18,-2.93,77.0,AA,Crater
+Blount,17.69,-43.16,77.0,AA,Crater
+Joly,-42.6856,-74.5006,76.99,AA,Crater
+Morella,-51.387,-9.5799,76.97,AA,Crater
+Lampland,-79.519,-35.5419,76.78,AA,Crater
+Haldane,129.2576,-52.7451,76.75,AA,Crater
+Babakin,-71.445,-36.0048,76.66,AA,Crater
+Lamont,-113.5427,-58.1739,76.62,AA,Crater
+Stege,-59.5014,3.7548,76.44,AA,Crater
+Farah Vallis,136.796,-6.0301,76.37,VA,Vallis
+Peta,-9.0966,-21.2588,75.75,AA,Crater
+Voeykov,-76.1387,-32.1139,75.45,AA,Crater
+Trumpler,-150.7117,-61.4342,75.35,AA,Crater
+Escalante,115.3923,0.1931,75.26,AA,Crater
+Stura Vallis,142.4657,22.7092,75.0,VA,Vallis
+Batson,84.15,-28.91,75.0,AA,Crater
+Elston,119.18,-15.39,75.0,AA,Crater
+Dokuchaev,-127.0845,-60.6239,74.74,AA,Crater
+Nansen,-140.4219,-49.9182,74.63,AA,Crater
+Smith,-102.731,-65.7629,74.33,AA,Crater
+Millman,-149.639,-53.9497,73.84,AA,Crater
+Jeans,154.1819,-69.6377,73.6,AA,Crater
+Semeykin,8.7476,41.5146,73.51,AA,Crater
+Syria Mons,-104.2715,-13.8804,73.47,MO,Mons
+Candor Sulci,-76.8483,-4.9174,73.36,SU,Sulcus
+Ostrov,-28.108,-26.5463,72.98,AA,Crater
+Aromatum Chaos,-42.9697,-1.0302,72.8,CH,Chaos
+Argyre Cavi,-40.1216,-48.307,72.33,CB,Cavus
+Focas,12.7511,33.5642,72.02,AA,Crater
+Suess,-178.4854,-66.8831,71.9,AA,Crater
+Spallanzani,86.3784,-58.005,71.69,AA,Crater
+Lockyer,160.5104,27.8428,71.35,AA,Crater
+Pal,108.7034,-31.3071,71.21,AA,Crater
+Octantis Cavi,-45.9699,-52.5724,71.21,CB,Cavus
+Gringauz,-35.7036,-20.6735,71.02,AA,Crater
+Bunge,-48.592,-33.8171,70.83,AA,Crater
+Bianchini,-95.29,-63.8528,70.71,AA,Crater
+Gorgonum Mons,-169.69,-35.34,70.0,MO,Mons
+Poynting,-112.754,8.423,69.7,AA,Crater
+Shatskiy,-14.887,-32.3566,69.46,AA,Crater
+Lal,-150.66,-20.98,69.0,AA,Crater
+Hack,11.48,27.86,69.0,AA,Crater
+Capen,14.313,6.5806,68.99,AA,Crater
+Wegener,-4.066,-64.2995,68.51,AA,Crater
+Barsukov,-29.0158,7.9727,68.45,AA,Crater
+Greg,112.8932,-38.5938,68.12,AA,Crater
+Angustus Labyrinthus,-63.3901,-81.6218,67.52,LB,Labyrinthus
+Nili Patera,67.1673,8.9688,67.51,PE,Patera
+Kipini,-31.5646,25.8582,67.26,AA,Crater
+Papike,31.06,-43.77,67.0,AA,Crater
+Baetis Chaos,-60.3992,-0.1671,66.66,CH,Chaos
+Cross,-157.6912,-30.1962,66.57,AA,Crater
+Blunck,-36.897,-27.2282,66.48,AA,Crater
+Wynn Williams,60.2114,-55.098,66.31,AA,Crater
+Kunowsky,-9.6433,56.8232,66.29,AA,Crater
+Vinogradsky,143.849,-56.1281,66.26,AA,Crater
+Hadriaca Patera,92.7923,-30.2002,66.04,PE,Patera
+Hydrae Chaos,-59.9738,-5.9023,66.0,CH,Chaos
+Alba Patera,-109.1758,39.5258,65.98,PE,Patera
+Leighton,57.7517,3.0795,65.94,AA,Crater
+Kashira,-18.3067,-27.087,65.8,AA,Crater
+Chinju,-42.1433,-4.5162,65.71,AA,Crater
+Timbuktu,-37.524,-5.5604,65.68,AA,Crater
+Henry Moore,53.8954,-59.7235,65.47,AA,Crater
+Stygis Catena,150.5673,23.2526,65.38,CA,Catena
+Camichel,-51.6096,2.2618,65.26,AA,Crater
+Promethei Mons,87.4433,-70.573,65.17,MO,Mons
+Zeus Patera,-132.93,18.39,65.0,PE,Patera
+Dalu Cavus,-99.0,-6.9,65.0,CB,Cavus
+Horowitz,140.7532,-32.0599,64.9,AA,Crater
+Hydrae Cavus,-61.3076,-7.9252,64.5,CB,Cavus
+Danielson,-7.0512,7.9739,64.3,AA,Crater
+Karun Valles,174.0992,-35.94,64.0,VA,Vallis
+Kamloops,-32.6049,-53.4511,63.96,AA,Crater
+Renaudot,62.6797,42.0442,63.74,AA,Crater
+Sebec,99.4086,-39.5005,63.54,AA,Crater
+Bradbury,85.7955,2.5818,63.2,AA,Crater
+Wahoo,-33.6816,23.2334,63.07,AA,Crater
+Tuskegee,-36.089,-2.8033,62.88,AA,Crater
+Chimbote,-39.6829,-1.4233,62.86,AA,Crater
+Sinton,31.732,40.7534,62.8,AA,Crater
+Stokes,171.291,55.6276,62.74,AA,Crater
+Playfair,-125.7801,-77.913,62.21,AA,Crater
+Eberswalde,-33.2971,-23.9753,62.19,AA,Crater
+Boreum Cavus,-20.15,84.64,62.13,CB,Cavus
+Baum,28.3008,-24.7192,62.0,AA,Crater
+Sava Vallis,77.13,19.09,62.0,VA,Vallis
+Coprates Labes,-67.7902,-11.8203,61.97,LA,Labes
+Uranius Tholus,-97.5706,26.2512,61.39,TH,Tholus
+Matrona Vallis,176.1901,-7.6596,61.28,VA,Vallis
+Oenotria Plana,76.6395,-8.1425,61.25,PM,Planum
+Ius Labes,-78.4625,-7.4736,61.18,LA,Labes
+Martynov,-36.4134,-30.3621,61.13,AA,Crater
+Martin,-69.251,-21.3448,61.11,AA,Crater
+Kemurdzhian,-171.39,-43.22,61.0,AA,Crater
+Varahamihira,-22.14,15.34,61.0,AA,Crater
+Abus Vallis,-147.1993,-5.4923,60.99,VA,Vallis
+Argyre Mons,-48.0939,-50.369,60.58,MO,Mons
+Redi,92.7995,-60.3279,60.31,AA,Crater
+Hargraves,75.7436,20.7371,60.28,AA,Crater
+Roman,80.42,-4.38,60.0,AA,Crater
+Tombaugh,161.9237,3.558,59.84,AA,Crater
+Tuscaloosa,28.7339,-0.0239,59.66,AA,Crater
+Xanthe Scopulus,-52.5073,19.3755,59.48,SC,Scopulus
+Hadriacus Cavi,78.0477,-27.2454,59.09,CB,Cavus
+Tibrikot,-54.8708,12.558,59.08,AA,Crater
+Deuteronilus Colles,21.6971,41.9489,59.01,CO,Collis
+Innsbruck,-39.9636,-6.3906,59.0,AA,Crater
+Sepik Vallis,-65.7325,-1.0053,59.0,VA,Vallis
+Drake,39.78,-39.87,59.0,AA,Crater
+Kamativi,99.9934,-20.5037,58.81,AA,Crater
+Lorica,-28.3338,-19.8284,58.49,AA,Crater
+Soffen,140.863,-23.7273,58.31,AA,Crater
+Jovis Tholus,-117.4146,18.204,58.07,TH,Tholus
+Clanis Valles,58.4662,33.2402,58.0,VA,Vallis
+Pityusa Mons,17.58,-63.56,58.0,MO,Mons
+Mojave,-32.9864,7.4841,57.97,AA,Crater
+Ulysses Patera,-121.4207,2.9462,57.86,PE,Patera
+Izamal,1.62,3.78,57.5,AA,Crater
+Padus Vallis,-149.9764,-4.5227,57.42,VA,Vallis
+Ehden,119.0088,8.23,57.4,AA,Crater
+Degana,-45.4958,-23.725,57.0,AA,Crater
+Hyblaeus Chasma,141.2615,21.9755,56.61,CM,Chasma
+Tana Vallis,-27.886,4.7777,56.51,VA,Vallis
+Peraea Cavus,95.4277,-29.6067,56.24,CB,Cavus
+Chronius Mons,178.0124,-61.4935,56.14,MO,Mons
+Mandora,-53.6269,12.2216,55.94,AA,Crater
+Bamberg,-3.0999,39.7072,55.7,AA,Crater
+Termes Vallis,-157.0053,-11.1106,55.6,VA,Vallis
+Vernal,-4.4452,5.9029,55.51,AA,Crater
+Tempe Mensa,-71.5905,27.9357,55.39,MN,Mensa
+Hydrae Chasma,-62.007,-6.7507,55.18,CM,Chasma
+Xanthe Patera,-46.88,-3.02,55.0,PE,Patera
+Ilgenfritz,137.45,-44.5,55.0,AA,Crater
+Palos,110.8982,-2.6896,54.82,AA,Crater
+Issedon Tholus,-94.8276,36.0546,54.53,TH,Tholus
+Anio Valles,55.8862,37.7508,54.0,VA,Vallis
+Forro,33.82,-48.89,54.0,AA,Crater
+Sirenum Tholus,-144.7865,-34.6441,53.9,TH,Tholus
+Aonia Tholus,-80.04,-59.0372,53.69,TH,Tholus
+Biblis Patera,-123.8177,2.3558,53.65,PE,Patera
+Deva Vallis,-156.8662,-7.6743,53.65,VA,Vallis
+Arima,-63.6773,-15.8423,53.59,AA,Crater
+Hermus Vallis,-147.8063,-5.3165,53.32,VA,Vallis
+Labria,-48.0722,-34.9353,52.64,AA,Crater
+Meroe Patera,68.7657,6.9812,52.6,PE,Patera
+Anseris Mons,86.6525,-29.805,52.51,MO,Mons
+Kantang,-17.576,-24.4406,52.44,AA,Crater
+Mazamba,-69.673,-27.5319,52.3,AA,Crater
+Reykholt,-86.1434,40.4816,52.17,AA,Crater
+Negril,69.433,20.1929,52.0,AA,Crater
+Kalpin,141.27,8.93,52.0,AA,Crater
+Gandzani,-90.8307,34.2385,51.91,AA,Crater
+Micoud,16.3383,50.5632,51.85,AA,Crater
+Pulawy,-76.619,-36.4058,51.84,AA,Crater
+Ottumwa,-55.7535,24.5837,51.62,AA,Crater
+Cantoura,-51.7161,14.8386,51.59,AA,Crater
+Tenuis Cavus,1.3883,84.7639,51.53,CB,Cavus
+Dinorwic,-101.4634,-30.0327,51.33,AA,Crater
+Katoomba,127.809,-79.0109,51.24,AA,Crater
+Dokka,-145.7555,77.1713,51.1,AA,Crater
+Kinkora,112.876,-24.949,51.09,AA,Crater
+Merchant,138.16,-45.18,51.0,AA,Crater
+Aniak,-69.5628,-31.8378,50.97,AA,Crater
+Magadi,-46.0693,-34.519,50.79,AA,Crater
+Baltisk,-54.6597,-42.2678,50.75,AA,Crater
+Globe,-27.352,-23.6848,50.74,AA,Crater
+Virrat,-102.876,-30.7293,50.67,AA,Crater
+Wulai,0.99,10.24,50.5,AA,Crater
+Ceraunius Catena,-108.0947,37.1005,50.49,CA,Catena
+Montevallo,-54.2651,15.2515,50.42,AA,Crater
+Sarh,-14.5761,-64.8456,50.27,AA,Crater
+Lipany,79.6694,-0.219,50.1,AA,Crater
+Alitus,-38.1429,-34.912,50.0,AA,Crater
+Krishnan Palus,-52.18,-3.38,50.0,PA,Palus
+Kozova,-0.96,3.9,50.0,AA,Crater
+Avarua,109.6649,-35.926,49.99,AA,Crater
+Daga Vallis,-42.421,-12.0703,49.86,VA,Vallis
+Ceti Chasma,-68.3717,-5.0278,49.77,CM,Chasma
+Ausonia Cavus,96.5536,-31.9201,49.5,CB,Cavus
+Fancy,113.6019,-35.4501,49.44,AA,Crater
+Gonnus Mons,-90.8823,41.2143,49.38,MO,Mons
+Jumla,86.4411,-21.2928,49.23,AA,Crater
+Lipik,111.6113,-38.4142,48.95,AA,Crater
+Matara,34.5934,-49.6102,48.84,AA,Crater
+Chryse Colles,-41.8641,8.1507,48.66,CO,Collis
+Elysium Catena,149.7252,17.6861,48.5,CA,Catena
+Cankuzo,52.0341,-19.4217,48.45,AA,Crater
+Layl Cavus,-98.6,-10.4,48.4,CB,Cavus
+Davies,0.0907,45.9607,48.06,AA,Crater
+Moyo,20.83,-51.02,48.0,AA,Crater
+Sidhi,24.41,-49.69,48.0,AA,Crater
+Malam Cavus,-98.1,-11.2,48.0,CB,Cavus
+Nia Chaos,-67.3763,-6.7415,48.0,CH,Chaos
+Tecolote,-106.8371,-24.5493,47.93,AA,Crater
+Chaman,50.9628,-60.8642,47.92,AA,Crater
+Jezero,77.6873,18.4082,47.52,AA,Crater
+Hydraotes Colles,-33.6787,-0.0204,47.5,CO,Collis
+Zilair,-32.937,-31.8093,46.91,AA,Crater
+Saravan,-54.0196,-16.9289,46.89,AA,Crater
+Zongo,-41.692,-33.7555,46.83,AA,Crater
+Ejriksson,-173.8257,-19.2008,46.63,AA,Crater
+Magong,-46.6864,11.8886,46.56,AA,Crater
+Nier,106.109,42.7876,46.3,AA,Crater
+Pavonis Chasma,-111.024,2.7336,45.94,CM,Chasma
+Dubis Vallis,-148.1284,-5.1576,45.42,VA,Vallis
+Elorza,-55.2086,-8.7592,45.16,AA,Crater
+Beruri,81.2354,5.2656,45.12,AA,Crater
+Tupa,38.09,-42.68,45.0,AA,Crater
+Chukhung,-72.42,38.47,45.0,AA,Crater
+Luga,-47.4169,-44.2491,44.56,AA,Crater
+Babati Mons,136.73,-3.26,44.0,MO,Mons
+Kotido,-9.11,1.0,44.0,AA,Crater
+Elim,96.7984,-80.1703,43.63,AA,Crater
+Majuro,84.3328,-33.2583,43.43,AA,Crater
+Zulanka,-42.1602,-2.2711,43.12,AA,Crater
+Ganges Cavus,-51.4463,-10.0917,43.11,CB,Cavus
+Airy,0.05,-5.14,43.05,AA,Crater
+Longwood,-160.54,-25.88,43.0,AA,Crater
+Alofi,-0.02,9.84,43.0,AA,Crater
+Nako,82.93,-29.67,43.0,AA,Crater
+Aarna,-21.57,14.7,43.0,AA,Crater
+Udzha,77.348,81.9222,42.87,AA,Crater
+Labeatis Mons,-75.8557,37.4824,42.78,MO,Mons
+Torup,97.8089,-27.8894,42.72,AA,Crater
+Kaporo,14.35,-0.12,42.7,AA,Crater
+Priestley,130.6985,-54.1236,42.26,AA,Crater
+Pau,59.3031,-55.403,42.2,AA,Crater
+Otepa,-161.43,-26.32,42.0,AA,Crater
+Salkhad,83.69,-29.85,42.0,AA,Crater
+Pai,37.6,-41.1,42.0,AA,Crater
+Zephyria Fluctus,155.5254,0.7194,42.0,FL,Fluctus
+Usiku Cavus,-96.3,-11.2,42.0,CB,Cavus
+Pital,-62.2848,-9.2697,41.7,AA,Crater
+Waspam,-56.6272,20.4537,41.6,AA,Crater
+Canas,89.8581,-31.1875,41.52,AA,Crater
+Toro,71.8151,17.0354,41.4,AA,Crater
+Runanga,75.9597,-26.6425,41.36,AA,Crater
+Dogana,-53.6658,-10.0105,41.2,AA,Crater
+Kolonga,-54.9429,8.3208,41.09,AA,Crater
+Kasabi,89.0588,-27.7715,41.09,AA,Crater
+Banes,-4.32,10.76,41.0,AA,Crater
+Kirinda,79.13,-4.78,41.0,AA,Crater
+Dowa,110.2383,-31.6577,40.84,AA,Crater
+Asopus Vallis,-149.6135,-4.2946,40.82,VA,Vallis
+Wabash,-33.642,21.3596,40.71,AA,Crater
+Bonestell,-30.3929,41.9979,40.67,AA,Crater
+Noma,-24.3056,-25.4284,40.49,AA,Crater
+Nat Cavus,-96.9,-11.9,40.4,CB,Cavus
+Marsabit,-21.03,12.03,40.0,AA,Crater
+Taung,-43.92,11.08,40.0,AA,Crater
+Auki,96.875,-15.7626,40.0,AA,Crater
+Draconis Mons,165.06,-23.94,39.68,MO,Mons
+Gunnison,102.9175,-43.6694,39.57,AA,Crater
+Kotka,169.8764,19.2522,39.45,AA,Crater
+Tarakan,-30.441,-41.206,39.31,AA,Crater
+Azusa,-40.3216,-5.4811,39.25,AA,Crater
+Siloe Patera,6.5494,35.304,39.08,PE,Patera
+Moanda,-39.9478,-35.9267,38.88,AA,Crater
+Verlaine,64.1155,-9.2228,38.84,AA,Crater
+Luba,-36.9965,-18.2558,38.33,AA,Crater
+Zutphen,174.318,-13.8527,38.29,AA,Crater
+Nestus Valles,-158.4761,-7.0283,38.25,VA,Vallis
+Wukari,-102.7963,-31.8052,38.21,AA,Crater
+Iamuna Dorsa,-50.3997,20.9709,38.18,DO,Dorsum
+Fitzroy,112.0589,-35.6866,38.17,AA,Crater
+Khujirt,-156.97,-16.29,38.0,AA,Crater
+Oxus Cavus,-0.5173,37.4091,37.87,CB,Cavus
+Bogia,83.2678,-44.3117,37.68,AA,Crater
+Kushva,-35.512,-43.9587,37.55,AA,Crater
+Kufra,120.301,40.357,37.48,AA,Crater
+Candor Colles,-75.5663,-6.6331,37.38,CO,Collis
+Grojec,-30.8436,-21.4701,37.31,AA,Crater
+Bombala,106.134,-27.6021,37.14,AA,Crater
+Mari,-45.8841,-52.0115,37.05,AA,Crater
+Auce,80.1439,-27.1651,37.01,AA,Crater
+Chamba,-24.38,14.29,37.0,AA,Crater
+Hermes Patera,-133.43,18.33,37.0,PE,Patera
+Negele,95.9969,-35.7998,36.93,AA,Crater
+Berseba,-37.602,-4.3959,36.83,AA,Crater
+Ophir Cavus,-55.0401,-9.886,36.72,CB,Cavus
+Chapais,-20.554,-22.3457,36.67,AA,Crater
+Cartago,-17.9724,-23.2527,36.57,AA,Crater
+Hypsas Vallis,57.9866,33.6319,36.47,VA,Vallis
+Choyr,18.7215,-32.4289,36.42,AA,Crater
+Louth,103.2361,70.1882,36.29,AA,Crater
+Gander,94.2213,-31.2573,36.08,AA,Crater
+Runa Vallis,-36.7136,-28.3432,36.0,VA,Vallis
+Zephyria Tholus,172.922,-19.7458,35.95,TH,Tholus
+Shambe,-30.687,-20.58,35.58,AA,Crater
+Tarq,171.2213,-38.0973,35.36,AA,Crater
+Peace Vallis,137.2273,-4.2057,35.24,VA,Vallis
+Valverde,-55.762,20.0983,34.92,AA,Crater
+Ascraeus Mensa,-107.8916,11.7246,34.86,MN,Mensa
+Herculaneum,-58.6542,19.3068,34.71,AA,Crater
+Paros,-98.1314,21.9851,34.61,AA,Crater
+Coimbra,-5.314,4.1764,34.53,AA,Crater
+Tempe Colles,-82.5647,33.7499,34.49,CO,Collis
+Rahe,-97.4786,25.0542,34.44,AA,Crater
+Atrax Fossa,-88.9773,38.1892,34.42,FO,Fossa
+Xanthe Chaos,-42.2169,11.874,34.37,CH,Chaos
+Calahorra,-38.651,26.4568,34.22,AA,Crater
+Lucaya,51.9094,-11.5542,34.21,AA,Crater
+Kalocsa,-6.9491,6.923,34.15,AA,Crater
+Dukhan,-39.1417,7.7557,34.04,AA,Crater
+Chincoteague,124.1163,41.2045,34.03,AA,Crater
+Nia Tholus,-74.9476,-6.5866,34.01,TH,Tholus
+Chalce Fossa,-39.5872,-51.6654,33.97,FO,Fossa
+Canillo,116.4755,10.228,33.93,AA,Crater
+Lydda,-31.9516,24.4227,33.83,AA,Crater
+Kayne,173.5596,-15.4951,33.82,AA,Crater
+Changsong,-57.3395,23.4704,33.54,AA,Crater
+Galdakao,176.628,-13.3389,33.44,AA,Crater
+Oxus Patera,-0.3424,38.9739,33.42,PE,Patera
+Oceanidum Mons,-41.2259,-54.926,33.39,MO,Mons
+Kansk,-17.2659,-20.5245,33.35,AA,Crater
+Badwater,62.1439,-32.7942,33.14,AA,Crater
+Sitrah,-142.2848,-59.0913,33.09,AA,Crater
+Sibiti,-65.2566,-12.3706,33.0,AA,Crater
+Tara,-52.8375,-44.0132,32.94,AA,Crater
+Rauch,-58.1343,21.5599,32.9,AA,Crater
+Tivoli,100.91,-14.3267,32.8,AA,Crater
+Dulce Vallis,136.5395,-4.8185,32.46,VA,Vallis
+Betio,-78.6492,-23.1345,32.44,AA,Crater
+Apollinaris Tholus,175.7518,-17.6377,32.39,TH,Tholus
+Oraibi,-32.344,17.2165,32.37,AA,Crater
+Blenheim,83.82,-27.77,32.0,AA,Crater
+Garu,141.28,-6.39,32.0,AA,Crater
+Hera Patera,-133.77,18.45,32.0,PE,Patera
+Beloha,56.7114,-39.575,31.74,AA,Crater
+Tavua,117.614,15.6233,31.56,AA,Crater
+New Plymouth,175.8688,-15.7766,31.54,AA,Crater
+Halba,-56.1353,-26.0115,31.41,AA,Crater
+Camiri,-42.172,-44.6547,31.36,AA,Crater
+Libertad,-29.4062,23.0591,31.19,AA,Crater
+Pompeii,-59.1008,18.9824,31.13,AA,Crater
+Ochakov,-31.8599,-42.1145,31.05,AA,Crater
+Jori,83.4,-28.38,31.0,AA,Crater
+Mambali,27.0258,-23.5121,31.0,AA,Crater
+Tugaske,-101.1122,-31.7824,30.89,AA,Crater
+Gamboa,-44.3604,40.765,30.82,AA,Crater
+Surius Vallis,-48.7243,-61.2042,30.76,VA,Vallis
+Turbi,-51.4543,-40.6221,30.59,AA,Crater
+Poti,86.561,-36.3107,30.55,AA,Crater
+Sangar,-24.335,-27.5292,30.33,AA,Crater
+Sigli,-30.812,-20.3145,30.3,AA,Crater
+Wafra,148.539,4.2469,30.2,AA,Crater
+Polotsk,-26.3352,-19.89,30.12,AA,Crater
+Soochow,-28.8172,16.7257,30.06,AA,Crater
+Kahnawake,-156.9,-27.6,30.0,AA,Crater
+Talas,75.3731,-35.6657,30.0,AA,Crater
+Pliva Vallis,78.35,18.67,30.0,VA,Vallis
+Peneus Mensa,55.1,-45.46,30.0,MN,Mensa
+Amed,77.83,-4.37,30.0,AA,Crater
+Mirissa,79.05,-4.15,30.0,AA,Crater
+Kyela,4.7,3.08,30.0,AA,Crater
+Kyara,-20.92,14.65,30.0,AA,Crater
+Mena,-18.757,-32.1097,29.91,AA,Crater
+Eilat,50.2025,-56.5298,29.7,AA,Crater
+Noc Cavus,-96.7,-13.4,29.7,CB,Cavus
+Dia Cau,-42.6648,-0.363,29.47,AA,Crater
+Llanesco,-101.1124,-28.1816,29.4,AA,Crater
+Nitro,-24.0044,-21.2624,29.34,AA,Crater
+Viana,104.811,19.1814,29.03,AA,Crater
+Yelapa,1.13,3.83,29.0,AA,Crater
+Bunnik,-142.1,-38.07,29.0,AA,Crater
+Karpinsk,-32.1501,-45.5731,28.84,AA,Crater
+Bree,149.628,37.6364,28.79,AA,Crater
+Keren,-22.4971,20.9846,28.63,AA,Crater
+Sogel,-55.151,21.431,28.45,AA,Crater
+Dixie,-55.9143,17.7768,28.44,AA,Crater
+Cagli,-3.55,4.73,28.16,AA,Crater
+Downe,175.783,-15.9775,28.13,AA,Crater
+Kakori,-29.8521,-41.4901,28.09,AA,Crater
+Taejin,85.6576,-35.2049,28.06,AA,Crater
+Salaga,-51.1057,-47.1867,28.03,AA,Crater
+Ruwais,175.89,22.86,28.0,AA,Crater
+Sasakan,89.44,-14.37,28.0,AA,Crater
+Idah,32.0,-44.02,28.0,AA,Crater
+Reine,4.11,-40.44,28.0,AA,Crater
+Sera,-1.05,8.84,28.0,AA,Crater
+Guimar,79.65,-3.4,28.0,AA,Crater
+Trinidad,109.0543,-23.3819,27.91,AA,Crater
+Jampur,-81.5493,38.7142,27.9,AA,Crater
+Tooting,-152.2387,23.207,27.86,AA,Crater
+Njesko,85.1086,-35.2498,27.77,AA,Crater
+Sisyphi Tholus,-18.5328,-75.6849,27.52,TH,Tholus
+Milna,-12.2388,-23.4631,27.48,AA,Crater
+Zaranj,113.0543,12.093,27.41,AA,Crater
+Cayon,113.6162,-35.926,27.31,AA,Crater
+Vivero,118.8322,48.971,27.13,AA,Crater
+Aonia Mons,-87.9163,-53.3301,27.07,MO,Mons
+Deseado,70.2876,-80.6237,27.0,AA,Crater
+Arago Dorsa,29.39,9.74,27.0,DO,Dorsum
+Jezero Mons,78.23,18.16,27.0,MO,Mons
+Dampier,-156.37,-15.73,27.0,AA,Crater
+Ubud,-18.3216,-10.6304,27.0,AA,Crater
+McMurdo,0.5877,-84.3835,26.9,AA,Crater
+Gunjur,146.6631,-0.1689,26.85,AA,Crater
+Revda,-28.4982,-24.2791,26.6,AA,Crater
+Kuba,-19.64,-25.3116,26.59,AA,Crater
+Ruby,-17.0738,-25.2355,26.43,AA,Crater
+Canso,-60.6204,21.3641,26.42,AA,Crater
+Byala,-66.4681,-25.7341,26.23,AA,Crater
+Subur Vallis,-53.1461,11.6337,26.2,VA,Vallis
+Tehachapi,-30.42,36.57,26.0,AA,Crater
+Sakarya Vallis,137.33,-5.1,26.0,VA,Vallis
+Yaiza,79.79,-2.64,26.0,AA,Crater
+Tairua,83.52,-12.66,26.0,AA,Crater
+Doba,119.6206,10.9176,25.89,AA,Crater
+Caxias,-100.6805,-28.9543,25.88,AA,Crater
+Gali,-37.1888,-43.7477,25.86,AA,Crater
+Dein,-2.5135,38.2076,25.52,AA,Crater
+Oodnadatta,-34.174,-52.4281,25.44,AA,Crater
+Henbury,-147.7264,-63.4946,25.36,AA,Crater
+Liberta,-55.4464,35.2263,25.11,AA,Crater
+Nardo,-32.8414,-27.5053,25.1,AA,Crater
+Podor,-43.14,-44.1089,25.08,AA,Crater
+Asau,154.6805,-3.6303,25.05,AA,Crater
+Sulak,-78.6065,18.1709,25.0,AA,Crater
+Zhufan,-8.36,-37.77,25.0,AA,Crater
+Milford,-41.4906,-52.4123,24.97,AA,Crater
+Navan,-23.5029,-25.8859,24.86,AA,Crater
+Arandas,-15.0272,42.4061,24.76,AA,Crater
+Marbach,111.034,17.6469,24.74,AA,Crater
+Suzhi,86.0966,-27.4067,24.63,AA,Crater
+Foros,-27.8708,-33.3966,24.54,AA,Crater
+Huancayo,-39.7659,-3.6373,24.34,AA,Crater
+Zuni,-29.5756,19.2201,24.29,AA,Crater
+Taza,-45.296,-43.5746,24.28,AA,Crater
+Oxia Chaos,-39.8676,0.2205,24.12,CH,Chaos
+Worcester,-50.3747,26.6126,24.05,AA,Crater
+Zaim,-23.03,18.08,24.0,AA,Crater
+Apollo Patera,-133.55,17.94,24.0,PE,Patera
+Alnif,-31.09,-15.1354,23.99,AA,Crater
+Xainza,-3.9364,0.7752,23.96,AA,Crater
+Choctaw,-37.2426,-41.1856,23.96,AA,Crater
+Suata,106.667,-18.9066,23.9,AA,Crater
+Nhill,-103.3306,-28.6786,23.7,AA,Crater
+Hiddekel Cavus,16.24,29.43,23.3,CB,Cavus
+Dionysus Patera,-133.23,17.96,23.0,PE,Patera
+Enns,93.53,-13.34,23.0,AA,Crater
+Lamas,-20.6382,-26.9948,22.99,AA,Crater
+Sripur,-100.7119,-30.7404,22.99,AA,Crater
+Walla Walla Vallis,-54.4613,-9.8812,22.99,VA,Vallis
+Murgoo,-22.4456,-23.6371,22.64,AA,Crater
+Nicer Vallis,-158.1905,-6.9643,22.6,VA,Vallis
+Bamba,-41.5887,-3.3625,22.57,AA,Crater
+Mellit,-1.7342,7.1238,22.53,AA,Crater
+Darvel,-51.0101,17.783,22.36,AA,Crater
+Vik,-63.9375,-36.0883,22.32,AA,Crater
+Kontum,-67.0702,-32.0362,22.26,AA,Crater
+Izendy,-101.4382,-28.8825,22.26,AA,Crater
+Ruza,-52.715,-34.0004,22.25,AA,Crater
+Escorial,-55.0395,76.894,22.24,AA,Crater
+Galaxius Mons,142.313,34.7635,22.23,MO,Mons
+Sibut,-49.351,9.679,22.18,AA,Crater
+Sokol,-40.6764,-42.3711,22.18,AA,Crater
+Senus Vallis,-146.9601,-5.2345,22.18,VA,Vallis
+Loto,-22.4387,-21.8834,22.14,AA,Crater
+Neves,151.3077,-3.3927,22.13,AA,Crater
+Thom,92.3491,-41.11,22.06,AA,Crater
+Wenjiashi Tholi,109.77,24.75,22.03,TH,Tholus
+Glazov,-26.59,-20.6203,22.02,AA,Crater
+Babati,137.93,-3.16,22.0,AA,Crater
+Nectaris Patera,-56.95,-17.33,22.0,PE,Patera
+Ouarzazate,-31.19,42.66,22.0,AA,Crater
+Dechu,-157.99,-42.25,22.0,AA,Crater
+Balboa,-33.8771,-3.8215,21.95,AA,Crater
+Camiling,-37.9988,-0.7139,21.91,AA,Crater
+Zhigou,-102.5871,-29.1017,21.86,AA,Crater
+Thira,175.9773,-14.4742,21.84,AA,Crater
+Endeavour,-5.1955,-2.2836,21.78,AA,Crater
+Okotoks,84.4111,-21.2069,21.78,AA,Crater
+Iamuna Chaos,-40.6104,-0.2825,21.72,CH,Chaos
+Rongxar,-55.4369,26.3308,21.63,AA,Crater
+Bacolor,118.5996,32.9937,21.58,AA,Crater
+Karshi,-19.3204,-23.2775,21.52,AA,Crater
+Wicklow,-40.5303,-2.0141,21.5,AA,Crater
+Cilaos,129.4827,-35.7137,21.4,AA,Crater
+Rayadurg,102.4342,-18.4537,21.38,AA,Crater
+Zarqa Valles,80.5901,0.3201,21.37,VA,Vallis
+Bogra,-28.8046,-24.1642,21.31,AA,Crater
+Tiwi,-24.7616,-27.5629,21.15,AA,Crater
+Lendringsen,24.21,-42.42,21.0,AA,Crater
+Hala,-169.18,-37.17,21.0,AA,Crater
+Jiji,-1.74,8.77,21.0,AA,Crater
+Nqutu,169.55,-38.04,21.0,AA,Crater
+Elva,1.11,5.08,21.0,AA,Crater
+Tangtse,178.46,-26.85,21.0,AA,Crater
+Tignish,87.0406,-30.7358,20.98,AA,Crater
+Conches,-34.2028,-4.2237,20.89,AA,Crater
+Bigbee,-34.7507,-24.7779,20.86,AA,Crater
+Luki,-37.3678,-29.5337,20.8,AA,Crater
+Dison,-16.5013,-25.0322,20.67,AA,Crater
+Kimry,-16.3233,-20.1433,20.64,AA,Crater
+Seminole,-19.1074,-24.183,20.64,AA,Crater
+Gan,-130.997,61.7178,20.63,AA,Crater
+Inuvik,-28.3184,78.5877,20.52,AA,Crater
+Horarum Mons,-36.5616,-51.0535,20.5,MO,Mons
+Jorn,76.4254,-27.19,20.47,AA,Crater
+Concord,-34.0204,16.5251,20.46,AA,Crater
+Balvicar,-53.2385,16.2024,20.35,AA,Crater
+Phedra,123.8762,13.8371,20.31,AA,Crater
+Santa Fe,-47.9473,19.2823,20.3,AA,Crater
+Sarno,-54.1505,-44.3656,20.29,AA,Crater
+Euphrates Patera,10.2602,38.4297,20.27,PE,Patera
+Guaymas,-45.0334,25.664,20.12,AA,Crater
+Prao,56.6051,-11.1642,20.0,AA,Crater
+Qaqortoq,-173.94,-43.43,20.0,AA,Crater
+Steyr,93.81,-13.35,20.0,AA,Crater
+Kai,2.85,4.35,20.0,AA,Crater
+Poona,-52.3167,23.7578,19.87,AA,Crater
+Lagarto,-8.2916,49.8638,19.79,AA,Crater
+Yungay,-44.7533,-43.8669,19.69,AA,Crater
+Yala,-38.5779,17.366,19.65,AA,Crater
+Golden,-33.4867,-22.0067,19.59,AA,Crater
+Azul,-42.5146,-42.0711,19.53,AA,Crater
+Medrissa,-56.5685,18.6418,19.52,AA,Crater
+Persbo,156.8764,8.5653,19.49,AA,Crater
+Edam,-20.0387,-26.2807,19.49,AA,Crater
+Kartabo,-52.4566,-40.8486,19.41,AA,Crater
+Layla,107.1175,-61.1063,19.36,AA,Crater
+Lebu,-19.4676,-20.2907,19.34,AA,Crater
+Jojutla,-169.8028,81.5892,19.32,AA,Crater
+Koga,-103.7593,-28.9623,19.17,AA,Crater
+Tabor,-58.3291,-35.4988,19.11,AA,Crater
+Octantis Mons,-42.8525,-55.2588,19.09,MO,Mons
+Yuty,-34.0944,22.1589,19.06,AA,Crater
+Thumba,-51.4,-3.53,19.0,AA,Crater
+Chakpar,-99.93,19.29,19.0,AA,Crater
+Athena Patera,-132.82,18.74,19.0,PE,Patera
+Pylos,-30.0845,16.7903,18.94,AA,Crater
+Bopolu,-6.2974,-2.963,18.89,AA,Crater
+Satka,-36.936,-42.6766,18.8,AA,Crater
+Kufstein,57.54,-36.0,18.8,AA,Crater
+Alga,-26.677,-24.3414,18.72,AA,Crater
+Swanage,-33.6748,26.4524,18.68,AA,Crater
+Charlieu,-83.9872,38.1544,18.63,AA,Crater
+Tarsus,-40.2627,23.1178,18.55,AA,Crater
+Aspen,-23.149,-21.3855,18.48,AA,Crater
+Rakke,-43.3629,-4.5679,18.47,AA,Crater
+Northport,-54.478,18.5235,18.44,AA,Crater
+Timaru,-22.337,-25.2675,18.4,AA,Crater
+Flora,-51.45,-44.6656,18.31,AA,Crater
+Bulhar,134.5187,50.358,18.24,AA,Crater
+Guir,-20.5032,-21.5366,18.2,AA,Crater
+Rypin,-40.8931,-1.2838,18.18,AA,Crater
+Taytay,-19.5973,7.3887,18.17,AA,Crater
+Linpu,113.2068,18.142,18.16,AA,Crater
+Chinook,-55.459,22.5022,18.1,AA,Crater
+Reutov,-157.7103,-45.0735,18.02,AA,Crater
+Noctis Tholus,-98.2,-12.3,18.0,TH,Tholus
+Wenjiashi,109.44,25.22,18.0,AA,Crater
+Tarime,8.4,1.66,18.0,AA,Crater
+Baucau,-55.104,-28.3694,17.94,AA,Crater
+Cooma,-108.3499,-23.686,17.85,AA,Crater
+Tinia Valles,-148.8844,-4.6121,17.83,VA,Vallis
+Bronkhorst,-55.2059,-10.7036,17.75,AA,Crater
+Sibu,-19.7208,-23.0222,17.63,AA,Crater
+Oglala,-38.1126,-3.1073,17.59,AA,Crater
+Pursat,130.7574,-37.3593,17.55,AA,Crater
+Windfall,-43.3254,-2.0854,17.55,AA,Crater
+Mohawk,-5.3513,42.888,17.49,AA,Crater
+Yalgoo,84.2295,4.9315,17.38,AA,Crater
+Dulovo,84.5589,3.6217,17.38,AA,Crater
+Taxco,-40.1325,20.666,17.36,AA,Crater
+Batos,-29.4993,21.5038,17.33,AA,Crater
+Balta,-26.5497,-23.8182,17.28,AA,Crater
+Boola,-105.1941,81.2647,17.25,AA,Crater
+Vato,-53.69,-43.6086,17.24,AA,Crater
+Lowbury,-92.9246,42.4134,17.18,AA,Crater
+Toconao,-74.6854,-20.8506,17.16,AA,Crater
+Umatac,137.2566,42.5186,17.16,AA,Crater
+Luqa,131.8245,-18.2259,17.14,AA,Crater
+Neretva Vallis,77.2,18.55,17.0,VA,Vallis
+Abu,-22.78,15.5,17.0,AA,Crater
+Mega,-36.9048,-1.4305,16.95,AA,Crater
+Baro,110.6981,-24.803,16.93,AA,Crater
+Sitka,-39.2284,-4.2827,16.89,AA,Crater
+Shardi,-15.3231,10.0465,16.71,AA,Crater
+Shawnee,-31.5114,22.4879,16.71,AA,Crater
+Tungla,89.6398,-40.7678,16.61,AA,Crater
+Mistretta,-109.1292,-24.6808,16.56,AA,Crater
+Kankossa,-55.54,-11.83,16.5,AA,Crater
+Bazas,93.3808,-27.7768,16.43,AA,Crater
+Wassamu,-53.2055,25.5741,16.3,AA,Crater
+Pindus Mons,-88.517,39.4728,16.3,MO,Mons
+Esira,-46.6078,8.9566,16.26,AA,Crater
+Jijiga,-53.9523,25.1073,16.16,AA,Crater
+Nepa,-19.6656,-24.9736,16.16,AA,Crater
+Hashir,85.0136,3.1912,16.15,AA,Crater
+Inta,-25.105,-24.355,16.12,AA,Crater
+Mikumi,-0.04,2.47,16.12,AA,Crater
+Kilkhampton,-23.3,17.52,16.0,AA,Crater
+Malino,-24.72,18.0,16.0,AA,Crater
+Piscinas Serpentes,-1.16,4.55,16.0,SE,Serpens
+Pinglo,-36.7558,-2.9183,15.9,AA,Crater
+Makhambet,-40.4734,28.4294,15.85,AA,Crater
+Santaca,87.372,-41.0635,15.85,AA,Crater
+Arica,110.238,-23.8006,15.77,AA,Crater
+Lemgo,-34.786,-42.5021,15.73,AA,Crater
+Valga,-36.6414,-44.3188,15.7,AA,Crater
+Manti,-37.5727,-3.5783,15.64,AA,Crater
+Quthing,149.2856,0.3989,15.59,AA,Crater
+Palikir,-157.8584,-41.5727,15.57,AA,Crater
+Dingo,-17.4937,-23.7057,15.56,AA,Crater
+Basin,106.9998,17.8175,15.53,AA,Crater
+Gardo,-24.7721,-26.6652,15.53,AA,Crater
+Woolgar,-85.4536,34.6572,15.31,AA,Crater
+Torso,-51.1798,-44.2856,15.3,AA,Crater
+Oituz,-18.76,23.46,15.3,AA,Crater
+Karzok,-131.7371,18.4035,15.29,AA,Crater
+Bison,-29.1481,-26.305,15.28,AA,Crater
+Kisambo,-88.9216,34.0747,15.22,AA,Crater
+Lachute,-39.7568,-4.2669,15.15,AA,Crater
+Kunes,107.9379,-25.2384,15.13,AA,Crater
+Kirsanov,-25.1218,-22.2011,15.08,AA,Crater
+Lodwar,-43.317,-55.0921,15.01,AA,Crater
+Nazca,93.671,-31.6268,15.01,AA,Crater
+Leoben,87.44,-10.38,15.0,AA,Crater
+Jaisalmer,84.14,33.49,15.0,AA,Crater
+Yaodian Fossae,109.84,25.12,15.0,FO,Fossa
+Batoka,-36.6528,-7.5529,14.96,AA,Crater
+Lenya,-106.7996,-26.719,14.96,AA,Crater
+Peraea Mons,86.1144,-31.0782,14.94,MO,Mons
+Cluny,-27.3022,-23.8646,14.84,AA,Crater
+Tura,-21.9752,-26.6325,14.81,AA,Crater
+Dromore,-49.5824,19.88,14.75,AA,Crater
+Sinop,110.622,-23.2828,14.72,AA,Crater
+Lota,-11.8006,46.3163,14.68,AA,Crater
+Cypress,-47.3528,-47.2805,14.67,AA,Crater
+Kanab,-19.0033,-27.2013,14.55,AA,Crater
+Nema,-52.1278,20.6954,14.54,AA,Crater
+Obock,150.5275,-2.0074,14.45,AA,Crater
+Banh,-55.4973,19.417,14.4,AA,Crater
+Kalba,154.8325,-5.8852,14.15,AA,Crater
+Kinda,-105.1512,-25.688,14.04,AA,Crater
+Hilsa,-151.33,-21.03,14.0,AA,Crater
+Cuparaque,86.64,-8.58,14.0,AA,Crater
+Yegros,-23.6646,-22.3029,13.98,AA,Crater
+Kifri,-54.3084,-45.6392,13.89,AA,Crater
+Domoni,-125.6097,51.3844,13.82,AA,Crater
+Tame,-107.9887,-22.725,13.8,AA,Crater
+Rengo,-43.629,-43.4521,13.7,AA,Crater
+Cardona,-31.9845,-19.647,13.7,AA,Crater
+Corinto,141.7072,16.9467,13.69,AA,Crater
+Cangwu,-89.5913,41.8456,13.64,AA,Crater
+Say,-29.669,-28.0681,13.59,AA,Crater
+Galu,-21.6692,-22.0762,13.57,AA,Crater
+Sucre,-54.5875,23.6886,13.56,AA,Crater
+Kumak,-68.068,-35.4737,13.5,AA,Crater
+Valiamala,-52.88,-2.89,13.5,AA,Crater
+Troika,105.1399,16.8325,13.43,AA,Crater
+Gagra,-22.1027,-20.6359,13.41,AA,Crater
+Piscinas,-1.45,4.48,13.39,AA,Crater
+Rincon,-43.0064,-7.9953,13.36,AA,Crater
+Mafra,-53.1495,-44.0192,13.35,AA,Crater
+Sandila,-30.3504,-25.5569,13.32,AA,Crater
+Quick,-49.2473,18.1875,13.31,AA,Crater
+Elath,-13.6035,45.8723,13.23,AA,Crater
+Kampot,-45.5923,-41.783,13.23,AA,Crater
+W  Mareotis Tholus,-87.9587,35.5584,13.19,TH,Tholus
+Kribi,-43.5115,-42.9964,13.18,AA,Crater
+Calbe,-28.8729,-25.1365,13.14,AA,Crater
+Dese,-30.613,-45.4122,13.14,AA,Crater
+Singa,-17.3345,-22.435,13.14,AA,Crater
+Thule,-25.724,-23.3724,13.07,AA,Crater
+Wukan,18.83,-46.18,13.0,AA,Crater
+Blitta,-20.9585,-25.8952,12.95,AA,Crater
+Ayr,91.5814,-38.9832,12.74,AA,Crater
+Freedom,-8.9807,43.3599,12.74,AA,Crater
+Irbit,-24.9138,-24.3431,12.73,AA,Crater
+Tyrrhena Patera,106.6256,-21.3872,12.64,PE,Patera
+Byske,-33.9516,-4.9731,12.56,AA,Crater
+Butte,-38.9142,-5.0827,12.55,AA,Crater
+Yakima,-3.1524,43.0339,12.53,AA,Crater
+Eagle,-8.1653,43.8084,12.5,AA,Crater
+Rana,-21.7975,-25.5946,12.33,AA,Crater
+Tarata,-41.224,-3.7802,12.27,AA,Crater
+Eger,-51.868,-48.2946,12.25,AA,Crater
+Faqu,106.3423,-24.5419,12.25,AA,Crater
+Daan,91.578,-40.4764,12.22,AA,Crater
+Triolet,-168.0234,-37.0864,12.14,AA,Crater
+Wallula,-54.3957,-9.9222,12.13,AA,Crater
+Stobs,-38.2992,-4.9557,12.06,AA,Crater
+Espino,110.3361,-19.6904,12.05,AA,Crater
+Canala,-80.0764,24.3542,12.0,AA,Crater
+Teknaf,-145.7,-36.11,12.0,AA,Crater
+Qidu Fossae,110.07,25.08,12.0,FO,Fossa
+Bahn,-43.3186,-3.4963,11.93,AA,Crater
+Kumara,128.556,43.0317,11.87,AA,Crater
+Wajir,105.5447,-27.0244,11.85,AA,Crater
+Mliba,87.9844,-39.607,11.85,AA,Crater
+Circle,-25.5255,-22.1717,11.8,AA,Crater
+Dunhuang,-48.5277,-80.8396,11.73,AA,Crater
+Grindavik,-38.9898,25.3993,11.71,AA,Crater
+Kong,-38.571,-5.3617,11.66,AA,Crater
+Piyi,106.629,-22.8764,11.63,AA,Crater
+Blois,-55.8489,23.5952,11.58,AA,Crater
+Sarn,-54.7157,-77.3358,11.37,AA,Crater
+Bentham,-40.5529,-55.7793,11.36,AA,Crater
+Naar,-42.1299,22.9137,11.34,AA,Crater
+Broach,-56.8945,23.514,11.31,AA,Crater
+Steinheim,-169.3501,54.5735,11.28,AA,Crater
+Buta,-32.4119,-23.2487,11.27,AA,Crater
+Chefu,112.2416,-22.9122,11.27,AA,Crater
+Nutak,-30.2562,17.4146,11.26,AA,Crater
+Punsk,-41.13,20.62,11.24,AA,Crater
+Clogh,-47.668,20.5633,11.2,AA,Crater
+Lomela,-56.1929,-81.6501,11.16,AA,Crater
+Ribe,-29.1554,16.4874,11.14,AA,Crater
+Fastov,-20.3742,-25.0411,11.12,AA,Crater
+Kholm,-42.0049,-7.2074,11.08,AA,Crater
+Lonar,38.289,72.9914,11.07,AA,Crater
+Cost,104.0197,14.9787,11.07,AA,Crater
+Ceti Labes,-75.7331,-6.7776,11.05,LA,Labes
+Periyar Vallis,-52.09,-3.43,11.0,VA,Vallis
+Mursan,-150.06,-21.0,11.0,AA,Crater
+Berrocal,84.49,-7.76,11.0,AA,Crater
+Secunda,-51.14,42.55,11.0,AA,Crater
+Belen,-18.07,-0.63,11.0,AA,Crater
+Jintur,-65.5,-50.07,11.0,AA,Crater
+Bohar,-106.45,55.35,11.0,AA,Crater
+Bohar,-106.45,55.35,11.0,AA,Crater
+Andapa,-4.7283,-5.3318,11.0,AA,Crater
+Longa,-25.9412,-20.6673,10.97,AA,Crater
+Ellsley,-83.3043,36.2885,10.94,AA,Crater
+Goba,-21.0114,-23.2226,10.9,AA,Crater
+Dzeng,-70.4726,-80.5076,10.88,AA,Crater
+Boru,-27.8705,-24.3431,10.87,AA,Crater
+Mila,-20.7513,-27.1635,10.87,AA,Crater

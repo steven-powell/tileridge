@@ -1,0 +1,88 @@
+name,lon,lat,diameter_km,code,type
+Samarkand Sulci,32.5,30.0,360.0,SU,Sulcus
+Diyar Planitia,108.05,-13.4,325.0,PL,Planitia
+Harran Sulci,114.07,26.39,291.0,SU,Sulcus
+Khorasan Fossa,123.13,-19.0,290.0,FO,Fossa
+Cashmere Sulci,63.94,-52.07,260.0,SU,Sulcus
+Daryabar Fossa,-5.42,9.65,200.0,FO,Fossa
+Samaria Rupes,134.8704,26.8616,193.35,RU,Rupes
+Al Yaman Sulci,168.2,9.7,177.9,SU,Sulcus
+Baghdad Sulcus,129.46,-86.91,176.0,SU,Sulcus
+Makran Sulci,-135.8,-54.4,170.5,SU,Sulcus
+Isbanir Fossa,1.74,11.3,170.0,FO,Fossa
+Cairo Sulcus,-154.48,-81.62,165.0,SU,Sulcus
+Sarandib Planitia,48.18,10.23,165.0,PL,Planitia
+Anbar Fossae,36.68,-8.76,165.0,FO,Fossa
+Hamah Sulci,54.0,27.26,164.0,SU,Sulcus
+Bishangarh Fossae,134.2,-24.0,163.0,FO,Fossa
+Labtayt Sulci,73.92,-27.69,162.0,SU,Sulcus
+Andalus Sulci,-79.1,29.1,162.0,SU,Sulcus
+Euphrates Sulcus,83.93,-68.0,155.0,SU,Sulcus
+Lahej Sulci,58.0,-10.89,150.0,SU,Sulcus
+Damascus Sulcus,74.13,-80.59,125.0,SU,Sulcus
+Al Medinah Sulci,1.4,-50.7,117.5,SU,Sulcus
+Sind Sulci,-107.3,-16.4,116.0,SU,Sulcus
+Fars Sulcus,69.86,-64.06,112.0,SU,Sulcus
+Alexandria Sulcus,-137.56,-75.63,111.0,SU,Sulcus
+Misr Sulci,160.3,18.0,109.8,SU,Sulcus
+Cufa Dorsa,73.83,3.19,90.0,DO,Dorsum
+Kaukaban Fossae,94.0,33.0,83.4,FO,Fossa
+Shiraz Sulcus,-39.4,-57.2,80.0,SU,Sulcus
+Camphor Sulcus,-149.4,-70.78,77.0,SU,Sulcus
+Bassorah Fossa,-19.9,39.8,75.0,FO,Fossa
+Ebony Dorsum,79.46,5.74,70.0,DO,Dorsum
+Mosul Sulci,23.27,-58.1,60.0,SU,Sulcus
+Bulak Sulcus,-109.3165,16.667,49.42,SU,Sulcus
+Ali Baba,-17.5148,56.8353,34.09,AA,Crater
+Dunyazad,157.9627,41.5132,30.8,AA,Crater
+Aladdin,-22.1396,62.688,30.53,AA,Crater
+Sindbad,148.3901,66.9727,29.45,AA,Crater
+Gharib,118.85,81.12,26.0,AA,Crater
+Shahryar,133.3104,57.7093,24.0,AA,Crater
+Zaynab,-26.9749,69.5215,23.8,AA,Crater
+Musa,-11.5928,73.8501,21.81,AA,Crater
+Hisham,79.5944,48.2539,21.4,AA,Crater
+Zumurrud,177.9512,-22.2276,20.8,AA,Crater
+Shahrazad,158.4008,46.4958,19.91,AA,Crater
+Kamar,-32.2549,-40.6155,19.55,AA,Crater
+Yunan,74.2095,53.9528,19.52,AA,Crater
+Duban,78.7366,58.0734,18.73,AA,Crater
+Ahmad,49.9833,57.867,18.13,AA,Crater
+Ayyub,64.9821,38.5778,17.45,AA,Crater
+Julnar,12.9122,53.7597,17.32,AA,Crater
+Ajib,120.6088,61.678,15.68,AA,Crater
+Fitnah,70.0142,45.3886,15.54,AA,Crater
+Mustafa,175.0539,-30.7627,15.54,AA,Crater
+Dalilah,110.345,51.5494,15.51,AA,Crater
+Morgiana,163.8264,31.7455,15.4,AA,Crater
+Hassan,171.0893,-31.5745,15.27,AA,Crater
+Al Fakik,53.4509,35.5162,15.2,AA,Crater
+Masrur,65.7288,66.2701,15.13,AA,Crater
+Al Haddar,159.2222,50.4822,15.08,AA,Crater
+Samad,-1.2283,61.6924,14.98,AA,Crater
+Peri Banu,40.8555,62.0392,14.89,AA,Crater
+Harun,134.2605,36.4673,14.58,AA,Crater
+Ghanim,79.224,38.737,14.18,AA,Crater
+Ishak,134.9802,47.5989,13.84,AA,Crater
+Parwez,-25.5583,22.9494,13.49,AA,Crater
+Behram,178.5143,-15.4318,13.29,AA,Crater
+Marjanah,56.9907,38.2045,12.95,AA,Crater
+Khusrau,174.1443,-4.1009,12.4,AA,Crater
+Omar,86.0319,17.8949,11.54,AA,Crater
+Jansha,-157.4011,-30.6496,10.8,AA,Crater
+Bahman,-61.3732,14.703,10.56,AA,Crater
+Kasim,-173.0518,42.347,10.53,AA,Crater
+Aziz,11.5073,17.7293,10.52,AA,Crater
+Perizadah,-155.1066,-21.1231,10.43,AA,Crater
+Al Kuz,-178.6571,-18.8846,10.15,AA,Crater
+Ja   afar,22.4363,34.5989,10.15,AA,Crater
+Otbah,-159.8018,-40.0297,10.02,AA,Crater
+Al Mustazi,158.2489,-21.0906,9.98,AA,Crater
+Rayya,-178.8807,-32.4104,9.54,AA,Crater
+Al Bakbuk,168.3768,5.2635,9.2,AA,Crater
+Shirin,-172.82,-2.2692,8.84,AA,Crater
+Shakashik,178.7432,-17.5857,8.5,AA,Crater
+Sabur,63.8182,-23.9011,7.53,AA,Crater
+Ma   aruf,26.4209,-37.1561,7.02,AA,Crater
+Salih,-4.3978,-5.9921,4.41,AA,Crater
+Sharrkan,58.0899,16.4201,4.3,AA,Crater

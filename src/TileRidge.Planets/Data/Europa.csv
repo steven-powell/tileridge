@@ -1,0 +1,130 @@
+name,lon,lat,diameter_km,code,type
+Cadmus Linea,168.3,38.7,3548.0,LI,Linea
+Kennet Linea,48.0,-41.0,3200.0,LI,Linea
+Hyperenor Linea,35.6,-12.1,2996.0,LI,Linea
+Falga Regio,150.0,30.0,2500.0,RE,Regio
+Balgatan Regio,-30.0,-50.0,2500.0,RE,Regio
+Belus Linea,128.6,9.3,2437.0,LI,Linea
+Annwn Regio,40.0,20.0,2300.0,RE,Regio
+Chthonius Linea,55.8,-1.4,2180.0,LI,Linea
+Minos Linea,164.8,47.2,2170.0,LI,Linea
+Tectamus Linea,160.8,26.9,2096.0,LI,Linea
+Udaeus Linea,120.6,48.6,2050.0,LI,Linea
+Phineus Linea,40.1,-29.8,2004.0,LI,Linea
+Powys Regio,-145.0,0.0,2000.0,RE,Regio
+Asterius Linea,89.2,14.9,1943.0,LI,Linea
+Argadnel Regio,151.5,-14.6,1900.0,RE,Regio
+Butterdon Linea,-0.1,-44.7,1900.0,LI,Linea
+Tara Regio,-75.0,-10.0,1780.0,RE,Regio
+Dyfed Regio,110.0,10.0,1750.0,RE,Regio
+Rhadamanthys Linea,159.5,19.3,1747.0,LI,Linea
+Sharpitor Linea,-171.7,65.4,1650.0,LI,Linea
+Phoenix Linea,171.2,16.6,1621.0,LI,Linea
+Sparti Linea,114.5,59.3,1600.0,LI,Linea
+Merrivale Linea,60.5,-41.0,1600.0,LI,Linea
+Adonis Linea,-122.6,-61.0,1560.0,LI,Linea
+Pelorus Linea,171.7,-19.8,1535.0,LI,Linea
+Staldon Linea,-27.4,-0.8,1525.0,LI,Linea
+Ino Linea,-174.6,-1.7,1515.0,LI,Linea
+Drizzlecomb Linea,-111.7,7.7,1500.0,LI,Linea
+Mehen Linea,123.3,56.0,1500.0,LI,Linea
+Agenor Linea,146.5,-43.8,1496.0,LI,Linea
+Agave Linea,86.9,12.8,1440.0,LI,Linea
+Alphesiboea Linea,-175.9,-25.1,1438.0,LI,Linea
+Glaukos Linea,129.1,57.8,1400.0,LI,Linea
+Drumskinny Linea,-161.0,48.3,1375.0,LI,Linea
+Cilicia Flexus,-171.7,-59.5,1312.0,FE,Flexus
+Pasiphae Linea,-8.06,41.08,1306.0,LI,Linea
+Corick Linea,-18.3,17.8,1300.0,LI,Linea
+Euphemus Linea,-45.7,-11.4,1250.0,LI,Linea
+Harmonia Linea,-171.7,28.0,1154.0,LI,Linea
+Sidon Flexus,176.6,-66.4,1133.0,FE,Flexus
+Echion Linea,174.8,-11.6,1026.0,LI,Linea
+Arachne Linea,140.04,-8.82,954.0,LI,Linea
+Gortyna Flexus,-144.6,-42.1,940.0,FE,Flexus
+Acacallis Linea,134.44,-5.27,940.0,LI,Linea
+Maughanasilly Fossa,-155.19,-34.24,920.0,FO,Fossa
+Sarpedon Linea,-92.9,-49.5,900.0,LI,Linea
+Beenalaght Fossa,-82.08,1.2,882.0,FO,Fossa
+Tormsdale Linea,102.0,47.7,875.0,LI,Linea
+Onga Linea,148.7,-38.7,870.0,LI,Linea
+Astypalaea Linea,147.9,-75.8,817.0,LI,Linea
+Delphi Flexus,-174.1,-68.2,793.0,FE,Flexus
+Telephassa Linea,-177.2,-0.8,777.0,LI,Linea
+Autonoe Linea,-165.1,18.2,760.0,LI,Linea
+Androgeos Linea,80.7,11.7,723.0,LI,Linea
+Argiope Linea,164.4,-1.7,689.0,LI,Linea
+Thasus Linea,176.0,-66.1,669.3,LI,Linea
+Pelagon Linea,-173.6,35.5,616.7,LI,Linea
+Moytura Regio,65.7,-50.0,483.0,RE,Regio
+Goirias Chaos,179.25,10.77,470.0,CH,Chaos
+Rathcroghan Chaos,178.08,-10.08,430.0,CH,Chaos
+Leix Chaos,-136.2,-39.39,415.0,CH,Chaos
+Thynia Linea,-154.5,-59.2,412.6,LI,Linea
+Kerlescan Fossae,121.76,3.34,410.0,FO,Fossa
+Eightercua Fossa,19.29,6.68,407.0,FO,Fossa
+Libya Linea,179.0,-54.0,366.0,LI,Linea
+Dinrigh Chaos,-132.16,-46.48,335.0,CH,Chaos
+Phocis Flexus,161.6,-44.5,242.0,FE,Flexus
+Katreus Linea,146.7,-38.8,195.0,LI,Linea
+Kermario Fossae,5.64,44.69,191.0,FO,Fossa
+Yelland Linea,164.0,-16.7,186.0,LI,Linea
+Thrace Macula,-172.1,-45.9,180.2,MA,Macula
+Tyre,-146.6,33.6,149.0,LG,Large ringed feature
+Moyle Cavus,-168.0,-25.0,145.0,CB,Cavus
+Ancaeus Linea,177.54,57.82,145.0,LI,Linea
+Conamara Chaos,87.3,9.7,143.7,CH,Chaos
+Murias Chaos,-83.8,22.4,116.0,CH,Chaos
+Cyclades Macula,168.7,-62.5,107.0,MA,Macula
+Callanish,25.5,-16.7,107.0,LG,Large ringed feature
+Thera Macula,178.8,-46.7,95.0,MA,Macula
+Rathmore Chaos,-75.0,25.4,57.0,CH,Chaos
+Taliesin,-138.0,-22.8,50.0,AA,Crater
+Borvo Mensa,134.69,-0.45,49.72,MN,Mensa
+Pwyll,88.6,-25.2,45.0,AA,Crater
+Grannus Mensa,134.2,-2.51,42.0,MN,Mensa
+Midir,21.25,3.65,37.4,AA,Crater
+Castalia Macula,134.3,-1.6,35.0,MA,Macula
+Belenos Mensa,-75.08,42.75,34.0,MN,Mensa
+Menec Fossae,-177.87,-51.98,33.0,FO,Fossa
+Manannan,120.3,3.1,30.0,AA,Crater
+Boeotia Macula,-166.8,-53.6,30.0,MA,Macula
+Tegid,-164.4,0.8,29.7,AA,Crater
+Arran Chaos,-80.5,13.4,26.0,CH,Chaos
+Gwern,15.46,9.14,22.2,AA,Crater
+Maeve,-78.9,58.8,21.3,AA,Crater
+Narberth Chaos,87.0,-26.0,20.0,CH,Chaos
+Luchtar,102.43,-40.2,19.9,AA,Crater
+Amergin,129.4,-14.7,17.0,AA,Crater
+Rhiannon,165.1,-80.9,15.9,AA,Crater
+Tuag,-172.36,59.92,15.2,AA,Crater
+Cilix,178.1,2.6,15.0,AA,Crater
+Morvran,-152.6,-4.9,15.0,AA,Crater
+Grainne,-99.4,-59.7,13.5,AA,Crater
+Govannan,57.2,-37.3,11.5,AA,Crater
+Lug,-44.31,27.99,11.0,AA,Crater
+Math,176.3,-25.6,10.8,AA,Crater
+Eochaid,126.67,-50.48,10.6,AA,Crater
+Avagddu,-169.5,1.4,10.0,AA,Crater
+Bress,-98.66,37.64,10.0,AA,Crater
+Dagda,-168.74,37.35,9.8,AA,Crater
+Brigid,-81.3,10.8,9.5,AA,Crater
+Diarmuid,-102.0,-61.3,8.2,AA,Crater
+Uaithne,-90.7,-48.5,6.5,AA,Crater
+Oisin,146.6,-52.3,6.2,AA,Crater
+Dylan,-84.4,-55.3,5.3,AA,Crater
+Gwydion,-81.6,-60.5,5.0,AA,Crater
+Niamh,143.1,21.1,5.0,AA,Crater
+Ogma,72.14,87.45,5.0,AA,Crater
+Aine,-177.5,-43.0,5.0,AA,Crater
+Balor,-97.8,-52.8,4.8,AA,Crater
+Deirdre,152.7,-65.4,4.5,AA,Crater
+Camulus,-81.1,-26.5,4.5,AA,Crater
+Angus,-75.1,-12.6,4.5,AA,Crater
+Cormac,-88.1,-36.9,4.0,AA,Crater
+Cliodhna,-76.4,-2.5,3.0,AA,Crater
+Elathan,-79.8,-31.9,2.5,AA,Crater
+Mael Duin,162.1,-16.8,2.0,AA,Crater
+Pryderi,-159.1,-66.1,1.7,AA,Crater
+Amaethon,-177.47,13.82,1.7,AA,Crater
+Llyr,138.2,-1.8,1.1,AA,Crater

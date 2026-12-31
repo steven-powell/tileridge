@@ -1,0 +1,1501 @@
+name,lon,lat,diameter_km,code,type
+Oceanus Procellarum,-56.6774,20.6714,2592.24,OC,Oceanus
+Mare Frigoris,-0.0064,57.5923,1446.41,ME,Mare
+Mare Imbrium,-14.9086,34.7244,1145.53,ME,Mare
+Mare Australe,91.9854,-47.7705,996.84,ME,Mare
+Montes Cordillera,-94.931,-19.4358,963.5,MO,Mons
+Mare Tranquillitatis,30.8346,8.3487,875.75,ME,Mare
+Mare Fecunditatis,53.6691,-7.835,840.35,ME,Mare
+Mare Nubium,-17.2872,-20.5894,714.5,ME,Mare
+Montes Rook,-94.9477,-19.4868,682.27,MO,Mons
+Mare Serenitatis,18.3596,27.2879,674.28,ME,Mare
+Vallis Snellius,57.8382,-30.9262,640.0,VA,Vallis
+Montes Apenninus,0.0253,19.8714,599.67,MO,Mons
+Mare Crisium,59.1037,16.1774,555.92,ME,Mare
+Rupes Altai,23.124,-24.3176,545.19,RU,Rupes
+Hertzsprung,-128.6561,1.3651,536.37,AA,Crater
+Apollo,-151.4777,-35.6874,524.23,AA,Crater
+Mare Insularum,-30.6402,7.792,511.93,ME,Mare
+Vallis Rheita,51.654,-42.5126,509.07,VA,Vallis
+Vallis Planck,126.1559,-57.2649,502.9,VA,Vallis
+Catena Michelson  GIRD,-113.5812,-0.4422,450.6,CA,Catena
+Montes Caucasus,9.9311,37.5188,443.51,MO,Mons
+Lacus Somniorum,30.8046,37.5622,424.76,LC,Lacus
+Korolev,-157.4082,-4.1913,423.41,AA,Crater
+Montes Jura,-36.111,47.4935,420.8,MO,Mons
+Mare Humorum,-38.5716,-24.4785,419.67,ME,Mare
+Rimae Sirsalis,-61.3564,-15.0053,405.0,RI,Rima
+Montes Haemus,12.0308,17.1071,384.66,MO,Mons
+Lacus Veris,-85.9086,-16.4844,382.88,LC,Lacus
+Lorentz,-97.187,34.5886,378.42,AA,Crater
+Mare Smythii,87.0495,-1.7088,373.97,ME,Mare
+Dorsum Buckland,14.2995,19.4329,369.13,DO,Dorsum
+Mare Marginis,86.5153,12.7019,357.63,ME,Mare
+Mare Cognitum,-22.3144,-10.5308,350.01,ME,Mare
+Poincare,163.9945,-56.8623,345.99,AA,Crater
+Mare Nectaris,34.6021,-15.1852,339.39,ME,Mare
+Harkhebi,98.7449,40.8705,337.14,AA,Crater
+Montes Alpes,-0.58,48.36,334.48,MO,Mons
+Montes Carpatus,-23.6245,14.5677,333.59,MO,Mons
+Birkhoff,-145.6519,58.4541,329.81,AA,Crater
+Rima Brayley,-36.3528,22.2978,327.26,RI,Rima
+Mendeleev,141.1676,5.3754,325.13,AA,Crater
+Rimae Pettit,-93.6296,-25.2189,320.0,RI,Rima
+Planck,135.3374,-57.2721,319.46,AA,Crater
+Sinus Aestuum,-8.3396,12.0976,316.5,SI,Sinus
+Schrodinger,132.9252,-74.7326,316.39,AA,Crater
+Vallis Schrodinger,104.8808,-66.5185,301.71,VA,Vallis
+Bailly,-68.8954,-66.8215,300.56,AA,Crater
+Palus Epidemiarum,-27.5433,-31.9959,300.38,PA,Palus
+Dorsum Oppel,52.0869,19.3139,297.62,DO,Dorsum
+Mare Orientale,-94.6703,-19.8655,294.16,ME,Mare
+Vallis Bouvard,-82.3204,-38.4497,287.92,VA,Vallis
+Sinus Medii,1.03,1.63,286.67,SI,Sinus
+Rima Marius,-49.5418,16.3723,283.54,RI,Rima
+Mare Ingenii,164.8268,-33.2458,282.2,ME,Mare
+Rima Sharp,-50.3612,46.0182,276.67,RI,Rima
+Mare Moscoviense,148.1225,27.2816,275.57,ME,Mare
+Rimae Hippalus,-29.3571,-25.5976,266.0,RI,Rima
+Gagarin,149.3541,-19.6576,261.83,AA,Crater
+Dorsa Ewing,-38.3148,-11.061,261.57,DO,Dorsum
+Milne,112.7821,-31.003,259.97,AA,Crater
+Rimae Hase,67.7806,-34.7084,257.24,RI,Rima
+Rima Hesiodus,-21.8493,-30.5396,251.46,RI,Rima
+Montes Pyrenaeus,41.5097,-14.048,251.33,MO,Mons
+Rimae Kopff,-88.1048,-14.6813,250.0,RI,Rima
+Rimae Riccioli,-73.071,-1.5152,250.0,RI,Rima
+Sinus Iridum,-31.6653,45.0101,249.29,SI,Sinus
+Rima Ariadaeus,13.4381,6.4752,247.45,RI,Rima
+Mare Undarum,68.6589,7.4912,244.84,ME,Mare
+Rima Draper,-25.3672,17.3691,244.16,RI,Rima
+Mare Vaporum,4.09,13.2,242.46,ME,Mare
+Fermi,123.2414,-19.6097,241.41,AA,Crater
+Van de Graaff,172.008,-27.0413,240.47,AA,Crater
+Rimae Mersenius,-46.5288,-20.6944,240.0,RI,Rima
+Leibnitz,179.349,-38.2367,236.67,AA,Crater
+Grimaldi,-68.36,-5.38,235.0,AA,Crater
+Catena Kurchatov,136.6033,37.2465,234.91,CA,Catena
+d Alembert,164.8907,51.0723,233.55,AA,Crater
+Rimae Bode,-3.222,9.5423,233.0,RI,Rima
+Pasteur,104.9078,-11.5769,232.77,AA,Crater
+Catena Lucretius  RNII,-126.4457,-4.0258,232.07,CA,Catena
+Galois,-152.9932,-13.9394,231.97,AA,Crater
+Mare Humboldtianum,81.5428,56.9221,230.78,ME,Mare
+Clavius,-14.7275,-58.6228,230.77,AA,Crater
+Deslandres,-5.5716,-32.554,227.02,AA,Crater
+Rimae Gutenberg,36.4186,-4.4221,223.0,RI,Rima
+Campbell,152.9073,45.5738,222.48,AA,Crater
+Rima Cardanus,-71.1375,11.3175,221.93,RI,Rima
+Dorsa Smirnov,25.5294,26.4082,221.78,DO,Dorsum
+Catena Sumner,111.9101,37.8917,220.52,CA,Catena
+Sinus Asperitatis,27.4885,-5.4119,219.14,SI,Sinus
+Von Karman M,174.9549,-49.4417,218.98,SF,Satellite Feature
+Dorsa Geikie,52.8285,-4.2057,218.35,DO,Dorsum
+Landau,-119.3397,42.1629,218.15,AA,Crater
+Belkovich,90.147,61.5278,215.08,AA,Crater
+Rimae Archimedes,-4.5282,26.3359,215.0,RI,Rima
+Dorsa Harker,63.652,13.7895,213.14,DO,Dorsum
+Poczobutt,-99.2332,57.2678,212.36,AA,Crater
+Schickard,-55.1052,-44.3793,212.18,AA,Crater
+Schwarzschild,121.5672,70.0802,211.42,AA,Crater
+Rimae Parry,-16.518,-8.0671,210.0,RI,Rima
+Catena Abulfeda,16.7001,-16.5912,209.97,CA,Catena
+Vallis Baade,-77.2298,-45.5533,206.79,VA,Vallis
+Lacus Temporis,56.2053,46.7728,205.3,LC,Lacus
+Rima Hyginus,6.7746,7.6164,203.96,RI,Rima
+Rima Diophantus,-33.6734,28.7038,201.5,RI,Rima
+Oppenheimer,-166.0349,-35.3187,201.16,AA,Crater
+Janssen,40.8221,-44.9595,200.65,AA,Crater
+Catena Leuschner  GDL,-111.3045,5.0737,200.06,CA,Catena
+Rimae Hypatia,22.7769,-0.3399,200.0,RI,Rima
+Rimae Triesnecker,4.8329,5.1042,200.0,RI,Rima
+Humboldt,80.9636,-27.0212,199.46,AA,Crater
+Lacus Excellentiae,-43.5766,-35.6548,197.74,LC,Lacus
+Lacus Autumni,-83.1724,-11.815,195.65,LC,Lacus
+Dorsum Zirkel,-24.8187,29.5468,195.22,DO,Dorsum
+Sinus Roris,-50.8588,50.2613,195.04,SI,Sinus
+Dorsa Burnet,-56.7812,26.1781,194.99,DO,Dorsum
+Gerard Q Outer,-84.5471,46.5122,192.48,SF,Satellite Feature
+Montes Riphaeus,-27.6025,-7.4829,190.12,MO,Mons
+Rimae Goclenius,42.8794,-7.8353,190.0,RI,Rima
+Sinus Amoris,37.2893,19.9203,189.1,SI,Sinus
+Dorsa Tetyaev,64.064,20.025,187.53,DO,Dorsum
+Zeeman,-135.0613,-75.0682,186.56,AA,Crater
+Von Karman,176.2451,-44.4505,186.35,AA,Crater
+Rima Galilaei,-59.2039,12.9081,185.88,RI,Rima
+Vallis Schroteri,-51.5805,26.1555,185.32,VA,Vallis
+Tsiolkovskiy,128.9715,-20.3789,184.39,AA,Crater
+Petavius,60.7776,-25.3914,184.06,AA,Crater
+Dorsum Von Cotta,11.9527,23.5988,183.06,DO,Dorsum
+Mandel shtam,162.3877,5.6977,181.89,AA,Crater
+Einstein,-88.6545,16.603,181.47,AA,Crater
+Rozhdestvenskiy,-157.8924,84.9943,181.15,AA,Crater
+Palus Putredinis,0.0039,27.356,180.45,PA,Palus
+Dorsa Lister,23.5192,19.7625,180.09,DO,Dorsum
+Rimae Hevelius,-66.3766,0.8091,180.0,RI,Rima
+Rimae Herigonius,-36.7529,-13.9216,180.0,RI,Rima
+Rimae Plato,-3.0151,50.8791,180.0,RI,Rima
+Fabry,100.6844,43.0734,179.44,AA,Crater
+Schiller,-39.784,-51.7244,179.36,AA,Crater
+Chebyshev,-132.8833,-34.0106,179.05,AA,Crater
+Rimae Aristarchus,-47.2483,27.5233,175.0,RI,Rima
+Mach,-149.2365,18.1279,174.97,AA,Crater
+Hilbert,108.3205,-17.8732,173.24,AA,Crater
+Joliot,93.3896,25.7883,172.79,AA,Crater
+Vertregt,171.1203,-19.2999,172.76,AA,Crater
+Gauss,79.0767,36.0063,170.72,AA,Crater
+W  Bond,3.5195,65.4052,170.53,AA,Crater
+Rimae Darwin,-66.6562,-19.8416,170.0,RI,Rima
+Rupes Cauchy,37.0759,9.3109,169.85,RU,Rupes
+Rima Cauchy,38.0746,10.4151,167.0,RI,Rima
+Rima G  Bond,35.2509,32.8578,166.85,RI,Rima
+Montes Taurus,40.3355,27.3232,166.16,MO,Mons
+Rowland,-162.4829,56.9821,166.12,AA,Crater
+Rimae Littrow,30.4736,22.4678,165.0,RI,Rima
+Compton,104.0548,55.8622,164.63,AA,Crater
+Heaviside,166.7736,-10.4421,164.46,AA,Crater
+Struve,-76.6523,23.4132,164.34,AA,Crater
+Palus Somni,44.7247,13.6881,163.45,PA,Palus
+Hausen,-88.4905,-65.1105,163.24,AA,Crater
+Richardson,99.8919,30.9257,162.56,AA,Crater
+Drygalski,-87.177,-79.5738,162.49,AA,Crater
+Catena Humboldt,84.697,-21.9809,162.29,CA,Catena
+Lagrange,-71.4474,-32.6026,162.21,AA,Crater
+Rimae Grimaldi,-63.8978,-6.1817,162.0,RI,Rima
+Lippmann,-114.3173,-55.4274,160.07,AA,Crater
+Tsander  Zander,-149.6931,5.3935,159.94,AA,Crater
+Montes Agricola,-54.0715,29.0593,159.76,MO,Mons
+Sinus Concordiae,42.4723,10.979,159.03,SI,Sinus
+Lacus Mortis,27.3191,45.1348,158.78,LC,Lacus
+Keeler,161.7761,-9.7798,158.07,AA,Crater
+Ashbrook,-110.575,-81.1043,157.68,AA,Crater
+Rima Sheepshanks,23.6885,58.2755,157.49,RI,Rima
+Hedin,-76.5738,2.8746,157.38,AA,Crater
+Rima Suess,-47.1404,6.622,156.39,RI,Rima
+Riccioli,-74.4155,-2.9004,155.66,AA,Crater
+Maginus,-5.9837,-50.0337,155.58,AA,Crater
+Vallis Alpes,3.6314,49.2088,155.42,VA,Vallis
+J  Herschel,-41.8586,62.3139,154.44,AA,Crater
+Ptolemaeus,-1.8373,-9.1605,153.67,AA,Crater
+Lacus Timoris,-27.9522,-39.4215,153.65,LC,Lacus
+Roche,136.5413,-42.3652,152.67,AA,Crater
+Rimae Repsold,-80.4587,50.7365,152.05,RI,Rima
+Sommerfeld,-161.545,64.8298,150.89,AA,Crater
+Lyot,84.804,-50.4658,150.6,AA,Crater
+Catena Gregory,129.8025,-0.5919,148.16,CA,Catena
+Fersman,-126.0623,17.9029,148.14,AA,Crater
+Dorsum Heim,-29.8335,32.1961,146.79,DO,Dorsum
+Babbage,-57.3831,59.5623,146.56,AA,Crater
+Montes Archimedes,-5.2498,25.3939,146.54,MO,Mons
+Mare Anguis,67.5753,22.4268,145.99,ME,Mare
+Jules Verne,147.2755,-34.8456,145.54,AA,Crater
+Longomontanus,-21.8793,-49.5516,145.5,AA,Crater
+Blackett,-115.8357,-37.5493,145.31,AA,Crater
+Hirayama,93.6295,-6.0127,145.21,AA,Crater
+Vallis Inghirami,-72.5897,-43.947,145.08,VA,Vallis
+Rupes Liebig,-45.9233,-25.137,144.78,RU,Rupes
+Pythagoras,-62.9759,63.6814,144.55,AA,Crater
+Neper,84.582,8.7649,144.32,AA,Crater
+Hipparchus,4.9133,-5.3565,143.95,AA,Crater
+Mare Spumans,65.3033,1.3023,143.13,ME,Mare
+Pavlov,142.401,-28.2842,143.05,AA,Crater
+Dorsa Mawson,52.4834,-7.7748,142.71,DO,Dorsum
+Vendelinus,61.5456,-16.4576,141.21,AA,Crater
+Rima Milichius,-32.8654,8.0294,140.72,RI,Rima
+Rimae Daniell,24.3277,37.5293,140.25,RI,Rima
+Mendel,-109.8613,-48.8282,139.65,AA,Crater
+Fowler,-145.2654,42.5862,139.52,AA,Crater
+Catena Sylvester,-83.1178,79.9898,139.0,CA,Catena
+Dorsa Whiston,-56.9618,29.7664,138.93,DO,Dorsum
+Curie,92.2793,-23.0455,138.87,AA,Crater
+Evans Q,-136.3012,-11.2099,138.41,SF,Satellite Feature
+Langemak N,119.1219,-13.1853,137.93,SF,Satellite Feature
+Antoniadi,-173.0585,-69.3026,137.92,AA,Crater
+Abel,85.7762,-34.6257,137.35,AA,Crater
+Minnaert,178.5686,-67.5365,137.31,AA,Crater
+Brianchon,-88.3642,74.7512,137.26,AA,Crater
+Balmer,70.2247,-20.2715,136.3,AA,Crater
+De La Rue,52.8409,59.0179,135.22,AA,Crater
+Repsold C,-73.7832,48.7338,135.09,SF,Satellite Feature
+Furnerius,60.5383,-36.0038,135.03,AA,Crater
+Walther,0.6156,-33.2485,134.23,AA,Crater
+Mee,-35.1872,-43.6253,134.11,AA,Crater
+Rima Bradley,-0.6039,24.1736,133.76,RI,Rima
+Hecataeus,79.6754,-22.0613,133.67,AA,Crater
+Galois Q,-154.4623,-14.8509,133.6,SF,Satellite Feature
+Rupes Mercator,-22.8425,-30.2075,132.4,RU,Rupes
+Nam Byeong-Cheol,-123.41,-14.66,132.0,AA,Crater
+Langrenus,61.038,-8.8604,131.98,AA,Crater
+Lamarck D,-74.3467,-24.8958,131.28,SF,Satellite Feature
+Catena Artamonov,105.7718,26.0916,131.21,CA,Catena
+Albategnius,4.0092,-11.24,130.84,AA,Crater
+Cleomedes,55.5005,27.6005,130.77,AA,Crater
+Rimae Sosigenes,18.7179,8.0803,130.0,RI,Rima
+Rimae Zupus,-53.7608,-15.4637,130.0,RI,Rima
+Mons Mouton,31.0,-84.6,130.0,MO,Mons
+Stofler,5.9265,-41.2416,129.87,AA,Crater
+Avogadro,165.3645,63.2138,129.84,AA,Crater
+Stebbins,-142.6406,64.3627,129.74,AA,Crater
+Aitken,172.9583,-16.443,129.69,AA,Crater
+Dorsa Cato,47.7005,0.2131,128.64,DO,Dorsum
+Rontgen,-91.4245,32.8791,128.42,AA,Crater
+Boussingault,53.7342,-70.2063,127.61,AA,Crater
+Poynting,-133.3755,17.5016,127.55,AA,Crater
+Paschen,-140.528,-14.0579,127.36,AA,Crater
+Szilard,105.7832,33.7051,127.22,AA,Crater
+Debye,-176.0269,49.426,127.03,AA,Crater
+Dorsa Aldrovandi,28.6537,23.6059,126.81,DO,Dorsum
+Sinus Successus,58.5198,1.1242,126.65,SI,Sinus
+Regiomontanus,-1.0861,-28.2794,126.64,AA,Crater
+Lagrange R,-76.668,-31.3297,126.59,SF,Satellite Feature
+Fleming,109.2776,14.9098,126.37,AA,Crater
+Carnot,-144.2026,52.0938,126.06,AA,Crater
+Zwicky,167.6443,-16.1746,126.06,AA,Crater
+Sklodowska,96.1496,-18.0352,125.55,AA,Crater
+Le Gentil,-76.0199,-74.2739,125.38,AA,Crater
+Catena Mendeleev,139.2166,6.6302,125.22,CA,Catena
+Rima Agricola,-53.4204,29.2477,125.08,RI,Rima
+Leeuwenhoek,-178.871,-29.2834,125.0,AA,Crater
+Heaviside K,168.496,-12.9066,124.9,SF,Satellite Feature
+Meton,19.6262,73.5673,124.7,AA,Crater
+Dorsum Grabau,-14.1912,29.758,123.69,DO,Dorsum
+Chaplygin,150.2374,-5.7649,123.39,AA,Crater
+Michelson,-121.546,6.7246,123.14,AA,Crater
+Weyl,-120.5341,15.9696,122.82,AA,Crater
+Lacus Solitudinis,103.8764,-27.523,122.67,LC,Lacus
+Messala,60.0591,39.3079,122.4,AA,Crater
+Darwin,-69.2051,-19.9279,122.18,AA,Crater
+Lacus Bonitatis,44.3158,23.183,122.1,LC,Lacus
+Endymion,56.4832,53.6067,122.1,AA,Crater
+Hildegard,127.7446,-51.6797,122.0,AA,Crater
+Demonax,59.3552,-78.0864,121.93,AA,Crater
+Lebedev,107.8856,-46.8039,121.8,AA,Crater
+Nernst,-94.6362,35.5702,121.52,AA,Crater
+Klaproth,-26.2614,-69.8529,121.37,AA,Crater
+Engel gardt  Engelhardt  B,-158.1763,7.798,121.21,SF,Satellite Feature
+Orontius,-3.9599,-40.3691,121.02,AA,Crater
+Fracastorius,33.0703,-21.3587,120.58,AA,Crater
+Rima Mairan,-46.8273,38.2789,120.51,RI,Rima
+Eddington,-72.0175,21.5025,120.13,AA,Crater
+Orlov Y,-175.3721,-22.8428,120.01,SF,Satellite Feature
+Rimae Janssen,39.2604,-45.7988,120.0,RI,Rima
+Brouwer,-124.7481,-35.8245,119.6,AA,Crater
+Sinus Lunicus,-1.8511,32.3641,119.18,SI,Sinus
+South,-50.9415,57.5807,119.04,AA,Crater
+Petermann R,55.6071,74.7794,118.38,SF,Satellite Feature
+Riemann,87.1776,39.3804,117.85,AA,Crater
+Letronne,-42.4879,-10.5006,117.59,AA,Crater
+Xenophanes,-82.0059,57.4889,117.57,AA,Crater
+Thomson,166.0417,-32.3183,117.25,AA,Crater
+Volta,-84.7656,53.9005,117.15,AA,Crater
+Nansen,95.3805,81.1708,116.9,AA,Crater
+Rima Hadley,3.1467,25.7159,116.09,RI,Rima
+Kastner,78.9367,-6.9019,116.07,AA,Crater
+Rupes Recta,-7.7019,-21.6748,115.95,RU,Rupes
+Barnard,85.9489,-29.7883,115.73,AA,Crater
+Nassau F,-179.0946,-25.3349,115.37,SF,Satellite Feature
+Maurolycus,13.9201,-41.7719,115.35,AA,Crater
+Buisson Z,113.2938,0.125,115.35,SF,Satellite Feature
+Goldschmidt,-3.3686,73.0367,115.26,AA,Crater
+Phocylides,-57.3125,-52.7918,115.18,AA,Crater
+Purbach,-2.0304,-25.512,114.97,AA,Crater
+Lamarck,-70.0577,-23.1205,114.65,AA,Crater
+Emden,-176.512,62.7624,114.64,AA,Crater
+Moretus,-5.947,-70.6346,114.45,AA,Crater
+Plaskett,176.7147,81.6332,114.34,AA,Crater
+Mons Song,-153.37,-43.64,114.0,MO,Mons
+Gamow,144.6454,65.2869,113.92,AA,Crater
+Hevelius,-67.4626,2.1952,113.87,AA,Crater
+Thomson M,166.4401,-35.9796,113.83,SF,Satellite Feature
+Rayleigh,89.4467,29.1194,113.77,AA,Crater
+Kovalevskaya,-129.435,30.8613,113.71,AA,Crater
+Hommel,32.9253,-54.7383,113.6,AA,Crater
+Wiener,146.5137,40.9021,113.39,AA,Crater
+Van der Waals,119.9806,-43.5564,113.37,AA,Crater
+Dorsa Barlow,30.5673,14.0439,112.57,DO,Dorsum
+Flamsteed P,-44.2502,-3.2531,112.24,SF,Satellite Feature
+Stefan,-108.7744,46.3319,112.18,AA,Crater
+Rimae Romer,34.8633,26.9834,112.0,RI,Rima
+Montes Teneriffe,-13.1872,47.8908,111.98,MO,Mons
+Rumford T,-172.1488,-28.538,111.67,SF,Satellite Feature
+Sinus Honoris,17.8658,11.7195,111.61,SI,Sinus
+Alden,111.1141,-23.5084,111.44,AA,Crater
+Gassendi,-39.9637,-17.5546,111.39,AA,Crater
+Kurchatov,141.7354,38.2953,110.96,AA,Crater
+Alphonsus,-2.8463,-13.3879,110.54,AA,Crater
+Vallis Palitzsch,64.6374,-26.1635,110.5,VA,Vallis
+Helmholtz,65.3421,-68.6423,110.16,AA,Crater
+Scheiner,-27.8091,-60.3532,110.07,AA,Crater
+Rimae Gerard,-84.3611,45.5396,110.0,RI,Rima
+Rimae Petavius,60.4837,-25.234,110.0,RI,Rima
+Charlier,-131.6909,36.2197,109.88,AA,Crater
+Sternfeld,-142.2673,-19.7506,109.8,AA,Crater
+Maxwell,98.5256,29.9048,109.24,AA,Crater
+H  G  Wells,122.6287,40.8412,108.9,AA,Crater
+Repsold,-78.4103,51.3072,108.65,AA,Crater
+Hermite,-93.3152,86.1659,108.64,AA,Crater
+Levi Civita,143.1389,-23.3438,108.23,AA,Crater
+Pascal,-70.6301,74.357,108.2,AA,Crater
+Ostwald,121.9478,10.2351,108.13,AA,Crater
+Amici M,-172.0222,-11.807,107.91,SF,Satellite Feature
+Scott,48.5154,-82.3532,107.82,AA,Crater
+Dorsum Scilla,-59.9958,32.3442,107.52,DO,Dorsum
+Minkowski,-145.8011,-56.1291,107.51,AA,Crater
+van t Hoff,-132.6822,61.7493,107.3,AA,Crater
+Fizeau,-134.1148,-58.1864,107.08,AA,Crater
+Vallis Capella,35.0385,-7.3918,106.28,VA,Vallis
+Blancanus,-21.6299,-63.7697,105.82,AA,Crater
+Buffon,-133.5339,-40.6442,105.76,AA,Crater
+Numerov,-162.2003,-70.518,105.39,AA,Crater
+Anderson,170.7942,15.4993,105.33,AA,Crater
+Rima Euler,-30.3121,21.0842,104.97,RI,Rima
+Langemak,119.4531,-9.9336,104.76,AA,Crater
+Rocca W,-66.5248,-10.2602,104.65,SF,Satellite Feature
+Fitzgerald,-172.1362,26.6744,104.21,AA,Crater
+Phillips,75.6706,-26.5745,104.21,AA,Crater
+Firsov S,110.269,3.3392,104.17,SF,Satellite Feature
+Boussingault E,46.6389,-67.0774,104.09,SF,Satellite Feature
+Lamb,100.9418,-42.6735,103.55,AA,Crater
+Lundmark,152.5579,-38.8699,103.44,AA,Crater
+Wyld,98.1009,-1.4161,103.4,AA,Crater
+Amundsen,83.0691,-84.4398,103.39,AA,Crater
+Russell,-75.5478,26.5116,103.37,AA,Crater
+Saha,103.0407,-1.6865,103.34,AA,Crater
+Dorsum Azara,19.1664,26.8606,103.2,DO,Dorsum
+Dorsum Cloos,90.41,1.1495,103.09,DO,Dorsum
+Lacus Doloris,8.6149,16.8013,102.9,LC,Lacus
+Casatus,-30.7476,-72.6964,102.85,AA,Crater
+Al Khwarizmi G,107.3457,6.7559,102.83,SF,Satellite Feature
+Philolaus G,-23.8182,69.1769,102.68,SF,Satellite Feature
+Seyfert,114.335,29.2637,102.63,AA,Crater
+Piazzi,-68.0088,-36.1571,102.57,AA,Crater
+Vasco da Gama P,-80.3357,11.9979,102.54,SF,Satellite Feature
+Bolyai,126.121,-33.8519,102.22,AA,Crater
+Leeuwenhoek E,-176.2701,-28.5115,102.11,SF,Satellite Feature
+Eotvos,134.4272,-35.6097,101.8,AA,Crater
+Doppler,-159.8416,-12.5828,101.79,AA,Crater
+Gartner,34.7579,59.2433,101.79,AA,Crater
+Yablochkov,127.5758,60.7758,101.49,AA,Crater
+Fridman  Friedmann,-126.8788,-12.4812,101.45,AA,Crater
+Wilhelm,-20.9406,-43.2127,100.83,AA,Crater
+Ventris,157.9669,-4.7736,100.74,AA,Crater
+Plato,-9.3825,51.6192,100.68,AA,Crater
+Dorsa Rubey,-42.3624,-9.8791,100.64,DO,Dorsum
+Pitatus,-13.5269,-29.8816,100.63,AA,Crater
+Kovalevskaya Q,-131.437,29.1804,100.63,SF,Satellite Feature
+Cabeus,-42.1327,-85.3303,100.58,AA,Crater
+Gilbert,76.1598,-3.195,100.25,AA,Crater
+Schuster,146.4243,4.4433,100.08,AA,Crater
+Olbers D,-78.0324,10.2336,100.03,SF,Satellite Feature
+Rimae Chacornac,31.2417,29.0099,100.0,RI,Rima
+Rimae Plinius,23.1415,17.0508,100.0,RI,Rima
+Rimae Ramsden,-31.3218,-32.9279,100.0,RI,Rima
+Dorsum Arduino,-36.2652,24.7734,99.73,DO,Dorsum
+Seares,147.2338,73.7382,99.5,AA,Crater
+Larmor,-179.6721,31.8463,99.49,AA,Crater
+Curtius,4.4049,-67.0794,99.29,AA,Crater
+Banachiewicz,80.0097,5.277,99.09,AA,Crater
+Paraskevopoulos,-150.3448,50.0931,98.87,AA,Crater
+Gerard,-80.5063,44.5353,98.78,AA,Crater
+Catharina,23.5521,-17.9802,98.77,AA,Crater
+Chretien,162.9911,-46.1145,98.63,AA,Crater
+Theophilus,26.2847,-11.4524,98.59,AA,Crater
+Lacus Felicitatis,5.3588,18.52,98.48,LC,Lacus
+Guyot,117.122,11.6256,98.28,AA,Crater
+Vavilov,-138.7731,-0.8701,98.22,AA,Crater
+Philolaus C,-32.8212,71.226,98.14,SF,Satellite Feature
+Cyrillus,24.0655,-13.2913,98.09,AA,Crater
+Rimae Burg,25.2742,44.7047,98.0,RI,Rima
+Kondratyuk,115.8029,-15.3349,97.97,AA,Crater
+Vestine,93.6785,33.871,97.81,AA,Crater
+Sacrobosco,16.6401,-23.7522,97.67,AA,Crater
+Sikorsky,103.6462,-65.887,97.67,AA,Crater
+Joule,-144.1359,27.1509,97.52,AA,Crater
+Byrd,10.0699,85.4283,97.49,AA,Crater
+Schlesinger,-138.9807,47.1209,97.28,AA,Crater
+Milne P,108.0774,-37.4717,97.13,SF,Satellite Feature
+Mitra,-154.6514,17.7644,97.1,AA,Crater
+Neujmin,125.1745,-26.6795,97.03,AA,Crater
+Arzachel,-1.9304,-18.2643,96.99,AA,Crater
+Fra Mauro,-16.9738,-6.061,96.76,AA,Crater
+Anaximander D,-50.6846,65.7755,96.63,SF,Satellite Feature
+Krasovskiy T,-177.0924,3.6352,96.46,SF,Satellite Feature
+von Bekesy,126.7339,51.923,96.25,AA,Crater
+Vavilov D,-137.4803,0.0261,96.2,SF,Satellite Feature
+Longomontanus Z,-17.9967,-49.9089,96.13,SF,Satellite Feature
+Copernicus,-20.0786,9.6209,96.07,AA,Crater
+Manzinus,26.3736,-67.51,95.97,AA,Crater
+Wegener,-113.8107,45.2055,95.78,AA,Crater
+Kastner G,79.3471,-3.6774,95.66,SF,Satellite Feature
+Vallis Bohr,-88.8619,10.2489,95.32,VA,Vallis
+Babcock,94.1357,4.1343,95.28,AA,Crater
+Pauli,137.3501,-44.7588,95.28,AA,Crater
+Dorsum Cayeux,51.2204,0.7628,95.14,DO,Dorsum
+Posidonius,29.9913,31.8783,95.06,AA,Crater
+Poincare F,168.5984,-57.9309,95.0,SF,Satellite Feature
+Alexander,13.6932,40.2515,94.8,AA,Crater
+Koch,150.3306,-42.1311,94.7,AA,Crater
+Encke T,-37.8776,3.2309,94.68,SF,Satellite Feature
+Inghirami,-68.9471,-47.4946,94.6,AA,Crater
+Boguslawsky,43.2572,-72.9012,94.59,AA,Crater
+Parenago,-108.9111,25.8774,94.57,AA,Crater
+Wiener K,147.9553,39.261,94.51,SF,Satellite Feature
+Schickard P,-48.4989,-42.9108,94.39,SF,Satellite Feature
+Vetchinkin,131.0751,9.7685,94.29,AA,Crater
+Kekule,-138.4661,16.3094,94.22,AA,Crater
+Milankovic,171.3514,76.5263,94.21,AA,Crater
+Rima Oppolzer,1.2757,-1.5338,94.2,RI,Rima
+Hecataeus K,79.6929,-19.5955,94.14,SF,Satellite Feature
+Isaev,147.491,-17.5659,94.1,AA,Crater
+Rimae Maclear,19.899,12.2308,94.0,RI,Rima
+Millikan,121.5152,46.7599,93.97,AA,Crater
+Barrow,7.586,71.2844,93.82,AA,Crater
+Berlage,-163.6083,-63.0414,93.75,AA,Crater
+Icarus,-173.2585,-5.4912,93.73,AA,Crater
+Lemaitre,-149.9778,-61.362,93.7,AA,Crater
+Daedalus,179.3983,-5.8329,93.61,AA,Crater
+Vasco da Gama,-83.9386,13.7807,93.52,AA,Crater
+Crommelin,-147.9515,-67.4614,93.48,AA,Crater
+Petzval,-110.8305,-62.729,93.47,AA,Crater
+Dyson Q,-126.1267,59.1912,93.24,SF,Satellite Feature
+Goddard,89.1275,15.1545,93.18,AA,Crater
+Arnold,35.8286,66.9846,93.13,AA,Crater
+Parkhurst,103.6935,-33.2851,93.08,AA,Crater
+Shayn,172.416,32.5158,92.9,AA,Crater
+Montes Harbinger,-41.2901,26.8923,92.7,MO,Mons
+Bose,-169.3606,-53.953,92.55,AA,Crater
+Davisson,-174.9653,-37.9272,92.46,AA,Crater
+Cockcroft,-162.9081,31.0913,92.16,AA,Crater
+Papaleksi,163.9473,10.1451,92.03,AA,Crater
+Rothmann G,24.393,-28.394,92.01,SF,Satellite Feature
+Vernadskiy,130.4256,23.1139,91.97,AA,Crater
+Dorsa Argand,-40.336,28.2916,91.94,DO,Dorsum
+Legendre K,72.2146,-29.7927,91.91,SF,Satellite Feature
+Playfair G,6.0859,-23.9921,91.68,SF,Satellite Feature
+Kibal chich,-147.1787,2.7213,91.67,AA,Crater
+Rosenberger,43.1489,-55.4924,91.65,AA,Crater
+Gruemberger,-10.3021,-67.0413,91.5,AA,Crater
+Langmuir,-128.8949,-35.8461,91.5,AA,Crater
+Ansgarius,79.7231,-12.9235,91.42,AA,Crater
+Karpinskiy,166.8014,72.6094,91.4,AA,Crater
+Pontecoulant,66.0673,-58.7788,91.4,AA,Crater
+Philolaus D,-27.6597,74.3666,91.35,SF,Satellite Feature
+Lipskiy,-179.3752,-2.1518,91.15,AA,Crater
+Abel M,83.5218,-32.3763,91.01,SF,Satellite Feature
+Lomonosov,98.2786,27.3501,90.69,AA,Crater
+Hess,174.1868,-54.4692,90.44,AA,Crater
+Sirsalis Z,-62.0401,-10.3661,90.32,SF,Satellite Feature
+Gerasimovich,-123.4191,-22.9519,90.19,AA,Crater
+Rima Archytas,2.9985,53.6286,90.18,RI,Rima
+Love,129.1712,-6.3328,90.08,AA,Crater
+Brenner,39.1078,-39.0936,90.01,AA,Crater
+Rimae Pitatus,-13.6234,-29.8352,90.0,RI,Rima
+Birmingham,-10.6979,65.1238,89.92,AA,Crater
+Robertson,-105.365,21.8408,89.85,AA,Crater
+Short B,-5.1724,-75.8926,89.84,SF,Satellite Feature
+Coulomb,-115.0013,54.462,89.72,AA,Crater
+Dorsum Termier,57.1532,11.6251,89.65,DO,Dorsum
+Rimae Apollonius,54.3306,4.3881,89.64,RI,Rima
+Leucippus Q,-119.3798,25.7018,89.45,SF,Satellite Feature
+Baillaud,37.3517,74.6078,89.44,AA,Crater
+Roberts,-174.2455,70.6621,89.37,AA,Crater
+Vlacq,38.6902,-53.3894,89.21,AA,Crater
+Laue,-97.0512,28.2904,89.17,AA,Crater
+Moseley,-90.2008,20.9543,88.89,AA,Crater
+Lagalla,-22.3599,-44.4847,88.78,AA,Crater
+Perepelkin,128.8002,-9.9891,88.74,AA,Crater
+Amici U,-175.4714,-8.7517,88.73,SF,Satellite Feature
+Vening Meinesz,162.5078,-0.102,88.69,AA,Crater
+Chandler,171.7597,43.646,88.6,AA,Crater
+McMath,-166.0918,16.6303,88.58,AA,Crater
+Lacus Gaudii,12.2745,16.3319,88.54,LC,Lacus
+Gemma Frisius,13.3685,-34.3285,88.54,AA,Crater
+Pingre,-73.9522,-58.6378,88.43,AA,Crater
+Ibn Firnas,122.3042,6.834,88.29,AA,Crater
+Spencer Jones,165.8397,13.0588,88.19,AA,Crater
+Atlas,44.3816,46.7403,88.12,AA,Crater
+Hopmann,159.2346,-51.0085,87.84,AA,Crater
+Paschen M,-140.6198,-16.3018,87.84,SF,Satellite Feature
+Torricelli R,28.1388,-5.24,87.64,SF,Satellite Feature
+Berkner,-105.2357,25.1259,87.62,AA,Crater
+Piccolomini,32.1986,-29.6998,87.58,AA,Crater
+Aristoteles,17.32,50.243,87.57,AA,Crater
+Schluter,-83.389,-5.9335,87.55,AA,Crater
+Prandtl,141.5415,-59.6193,87.53,AA,Crater
+Hahn,73.549,31.216,87.49,AA,Crater
+Perrine,-127.9453,42.1112,87.41,AA,Crater
+Meitner,113.104,-10.8715,87.27,AA,Crater
+Lobachevskiy,113.0733,9.7565,87.26,AA,Crater
+Vieta,-56.5269,-29.3106,87.16,AA,Crater
+Rimae Menelaus,17.7724,17.1047,87.0,RI,Rima
+Rimae Alphonsus,-1.9428,-13.4032,87.0,RI,Rima
+Wurzelbauer,-16.0564,-34.0409,86.77,AA,Crater
+Tikhomirov,161.3329,24.1988,86.43,AA,Crater
+Scaliger,109.1445,-27.2551,86.4,AA,Crater
+Lacus Aestatis,-68.5697,-14.8338,86.39,LC,Lacus
+Bell,-96.5318,21.9782,86.33,AA,Crater
+Hayn,83.8675,64.5577,86.21,AA,Crater
+Meton C,18.8681,70.4548,86.12,SF,Satellite Feature
+Rima Louville,-51.54,47.61,86.0,RI,Rima
+Snellius,55.7048,-29.3332,85.98,AA,Crater
+Rupes Kelvin,-33.1738,-28.0281,85.92,RU,Rupes
+Paracelsus,163.4434,-22.9226,85.88,AA,Crater
+Schomberger,24.6912,-76.6392,85.8,AA,Crater
+Heraclitus,6.4202,-49.3051,85.74,AA,Crater
+Dorsum Cushman,49.1935,1.4171,85.65,DO,Dorsum
+Tycho,-11.2153,-43.2958,85.29,AA,Crater
+Cremona,-90.8571,67.2352,85.12,AA,Crater
+Lacus Tenebrarum,-87.67,-86.71,85.0,LC,Lacus
+Desargues,-73.4236,70.2482,84.85,AA,Crater
+Julius Caesar,15.2105,9.1665,84.72,AA,Crater
+Wargentin,-60.4386,-49.5313,84.69,AA,Crater
+Dorsum Bucher,-39.5503,30.7633,84.65,DO,Dorsum
+Mezentsev M,-127.5866,68.2898,84.62,SF,Satellite Feature
+Mezentsev,-129.6361,71.7712,84.51,AA,Crater
+Byrgius,-65.3799,-24.7311,84.46,AA,Crater
+Mersenius,-49.3362,-21.4928,84.46,AA,Crater
+Hale,91.7125,-74.1261,84.42,AA,Crater
+Neumayer,70.9231,-71.1614,84.38,AA,Crater
+Lame,64.559,-14.7553,84.28,AA,Crater
+Smoluchowski,-96.9076,60.2219,84.26,AA,Crater
+Wood,-121.8254,43.6621,84.15,AA,Crater
+Rocca,-72.8943,-12.8877,84.06,AA,Crater
+Tikhov,172.2935,61.6626,83.97,AA,Crater
+Ioffe,-129.1552,-14.3802,83.95,AA,Crater
+Newton,-17.4414,-76.5207,83.85,AA,Crater
+Maksutov,-168.6529,-40.747,83.84,AA,Crater
+Metius,43.3727,-40.4244,83.81,AA,Crater
+Montgolfier,-160.0817,47.056,83.71,AA,Crater
+Von Zeipel,-141.9254,42.1924,83.41,AA,Crater
+Lyman,162.47,-64.9584,83.25,AA,Crater
+Montes Recti,-19.7239,48.2957,83.24,MO,Mons
+Lamont,23.3164,5.1381,83.23,AA,Crater
+Lyman Q,156.5052,-68.1951,83.18,SF,Satellite Feature
+Freundlich,170.894,25.0026,83.16,AA,Crater
+Hertz,104.5617,13.3228,82.94,AA,Crater
+Mouchez,-26.8245,78.3787,82.78,AA,Crater
+Barocius,16.8058,-44.9791,82.72,AA,Crater
+Rabbi Levi,23.4565,-34.7815,82.44,AA,Crater
+Boole H,-88.8346,61.7339,82.4,SF,Satellite Feature
+Dorsa Dana,89.5952,2.2623,82.31,DO,Dorsum
+Alder,-177.8837,-48.6255,82.12,AA,Crater
+Hase,62.6828,-29.3708,82.08,AA,Crater
+Zhukovskiy,-167.2766,7.5519,82.07,AA,Crater
+Oresme,169.2236,-42.6145,82.05,AA,Crater
+Dellinger,140.6955,-6.8685,82.04,AA,Crater
+Geminus,56.6607,34.4197,81.98,AA,Crater
+Bridgman,136.9796,43.3859,81.89,AA,Crater
+Hubble,86.9076,22.2896,81.84,AA,Crater
+Sasserides,-9.4444,-39.2776,81.74,AA,Crater
+Birkeland,174.0097,-30.1661,81.64,AA,Crater
+Cabannes,-170.2064,-61.2401,81.3,AA,Crater
+Jeans,91.5134,-55.5795,81.13,AA,Crater
+Anaximenes,-44.9825,72.485,81.12,AA,Crater
+Hess Z,173.7058,-52.0776,81.1,SF,Satellite Feature
+Garavito,156.781,-47.2132,81.05,AA,Crater
+Ley,154.8391,42.1056,81.05,AA,Crater
+Archimedes,-3.9931,29.7172,81.04,AA,Crater
+Dorsa Andrusov,56.7699,-1.5593,80.98,DO,Dorsum
+Catena Dziewulski,100.2692,18.7756,80.66,CA,Catena
+Komarov,152.248,24.5868,80.43,AA,Crater
+Carver M,127.431,-45.6598,80.42,SF,Satellite Feature
+Al Biruni,92.6162,18.0713,80.41,AA,Crater
+La Perouse,76.2809,-10.669,80.4,AA,Crater
+Elvey,-100.6443,9.0085,80.21,AA,Crater
+Lyot L,83.1465,-54.2499,80.08,SF,Satellite Feature
+Rimae Sulpicius Gallus,9.9913,20.654,80.0,RI,Rima
+Olcott,117.7883,20.573,79.94,AA,Crater
+Hansen B,79.5227,14.4282,79.89,SF,Satellite Feature
+Pitiscus,30.5661,-50.6112,79.85,AA,Crater
+Aliacensis,5.1308,-30.5952,79.65,AA,Crater
+Gauricus,-12.742,-33.9066,79.64,AA,Crater
+Cyrano,157.3738,-20.3653,79.58,AA,Crater
+Hagecius,46.6293,-59.9168,79.55,AA,Crater
+Sniadecki Q,-170.2724,-22.9339,79.49,SF,Satellite Feature
+Nobile,53.2725,-85.2752,79.27,AA,Crater
+Doerfel Y,-108.7726,-67.9318,79.26,SF,Satellite Feature
+Anaximander B,-61.2088,68.082,79.1,SF,Satellite Feature
+Colombo,46.0218,-15.255,79.02,AA,Crater
+Zagut,21.8893,-31.9412,78.92,AA,Crater
+Fabricius,41.8421,-42.7509,78.9,AA,Crater
+Kolhorster,-115.0115,10.7875,78.78,AA,Crater
+Meton D,24.462,72.1566,78.77,SF,Satellite Feature
+Gibbs,84.2675,-18.3659,78.76,AA,Crater
+Peary,24.4024,88.6251,78.75,AA,Crater
+Oken,76.0914,-43.7556,78.67,AA,Crater
+Coriolis,171.7954,0.5643,78.56,AA,Crater
+Hartwig,-80.4694,-6.1356,78.46,AA,Crater
+Olivier,138.4434,58.7227,78.45,AA,Crater
+Nasmyth,-56.3943,-50.4863,78.37,AA,Crater
+Frost,-118.901,37.4072,78.3,AA,Crater
+Lacus Lenitatis,12.0549,14.3165,78.25,LC,Lacus
+Legendre,70.0193,-28.922,78.08,AA,Crater
+Rimae Posidonius,29.6056,32.0314,78.0,RI,Rima
+Rynin,-103.7314,46.7841,77.88,AA,Crater
+Holetschek R,147.8284,-29.1285,77.85,SF,Satellite Feature
+Chauvenet,137.1979,-11.636,77.67,AA,Crater
+Ganswindt,111.1673,-79.4155,77.52,AA,Crater
+Klute,-141.7628,36.9253,77.47,AA,Crater
+Yamamoto,161.87,58.1593,77.46,AA,Crater
+Prager G,134.3428,-4.7483,77.45,SF,Satellite Feature
+Schliemann,155.1232,-1.99,77.4,AA,Crater
+Zhiritskiy F,121.6063,-24.9225,77.38,SF,Satellite Feature
+Cuvier,9.6921,-50.2927,77.3,AA,Crater
+Mees Y,-96.7427,15.7272,77.28,SF,Satellite Feature
+Bragg,-103.4381,42.3266,77.21,AA,Crater
+Thebit P,-5.6318,-24.0611,77.09,SF,Satellite Feature
+Montanari,-20.7551,-45.8282,77.05,AA,Crater
+Biela,51.6285,-54.9915,77.03,AA,Crater
+Petermann,67.8923,74.3468,76.95,AA,Crater
+Clairaut,13.8618,-47.8361,76.89,AA,Crater
+Houzeau,-123.8923,-17.2492,76.84,AA,Crater
+Chapman,-100.4708,50.0915,76.83,AA,Crater
+Galvani,-84.5618,49.5121,76.83,AA,Crater
+Esnault Pelterie,-141.8257,47.4149,76.79,AA,Crater
+Beijerinck,151.8375,-13.4016,76.77,AA,Crater
+Lacus Spei,65.2035,43.461,76.67,LC,Lacus
+Birkhoff X,-150.4164,61.6214,76.58,SF,Satellite Feature
+Mons Bradley,0.3814,21.7276,76.49,MO,Mons
+Mutus,29.9254,-63.6479,76.33,AA,Crater
+King,120.4943,4.9617,76.21,AA,Crater
+Flammarion,-3.7325,-3.3286,76.18,AA,Crater
+Trumpler,167.1351,29.3264,76.17,AA,Crater
+Dorsa Sorby,13.6993,18.6475,76.03,DO,Dorsum
+Nassau,177.337,-24.9137,75.8,AA,Crater
+Cantor,118.6878,38.0397,75.72,AA,Crater
+Plummer,-154.8569,-24.6233,75.7,AA,Crater
+Chauvenet J,139.5128,-14.2055,75.7,SF,Satellite Feature
+De Sitter M,37.5718,81.1134,75.52,SF,Satellite Feature
+Backlund,103.3466,-16.217,75.46,AA,Crater
+Licetus,6.5435,-47.1896,75.42,AA,Crater
+Boussingault A,53.8714,-69.9636,75.4,SF,Satellite Feature
+Necho P,122.2798,-6.9912,75.31,SF,Satellite Feature
+McLaughlin,-92.8277,47.0081,75.29,AA,Crater
+Berosus,69.9922,33.4956,75.24,AA,Crater
+Sharonov,173.0995,12.3728,75.12,AA,Crater
+Razumov,-114.6297,38.9498,75.08,AA,Crater
+Rimae Fresnel,3.7277,28.1116,75.0,RI,Rima
+Rimae Ritter,17.9678,3.501,75.0,RI,Rima
+Rozhdestvenskiy W,114.6404,85.8853,74.96,SF,Satellite Feature
+Waterman,128.1769,-25.7021,74.91,AA,Crater
+Condorcet,69.5832,12.0996,74.85,AA,Crater
+Von Neumann,153.2494,40.2846,74.83,AA,Crater
+Alekhin,-131.8524,-67.944,74.82,AA,Crater
+Cajori,168.6972,-47.668,74.65,AA,Crater
+Slipher,160.2683,49.279,74.65,AA,Crater
+Saenger,102.8024,4.4851,74.57,AA,Crater
+Shternberg  Sternberg,-116.8186,19.3773,74.36,AA,Crater
+Rima Messier,44.5454,-0.7565,74.22,RI,Rima
+Hedervari,85.6005,-81.7719,74.14,AA,Crater
+Moiseev Z,103.377,11.1877,74.1,SF,Satellite Feature
+Bouvard M,-77.4522,-40.5676,74.06,SF,Satellite Feature
+Einthoven,110.0643,-5.0597,73.94,AA,Crater
+Chappell,-176.7704,54.5317,73.92,AA,Crater
+Jansky,89.5047,8.6279,73.77,AA,Crater
+Jenner,95.9837,-42.01,73.66,AA,Crater
+Vega,63.2659,-45.4061,73.51,AA,Crater
+Oenopides,-64.2028,57.1253,73.47,AA,Crater
+Reiner Gamma,-58.9583,7.3853,73.44,AL,Albedo Feature
+Deutsch,110.9088,24.3486,73.33,AA,Crater
+Mons Rumker,-58.3775,40.7607,73.25,MO,Mons
+Comstock,-122.0502,21.5916,73.23,AA,Crater
+Goclenius,45.031,-10.0504,73.04,AA,Crater
+Olbers,-76.1433,7.2986,73.02,AA,Crater
+Avicenna,-97.2768,39.6254,72.99,AA,Crater
+Finsen,-177.7205,-42.2914,72.98,AA,Crater
+Orlov,-175.0807,-25.7685,72.93,AA,Crater
+Marconi,145.2025,-9.4812,72.88,AA,Crater
+Nearch,39.013,-58.5806,72.79,AA,Crater
+Morse,-175.2906,21.8967,72.77,AA,Crater
+Lacus Odii,7.2729,19.218,72.68,LC,Lacus
+Bolyai L,126.6616,-36.4828,72.67,SF,Satellite Feature
+Pannekoek R,138.532,-5.3339,72.64,SF,Satellite Feature
+Schiller H,-37.7442,-50.5968,72.44,SF,Satellite Feature
+Malapert,11.4031,-84.9998,72.38,AA,Crater
+Denning R,141.3001,-16.9704,72.37,SF,Satellite Feature
+Lee M,-39.7002,-29.8281,72.33,SF,Satellite Feature
+Boltzmann,-90.4069,-74.8229,72.31,AA,Crater
+Mineur,-161.7298,24.6656,72.28,AA,Crater
+Obruchev,162.4297,-38.6671,72.23,AA,Crater
+Piccolomini F,31.777,-26.3557,72.22,SF,Satellite Feature
+Racah,-179.8693,-13.5028,71.91,AA,Crater
+Riccius,26.4255,-37.025,71.79,AA,Crater
+Bettinus,-45.1602,-63.3969,71.78,AA,Crater
+Subbotin,135.7052,-29.3249,71.66,AA,Crater
+Stevinus,54.1372,-32.4902,71.54,AA,Crater
+Pingre S,-82.3893,-60.326,71.53,SF,Satellite Feature
+Paraskevopoulos S,-155.2625,48.5661,71.45,SF,Satellite Feature
+Philolaus,-32.8845,72.2221,71.44,AA,Crater
+Young,50.9763,-41.5419,71.44,AA,Crater
+Popov,99.3759,16.9336,71.4,AA,Crater
+Jackson,-163.3186,22.05,71.38,AA,Crater
+Sarton,-121.1409,49.1204,71.33,AA,Crater
+Kircher,-45.4818,-67.0075,71.2,AA,Crater
+Lavoisier,-81.253,38.1694,71.01,AA,Crater
+Rimae Maestlin,-40.4828,2.8802,71.0,RI,Rima
+Babbage D,-61.1659,58.649,70.96,SF,Satellite Feature
+Rheita,47.1708,-37.1,70.81,AA,Crater
+Sinus Fidei,2.0379,17.9921,70.7,SI,Sinus
+Parrot,3.2921,-14.5731,70.66,AA,Crater
+Gutenberg,41.249,-8.6137,70.65,AA,Crater
+Lacus Perseverantiae,61.9349,7.8377,70.64,LC,Lacus
+Nonius,3.7889,-34.9024,70.61,AA,Crater
+Comrie K,-112.5736,21.9203,70.6,SF,Satellite Feature
+Werner,3.2927,-28.0263,70.59,AA,Crater
+Hainzel,-33.5207,-41.2315,70.56,AA,Crater
+O Day,157.2934,-30.4238,70.41,AA,Crater
+Sirsalis E,-56.703,-8.1615,70.29,SF,Satellite Feature
+Mariotte,-139.0639,-28.4567,70.27,AA,Crater
+Bhabha,-165.3118,-55.4971,70.25,AA,Crater
+Eudoxus,16.2257,44.2656,70.16,AA,Crater
+Pictet E,-7.87,-41.4458,70.08,SF,Satellite Feature
+Bohr,-86.5241,12.7063,70.07,AA,Crater
+Kamerlingh Onnes,-116.2863,14.7186,70.03,AA,Crater
+Espin,109.3385,28.1455,70.01,AA,Crater
+Rimae Gassendi,-39.8706,-17.4706,70.0,RI,Rima
+Promontorium Taenarium,-7.3422,-18.6301,70.0,PR,Promontorium
+Rima Billy,-48.0407,-14.7407,69.82,RI,Rima
+Stratton,164.7021,-5.6036,69.76,AA,Crater
+Plutarch,79.0519,24.1768,69.59,AA,Crater
+Davy Y,-7.2494,-11.0458,69.56,SF,Satellite Feature
+Mercurius D,69.0021,46.1296,69.48,SF,Satellite Feature
+Evans,-133.7782,-9.6266,69.4,AA,Crater
+De Sitter L,34.5157,78.8592,69.4,SF,Satellite Feature
+Icarus D,-171.4189,-4.5527,69.36,SF,Satellite Feature
+Leavitt,-139.8922,-44.8561,69.31,AA,Crater
+Danjon,123.9033,-11.4209,69.3,AA,Crater
+Catena Taruntius,48.7064,3.0431,69.24,CA,Catena
+Balboa,-83.308,19.2367,69.19,AA,Crater
+Milne Q,107.66,-34.3731,69.19,SF,Satellite Feature
+Florey,-19.7466,87.0372,69.06,AA,Crater
+Florensky,131.8508,25.4517,69.03,AA,Crater
+Faraday,8.7475,-42.4461,69.03,AA,Crater
+Helberg C,-100.932,23.3695,69.03,SF,Satellite Feature
+Dziewulski,99.0151,20.985,68.9,AA,Crater
+Simpelius,14.743,-72.6125,68.89,AA,Crater
+Henyey,-152.3253,12.6985,68.74,AA,Crater
+Anaximander,-51.4417,66.9671,68.71,AA,Crater
+Pontecoulant F,68.1672,-57.6049,68.68,SF,Satellite Feature
+Brashear P,-176.3193,-76.3737,68.65,SF,Satellite Feature
+Omar Khayyam,-102.2166,58.2098,68.64,AA,Crater
+Doerfel,-108.5275,-68.9688,68.63,AA,Crater
+Stormer,146.6485,57.1387,68.62,AA,Crater
+Gregory Q,125.938,0.1927,68.59,SF,Satellite Feature
+Zach,5.2455,-60.9183,68.54,AA,Crater
+Capuanus P,-28.5917,-35.4432,68.52,SF,Satellite Feature
+Evershed E,-158.4224,35.528,68.52,SF,Satellite Feature
+Stadius,-13.7737,10.4758,68.48,AA,Crater
+Oresme U,164.9416,-41.7098,68.43,SF,Satellite Feature
+Fernelius,4.8588,-38.1783,68.42,AA,Crater
+Titius,100.6634,-26.7475,68.42,AA,Crater
+Le Monnier,30.5015,26.656,68.4,AA,Crater
+Raimond,-159.6294,14.7791,68.37,AA,Crater
+Hercules,39.2135,46.8219,68.32,AA,Crater
+Green,133.1161,3.6852,68.28,AA,Crater
+Danjon X,122.8554,-10.0639,68.23,SF,Satellite Feature
+Kirkwood,-156.6629,68.3398,68.12,AA,Crater
+Hecataeus B,75.6228,-19.3798,68.09,SF,Satellite Feature
+Konstantinov,158.3415,19.5572,68.08,AA,Crater
+Rima Artsimovich,-38.6457,26.6632,68.06,RI,Rima
+Lamb G,105.7029,-43.0647,68.03,SF,Satellite Feature
+Sinus Viscositatis,-40.99,35.25,68.0,SI,Sinus
+Poncelet C,-74.5038,77.5614,67.95,SF,Satellite Feature
+Short,-7.684,-74.537,67.94,AA,Crater
+Kostinskiy,118.8534,14.4332,67.91,AA,Crater
+Segner,-48.6752,-58.9597,67.84,AA,Crater
+Joule L,-143.891,25.8152,67.82,SF,Satellite Feature
+Rima T  Mayer,-31.3709,13.2584,67.81,RI,Rima
+Kiess,84.1108,-6.4092,67.79,AA,Crater
+Rheita E,48.9171,-34.2397,67.72,SF,Satellite Feature
+Rosseland,130.6831,-40.8198,67.66,AA,Crater
+Lyapunov,89.3639,26.429,67.58,AA,Crater
+Poncelet,-54.5718,75.9094,67.57,AA,Crater
+Crocco,150.5058,-46.9804,67.5,AA,Crater
+Pannekoek,140.6937,-4.1987,67.5,AA,Crater
+Glazenap P,136.3659,-4.875,67.48,SF,Satellite Feature
+Gerard Q Inner,-83.134,46.5417,67.32,SF,Satellite Feature
+Cori,-152.9052,-50.4802,67.22,AA,Crater
+La Caille,1.0836,-23.6763,67.22,AA,Crater
+Mons Kocher,-118.06,-85.46,67.0,MO,Mons
+Mons Malapert,-1.67,-85.98,67.0,MO,Mons
+Sierpinski,154.8096,-26.9349,66.94,AA,Crater
+Barringer,-150.4306,-28.2181,66.89,AA,Crater
+Zsigmondy,-105.2991,59.5151,66.88,AA,Crater
+Wilsing,-155.0546,-20.9706,66.8,AA,Crater
+Zeno,72.9822,45.1488,66.78,AA,Crater
+Zsigmondy S,-107.2778,59.3607,66.76,SF,Satellite Feature
+Planck Z,135.1035,-55.8076,66.75,SF,Satellite Feature
+St  John,149.9823,10.0716,66.74,AA,Crater
+Jeans N,90.6181,-58.5192,66.69,SF,Satellite Feature
+Daedalus W,177.4609,-3.3374,66.65,SF,Satellite Feature
+Becvar,125.0733,-2.574,66.62,AA,Crater
+Wilson,-42.8256,-69.3286,66.57,AA,Crater
+Haskin,133.1589,81.5114,66.57,AA,Crater
+Weiss,-19.5873,-31.7618,66.56,AA,Crater
+Watt,48.4773,-49.5972,66.54,AA,Crater
+Polzunov,115.0082,25.5675,66.53,AA,Crater
+Maraldi D,36.0772,16.7446,66.49,SF,Satellite Feature
+Korolev C,-153.2173,-0.7282,66.47,SF,Satellite Feature
+Krylov A,-165.2103,38.544,66.45,SF,Satellite Feature
+Artem ev,-145.2222,10.3953,66.39,AA,Crater
+Thiessen,-169.5041,74.8576,66.39,AA,Crater
+Buys Ballot,174.8224,20.8573,66.38,AA,Crater
+Dorsa Stille,-18.8545,26.9079,66.32,DO,Dorsum
+Jacobi,11.3037,-56.8152,66.28,AA,Crater
+Bronk,-134.6706,25.9,66.16,AA,Crater
+Endymion J,50.7103,53.5067,66.05,SF,Satellite Feature
+Agatharchides P,-28.7732,-20.3002,65.98,SF,Satellite Feature
+Meshcherskiy,125.5264,12.1061,65.94,AA,Crater
+Kugler,104.0994,-53.4409,65.87,AA,Crater
+Rima Furnerius,61.1717,-35.295,65.85,RI,Rima
+Ricco,177.0519,74.918,65.83,AA,Crater
+Huggins,-1.5192,-41.0687,65.79,AA,Crater
+Gadomski,-147.3579,36.2108,65.66,AA,Crater
+Keeler L,163.2054,-13.0628,65.65,SF,Satellite Feature
+Aitken C,175.5748,-13.7601,65.61,SF,Satellite Feature
+Tseraskiy  Ceraski,142.6355,-48.6599,65.59,AA,Crater
+Chandler P,170.1542,41.5382,65.59,SF,Satellite Feature
+Winlock M,-106.2309,32.0401,65.49,SF,Satellite Feature
+Barbier,157.9337,-23.8503,65.38,AA,Crater
+Baco,19.0964,-51.0441,65.31,AA,Crater
+Evershed,-159.5059,35.3008,65.28,AA,Crater
+Schubert N,72.6521,1.792,65.13,SF,Satellite Feature
+Poinsot,-146.215,78.902,65.11,AA,Crater
+Gemma Frisius A,15.155,-35.8028,65.1,SF,Satellite Feature
+Doppelmayer,-41.507,-28.4779,65.08,AA,Crater
+Duner,179.4555,44.6812,65.07,AA,Crater
+Valier,174.2643,6.6548,65.06,AA,Crater
+Mons Hua,-52.26,45.71,65.0,MO,Mons
+Kekule V,-141.7331,18.3276,64.95,SF,Satellite Feature
+Dorsum Gast,8.7068,24.3753,64.87,DO,Dorsum
+Heinsius,-17.8249,-39.481,64.87,AA,Crater
+Reichenbach,47.9545,-30.4773,64.85,AA,Crater
+Boscovich P,10.3089,11.4688,64.82,SF,Satellite Feature
+C  Mayer D,18.5088,62.205,64.82,SF,Satellite Feature
+Nother  Noether,-114.1767,66.3453,64.8,AA,Crater
+Alter,-107.7969,18.7401,64.73,AA,Crater
+Brisbane Z,72.8239,-52.8934,64.73,SF,Satellite Feature
+Vesalius,114.7936,-3.2312,64.65,AA,Crater
+Hedin A,-78.0623,5.3967,64.65,SF,Satellite Feature
+Lucretius,-121.2438,-8.2224,64.61,AA,Crater
+Appleton,158.1689,37.0465,64.59,AA,Crater
+Schlesinger B,-135.1694,51.0156,64.45,SF,Satellite Feature
+Pilatre,-86.6951,-60.1702,64.37,AA,Crater
+Mercurius,66.0703,46.6634,64.3,AA,Crater
+Rocca A,-70.323,-13.7591,64.25,SF,Satellite Feature
+Stofler J,2.4922,-42.1109,64.19,SF,Satellite Feature
+Wichmann R,-38.9536,-6.6446,64.13,SF,Satellite Feature
+Fizeau S,-140.426,-58.6619,64.08,SF,Satellite Feature
+Petropavlovskiy,-115.2757,36.9242,64.07,AA,Crater
+Abbe,174.775,-57.5755,63.98,AA,Crater
+Winlock,-105.9241,35.3971,63.93,AA,Crater
+Gill,75.9457,-63.7652,63.9,AA,Crater
+Gregory,127.2797,1.7586,63.9,AA,Crater
+Dreyer,97.0948,10.2372,63.84,AA,Crater
+Euclides P,-27.6907,-4.5158,63.82,SF,Satellite Feature
+Nassau D,-179.3781,-23.6687,63.82,SF,Satellite Feature
+Sechenov,-143.0887,-6.9731,63.8,AA,Crater
+De Sitter,38.5701,79.8123,63.79,AA,Crater
+Paracelsus P,161.8797,-24.7878,63.78,SF,Satellite Feature
+Erro,98.54,5.6829,63.75,AA,Crater
+Kidinnu E,124.4611,36.0307,63.73,SF,Satellite Feature
+Lexell,-4.2651,-35.7753,63.7,AA,Crater
+Leavitt Z,-139.5556,-42.5669,63.59,SF,Satellite Feature
+Lyot H,78.0032,-51.498,63.59,SF,Satellite Feature
+Chretien C,165.4192,-44.7644,63.58,SF,Satellite Feature
+Boguslawsky B,61.1179,-73.9758,63.47,SF,Satellite Feature
+Harlan,79.6475,-38.3073,63.45,AA,Crater
+Apianus,7.8682,-26.9625,63.44,AA,Crater
+Babcock H,96.508,3.1092,63.4,SF,Satellite Feature
+Lebedinskiy,-164.8876,7.844,63.39,AA,Crater
+Hartmann,135.4507,2.7138,63.29,AA,Crater
+Steinheil,46.6562,-48.7091,63.28,AA,Crater
+Adams,68.3869,-31.8916,63.27,AA,Crater
+Jeans U,86.9738,-54.6751,63.27,SF,Satellite Feature
+Bellinsgauzen  Bellingshausen,-164.8493,-60.7163,63.23,AA,Crater
+Cleostratus,-77.397,60.3196,63.23,AA,Crater
+Zucchius,-50.6484,-61.3822,63.18,AA,Crater
+Dyson,-121.7086,60.8742,63.14,AA,Crater
+Stetson,-118.1956,-39.5793,63.12,AA,Crater
+Dorsum Higazy,-17.4655,27.9314,63.1,DO,Dorsum
+Lampland,131.5097,-31.1678,63.04,AA,Crater
+Fraunhofer J,63.4089,-42.305,62.94,SF,Satellite Feature
+Becquerel,129.5013,40.7945,62.86,AA,Crater
+Schjellerup,158.2447,69.0378,62.82,AA,Crater
+Ventris N,157.5896,-6.8125,62.81,SF,Satellite Feature
+Macrobius,45.9702,21.2556,62.79,AA,Crater
+Edison,99.268,24.8805,62.72,AA,Crater
+Euctemon,30.5691,76.259,62.7,AA,Crater
+Siedentopf,135.0841,22.0475,62.7,AA,Crater
+Lowell,-103.4179,-12.9655,62.65,AA,Crater
+Paracelsus E,167.3015,-22.5938,62.61,SF,Satellite Feature
+Hayn F,85.7508,68.01,62.54,SF,Satellite Feature
+Perkin,-175.727,47.017,62.48,AA,Crater
+Newton G,-18.9553,-78.0759,62.47,SF,Satellite Feature
+Promontorium Agarum,65.7342,13.8717,62.46,PR,Promontorium
+Artamonov,103.7853,25.4387,62.45,AA,Crater
+Carver,127.5978,-43.4559,62.45,AA,Crater
+Saenger B,103.3213,5.6406,62.42,SF,Satellite Feature
+Teisserenc,-136.2752,31.9629,62.31,AA,Crater
+Newton A,-20.8151,-80.051,62.26,SF,Satellite Feature
+Santbech,44.0602,-20.9883,62.24,AA,Crater
+Abulfeda,13.9103,-13.8651,62.23,AA,Crater
+Bailly B,-63.2498,-68.7356,62.21,SF,Satellite Feature
+Stromgren,-132.3677,-21.7398,62.17,AA,Crater
+Anuchin,101.6597,-48.853,62.14,AA,Crater
+Pirquet,139.9254,-20.3443,62.14,AA,Crater
+Nishina,-170.7978,-44.5739,62.13,AA,Crater
+Rima Toscanelli,-47.16,29.18,62.0,RI,Rima
+Oenopides R,-67.8942,55.5962,61.99,SF,Satellite Feature
+Mandel shtam A,162.3752,5.6769,61.94,SF,Satellite Feature
+Helberg,-102.4586,22.6282,61.93,AA,Crater
+Belopol skiy,-128.234,-17.2508,61.9,AA,Crater
+Phillips D,70.801,-25.0374,61.88,SF,Satellite Feature
+von Braun,-78.0845,41.0431,61.83,AA,Crater
+Ohm,-113.7758,18.3205,61.75,AA,Crater
+Bredikhin,-158.3714,17.2547,61.68,AA,Crater
+Krasovskiy,-175.6335,3.7902,61.67,AA,Crater
+Phillips W,72.2256,-25.1499,61.65,SF,Satellite Feature
+Gavrilov,131.2222,17.4084,61.62,AA,Crater
+Nansen F,62.4442,84.9523,61.62,SF,Satellite Feature
+Perrine S,-128.8659,41.9733,61.6,SF,Satellite Feature
+Kramers,-127.9792,53.2804,61.59,AA,Crater
+Moiseev,103.2562,9.4412,61.56,AA,Crater
+Peirescius,67.7976,-46.405,61.53,AA,Crater
+Reichenbach T,45.748,-29.388,61.5,SF,Satellite Feature
+Mons Argaeus,29.0068,19.3309,61.48,MO,Mons
+Kinau R,11.5463,-60.2257,61.47,SF,Satellite Feature
+Miller,0.7827,-39.3719,61.37,AA,Crater
+Boole,-87.2854,63.7885,61.34,AA,Crater
+Schumacher,60.8092,42.421,61.31,AA,Crater
+Siedentopf G,137.9745,20.5939,61.29,SF,Satellite Feature
+Ramsay,145.0416,-40.0202,61.28,AA,Crater
+Buisson,112.9508,-1.4671,61.27,AA,Crater
+Zsigmondy A,-102.4236,62.4829,61.2,SF,Satellite Feature
+Lilius,6.0936,-54.6018,61.18,AA,Crater
+Rimae Focas,-97.5415,-27.6803,61.0,RI,Rima
+Artem ev G,-143.6919,10.0118,60.94,SF,Satellite Feature
+Paneth,-94.6342,62.5963,60.92,AA,Crater
+Vasco da Gama R,-83.5129,9.9134,60.9,SF,Satellite Feature
+Cusanus,69.4004,71.8208,60.87,AA,Crater
+Rumford,-169.8015,-28.8113,60.83,AA,Crater
+Olivier N,137.0772,56.6314,60.77,SF,Satellite Feature
+Guericke,-14.1872,-11.5663,60.75,AA,Crater
+Mendel V,-116.7194,-46.5491,60.75,SF,Satellite Feature
+Bullialdus,-22.2632,-20.7477,60.72,AA,Crater
+Dalton,-84.4518,17.0655,60.69,AA,Crater
+Cockcroft N,-163.6728,28.7846,60.65,SF,Satellite Feature
+Pavlov M,141.9518,-32.4663,60.64,SF,Satellite Feature
+Nusl,167.4506,32.1935,60.58,AA,Crater
+Lauritsen Z,96.3536,-25.8568,60.57,SF,Satellite Feature
+Kulik,-154.6286,41.977,60.46,AA,Crater
+Maestlin R,-41.4731,3.5269,60.42,SF,Satellite Feature
+Chamberlin,96.0379,-58.8339,60.41,AA,Crater
+Brashear,-171.5742,-73.5362,60.16,AA,Crater
+Poincare E,171.0615,-56.5851,60.0,SF,Satellite Feature
+Harvey,-146.5142,19.3458,59.98,AA,Crater
+Pawsey,145.2939,44.2383,59.98,AA,Crater
+Pictet,-7.4924,-43.5636,59.95,AA,Crater
+Ten Bruggencate,134.6649,-9.5765,59.95,AA,Crater
+Blanchinus,2.4439,-25.3156,59.9,AA,Crater
+Saha C,108.2222,1.454,59.9,SF,Satellite Feature
+Grissom,-147.9765,-46.9237,59.82,AA,Crater
+Idel son,112.6939,-81.3478,59.82,AA,Crater
+Drebbel E,-51.4811,-38.2104,59.8,SF,Satellite Feature
+Pikel ner S,121.1029,-49.4499,59.77,SF,Satellite Feature
+Capuanus,-26.7316,-34.0926,59.69,AA,Crater
+Ibn Yunus,91.1362,14.1382,59.69,AA,Crater
+Niepce,-120.1468,72.1984,59.69,AA,Crater
+Kramers C,-126.1129,54.6596,59.64,SF,Satellite Feature
+Cabeus B,-54.5846,-82.2587,59.62,SF,Satellite Feature
+Buys Ballot Q,172.8972,19.7445,59.57,SF,Satellite Feature
+Dawson V,-137.7313,-66.2993,59.57,SF,Satellite Feature
+Hanno,71.3841,-56.4637,59.54,AA,Crater
+Wilkins,19.5767,-29.5801,59.44,AA,Crater
+Watson,-124.0469,-62.5929,59.43,AA,Crater
+Lindblad,-99.2224,70.0336,59.37,AA,Crater
+Romer P,39.8068,26.5373,59.37,SF,Satellite Feature
+Cavalerius,-66.928,5.0973,59.35,AA,Crater
+Kozyrev,129.5944,-46.6419,59.35,AA,Crater
+Fechner,125.0314,-58.2462,59.32,AA,Crater
+Chernyshev,174.4078,47.0115,59.31,AA,Crater
+Sylvester,-81.2181,82.6492,59.28,AA,Crater
+Bonpland,-17.3341,-8.3755,59.25,AA,Crater
+Comrie,-113.1694,23.3932,59.25,AA,Crater
+Lyman T,156.1084,-64.2834,59.25,SF,Satellite Feature
+Hippocrates,-146.5396,70.261,59.24,AA,Crater
+Buys Ballot Z,174.7294,22.5392,59.21,SF,Satellite Feature
+Vestine T,91.0513,33.637,59.2,SF,Satellite Feature
+Montes Spitzbergen,-5.2135,34.4724,59.19,MO,Mons
+Furnerius V,65.499,-35.7151,59.18,SF,Satellite Feature
+Langley,-86.0499,51.1662,59.17,AA,Crater
+Chappell E,-171.1882,55.3977,59.17,SF,Satellite Feature
+Olcott E,119.7282,20.7374,59.12,SF,Satellite Feature
+Carpenter,-51.2336,69.5156,59.06,AA,Crater
+Al Khwarizmi B,107.9165,9.092,59.06,SF,Satellite Feature
+Endymion B,67.7537,59.8581,59.0,SF,Satellite Feature
+Mallet,54.0546,-45.4129,58.92,AA,Crater
+Milne K,113.5619,-32.7055,58.91,SF,Satellite Feature
+Mechnikov,-148.9851,-10.474,58.83,AA,Crater
+Lilius D,2.9487,-50.5693,58.78,SF,Satellite Feature
+Eratosthenes,-11.3162,14.4737,58.77,AA,Crater
+Einthoven M,110.0294,-7.7094,58.58,SF,Satellite Feature
+Vernadskiy X,128.9971,25.8222,58.57,SF,Satellite Feature
+Street,-10.7364,-46.5784,58.52,AA,Crater
+Rocca Q,-69.1384,-15.2928,58.51,SF,Satellite Feature
+Wrottesley,56.6193,-23.8964,58.38,AA,Crater
+Daedalus C,-178.9073,-4.148,58.36,SF,Satellite Feature
+Damoiseau M,-61.3755,-5.0778,58.3,SF,Satellite Feature
+Marinus B,74.6241,-39.6692,58.24,SF,Satellite Feature
+Birkhoff K,-144.8138,57.399,58.23,SF,Satellite Feature
+Lagrange E,-72.8453,-29.0072,58.12,SF,Satellite Feature
+Lade,9.9901,-1.3262,58.11,AA,Crater
+Schorr A,88.165,-20.3824,58.06,SF,Satellite Feature
+Oberbeck,68.14,-83.55,58.0,AA,Crater
+Keeler V,158.2104,-8.771,58.0,SF,Satellite Feature
+Atlas E,42.4999,48.6057,57.98,SF,Satellite Feature
+Rowland M,-162.7004,51.4757,57.97,SF,Satellite Feature
+Lacchini,-107.83,41.2944,57.95,AA,Crater
+Baade,-82.0346,-44.7496,57.85,AA,Crater
+Murchison,-0.21,5.07,57.83,AA,Crater
+Lade A,12.7265,-0.1607,57.82,SF,Satellite Feature
+Langevin,162.6912,44.1662,57.8,AA,Crater
+Firsov K,113.5099,2.7459,57.77,SF,Satellite Feature
+Fraunhofer,59.0634,-39.5155,57.75,AA,Crater
+Hanno H,74.959,-57.845,57.74,SF,Satellite Feature
+Boussingault B,47.0365,-65.6927,57.72,SF,Satellite Feature
+Congreve,-167.8415,-0.2801,57.61,AA,Crater
+Rima Delisle,-32.3482,30.873,57.6,RI,Rima
+Mendel J,-107.2037,-51.5108,57.59,SF,Satellite Feature
+Cannon,81.3641,19.8752,57.58,AA,Crater
+McLaughlin C,-91.7888,48.1742,57.55,SF,Satellite Feature
+Legendre D,75.1451,-31.6004,57.54,SF,Satellite Feature
+Simpelius A,16.1015,-69.8983,57.54,SF,Satellite Feature
+Hagen,135.9478,-48.3205,57.52,AA,Crater
+De Vries,-176.7847,-19.6813,57.51,AA,Crater
+Hamilton,84.4127,-42.7748,57.45,AA,Crater
+Lagrange W,-63.8299,-32.9732,57.39,SF,Satellite Feature
+Perrine G,-124.9067,41.702,57.38,SF,Satellite Feature
+Hippalus,-30.4173,-24.9186,57.36,AA,Crater
+Brisbane E,71.4128,-50.261,57.35,SF,Satellite Feature
+Taruntius,46.5426,5.5022,57.32,AA,Crater
+Bel kovich A,87.4138,58.6534,57.26,SF,Satellite Feature
+Backlund L,103.8153,-18.3669,57.19,SF,Satellite Feature
+Curtius D,8.355,-64.6999,57.19,SF,Satellite Feature
+Boyle,177.8935,-53.2882,57.13,AA,Crater
+Lippmann L,-112.4352,-57.4887,57.13,SF,Satellite Feature
+Bergstrand Q,175.1931,-19.9424,57.12,SF,Satellite Feature
+Lovelace,-109.5096,82.0804,57.06,AA,Crater
+Ulugh Beigh,-81.9565,32.6682,57.04,AA,Crater
+Leucippus,-116.4138,29.241,57.03,AA,Crater
+Rimae Arzachel,-1.3832,-18.3077,57.0,RI,Rima
+Merrill,-117.4478,74.83,56.99,AA,Crater
+Schliemann A,155.1884,1.2216,56.97,SF,Satellite Feature
+Cassini,4.6437,40.2503,56.88,AA,Crater
+Schneller,-163.727,41.3353,56.87,AA,Crater
+Krasovskiy L,-175.0295,-0.5233,56.87,SF,Satellite Feature
+Firmicus,63.4259,7.2455,56.81,AA,Crater
+Alden C,111.7427,-22.6866,56.81,SF,Satellite Feature
+Haber,-94.6276,83.3997,56.79,AA,Crater
+Guillaume,-173.3834,45.1577,56.75,AA,Crater
+Korolev M,-157.3696,-8.4975,56.75,SF,Satellite Feature
+Schaeberle,117.7081,-26.3252,56.74,AA,Crater
+Froelich,-111.6316,80.0014,56.73,AA,Crater
+Hase D,63.3038,-31.1058,56.69,SF,Satellite Feature
+Cassegrain,113.2981,-51.9529,56.66,AA,Crater
+Marinus,76.5739,-39.3759,56.55,AA,Crater
+Scoresby M,8.1546,75.5737,56.52,SF,Satellite Feature
+Pentland,11.3425,-64.5699,56.45,AA,Crater
+Schubert G,75.3437,4.1944,56.38,SF,Satellite Feature
+Eijkman,-142.5148,-63.2133,56.36,AA,Crater
+De Forest,-163.3333,-76.9356,56.26,AA,Crater
+Al Khwarizmi,107.0062,7.0219,56.25,AA,Crater
+Kohlschutter,153.9455,14.2426,56.25,AA,Crater
+Behaim,79.4051,-16.6056,56.21,AA,Crater
+Jules Verne P,145.2957,-37.9036,56.19,SF,Satellite Feature
+Heraclitus D,5.1398,-50.5062,56.12,SF,Satellite Feature
+Lodygin,-146.778,-17.4239,56.11,AA,Crater
+Oresme V,165.3939,-40.7535,56.1,SF,Satellite Feature
+Ten Bruggencate Y,134.302,-6.815,56.09,SF,Satellite Feature
+Morozov F,130.196,4.916,56.01,SF,Satellite Feature
+Kleymenov,-140.3555,-32.4775,55.98,AA,Crater
+Simpelius D,8.2898,-71.5591,55.93,SF,Satellite Feature
+Franklin,47.6397,38.7288,55.92,AA,Crater
+Belyaev,143.1111,23.0964,55.9,AA,Crater
+Khvol son,111.8709,-14.1259,55.88,AA,Crater
+Boole A,-80.5695,63.4225,55.88,SF,Satellite Feature
+Mallet J,55.9852,-48.7877,55.87,SF,Satellite Feature
+Chappe,-91.2403,-61.2913,55.79,AA,Crater
+Vasco da Gama F,-80.7807,13.862,55.78,SF,Satellite Feature
+Baldet,-151.9598,-53.3199,55.76,AA,Crater
+Lambert R,-20.6638,23.8842,55.71,SF,Satellite Feature
+Pontanus,14.3562,-28.4223,55.66,AA,Crater
+Baillaud A,48.2771,75.6052,55.61,SF,Satellite Feature
+Roberts R,178.8081,69.049,55.57,SF,Satellite Feature
+Karrer,-142.2796,-52.0645,55.56,AA,Crater
+Hainzel A,-34.0249,-40.3124,55.52,SF,Satellite Feature
+Geminus E,48.5827,33.8388,55.48,SF,Satellite Feature
+Petrov,88.1752,-61.3618,55.44,AA,Crater
+Seidel,152.4703,-32.6543,55.39,AA,Crater
+Fizeau G,-124.5591,-58.9926,55.38,SF,Satellite Feature
+Congreve Q,-169.5626,-1.7423,55.35,SF,Satellite Feature
+Bi Sheng,148.4587,78.345,55.27,AA,Crater
+Patsaev K,134.5699,-18.9421,55.27,SF,Satellite Feature
+Patsaev,133.5983,-16.7738,55.25,AA,Crater
+Bunsen,-85.4596,41.4036,55.22,AA,Crater
+Dellinger B,141.2437,-5.5027,55.17,SF,Satellite Feature
+Arnold A,39.599,68.7682,55.13,SF,Satellite Feature
+Catena Krafft,-72.2503,14.9136,55.11,CA,Catena
+Kidinnu,122.9454,35.7926,55.1,AA,Crater
+Volterra,131.6432,56.5541,55.1,AA,Crater
+Sanford,-139.2057,32.3769,55.09,AA,Crater
+Tsander  Zander  B,-147.6795,9.007,55.09,SF,Satellite Feature
+Donner,97.9945,-31.3545,55.05,AA,Crater
+Paschen K,-139.5652,-17.9321,55.04,SF,Satellite Feature
+Fabricius A,44.4031,-44.6427,55.02,SF,Satellite Feature
+Rimae Opelt,-18.1382,-13.6432,55.0,RI,Rima
+Kane,25.8433,62.9949,54.96,AA,Crater
+Bartels,-89.8452,24.5065,54.95,AA,Crater
+Scoresby,14.1334,77.7298,54.93,AA,Crater
+Rowland Y,-163.2132,58.6397,54.93,SF,Satellite Feature
+Priestley,108.4724,-56.71,54.88,AA,Crater
+Pavlov V,138.605,-26.6475,54.82,SF,Satellite Feature
+Bouvard N,-76.5096,-38.4259,54.79,SF,Satellite Feature
+Quetelet,-135.3022,42.6578,54.77,AA,Crater
+Strabo,54.4249,61.9382,54.72,AA,Crater
+Congreve U,-170.7518,0.4039,54.72,SF,Satellite Feature
+Moulton,97.5678,-60.9081,54.7,AA,Crater
+Laue U,-101.502,28.6928,54.69,SF,Satellite Feature
+Azophi G,12.2677,-23.8671,54.65,SF,Satellite Feature
+Thebit,-4.0157,-22.0111,54.64,AA,Crater
+Casatus A,-37.6325,-72.6837,54.64,SF,Satellite Feature
+Jeans S,86.9291,-56.6493,54.64,SF,Satellite Feature
+Mechnikov D,-147.1932,-9.7417,54.64,SF,Satellite Feature
+Saussure,-3.8849,-43.3776,54.56,AA,Crater
+Gum,88.9088,-40.337,54.55,AA,Crater
+Cannizzaro,-99.7295,55.5049,54.51,AA,Crater
+Epigenes,-4.6221,67.4974,54.51,AA,Crater
+Fowler A,-145.0559,46.1164,54.51,SF,Satellite Feature
+Paraskevopoulos H,-147.6011,49.4748,54.51,SF,Satellite Feature
+Dryden,-156.1507,-33.2147,54.45,AA,Crater
+De Moraes,142.9964,49.3821,54.41,AA,Crater
+Racah K,-178.7667,-16.5561,54.39,SF,Satellite Feature
+Aristillus,1.2075,33.8808,54.37,AA,Crater
+Burckhardt,56.3876,31.1072,54.36,AA,Crater
+Rocca Z,-75.5364,-16.2253,54.36,SF,Satellite Feature
+Maclaurin,67.9894,-1.9235,54.33,AA,Crater
+Hagecius A,47.1009,-58.2593,54.33,SF,Satellite Feature
+Rima Agatharchides,-28.5643,-20.3784,54.25,RI,Rima
+Balboa B,-82.574,20.4934,54.25,SF,Satellite Feature
+Rima Birt,-9.2811,-21.4034,54.18,RI,Rima
+Abul Wafa,116.6306,0.9626,54.18,AA,Crater
+Abel L,82.3946,-34.5525,54.13,SF,Satellite Feature
+Mandel shtam R,159.7941,4.4044,54.02,SF,Satellite Feature
+Dante C,-177.101,28.0115,54.01,SF,Satellite Feature
+Blazhko R,-150.0054,29.8218,53.98,SF,Satellite Feature
+Harriot A,114.7492,35.5763,53.98,SF,Satellite Feature
+Zelinskiy,166.8638,-28.7385,53.95,AA,Crater
+Prager,130.7815,-3.9909,53.9,AA,Crater
+Von der Pahlen,-133.0094,-24.8361,53.89,AA,Crater
+Lehmann,-56.1674,-39.9555,53.85,AA,Crater
+Stokes,-88.1059,52.3639,53.85,AA,Crater
+Dante,179.996,25.3552,53.83,AA,Crater
+Maunder,-93.8755,-14.525,53.8,AA,Crater
+Ritz,92.3848,-15.3701,53.77,AA,Crater
+Lane,132.3648,-9.501,53.76,AA,Crater
+Tiselius,176.7031,6.8928,53.75,AA,Crater
+Darwin B,-72.2903,-19.9565,53.74,SF,Satellite Feature
+Hubble C,85.6191,19.4543,53.64,SF,Satellite Feature
+Deluc A,-0.4964,-54.0687,53.6,SF,Satellite Feature
+Segers M,127.5454,44.3262,53.54,SF,Satellite Feature
+Busching,19.9551,-38.0425,53.49,AA,Crater
+Pizzetti,119.2891,-35.0633,53.47,AA,Crater
+Bjerknes E,115.6144,-38.2636,53.45,SF,Satellite Feature
+Spencer Jones W,163.5336,14.9426,53.45,SF,Satellite Feature
+Lamarck A,-70.9581,-25.1508,53.4,SF,Satellite Feature
+Wan Hoo  Van Gu,-138.9062,-9.9632,53.28,AA,Crater
+Evershed D,-156.2149,38.3671,53.27,SF,Satellite Feature
+Stofler D,4.2938,-43.7091,53.24,SF,Satellite Feature
+Ginzel,97.4003,14.2496,53.23,AA,Crater
+Challis,9.0856,79.5799,53.21,AA,Crater
+Wilsing V,-158.1393,-20.0833,53.17,SF,Satellite Feature
+Kaiser,6.4786,-36.4853,53.15,AA,Crater
+Lindenau,24.7742,-32.3488,53.08,AA,Crater
+Bolyai W,124.4161,-32.0476,53.03,SF,Satellite Feature
+Rimae Theaetetus,5.8665,33.0351,53.0,RI,Rima
+Heymans F,-134.3032,74.6401,52.98,SF,Satellite Feature
+Parsons D,-168.6922,38.329,52.96,SF,Satellite Feature
+Milne M,112.5156,-35.8954,52.94,SF,Satellite Feature
+Nefed ev,135.7723,-81.0719,52.94,AA,Crater
+Galois A,-152.4582,-13.5176,52.91,SF,Satellite Feature
+Beijerinck V,150.2592,-12.6722,52.89,SF,Satellite Feature
+Garavito Y,156.0639,-45.5284,52.89,SF,Satellite Feature
+Widmannstatten,85.4335,-6.0929,52.88,AA,Crater
+Sumner,108.7621,37.6176,52.87,AA,Crater
+Cailleux,153.4987,-60.4115,52.85,AA,Crater
+Harriot,114.396,33.1985,52.77,AA,Crater
+Moore,-177.5498,37.2515,52.66,AA,Crater
+Cavendish,-53.7833,-24.6251,52.64,AA,Crater
+Beals,86.5785,37.109,52.61,AA,Crater
+Romer R,34.4493,24.1479,52.57,SF,Satellite Feature
+Montes Secchi,43.1728,2.7172,52.47,MO,Mons
+Denning Y,142.469,-13.7554,52.47,SF,Satellite Feature
+Wexler,90.7106,-68.8843,52.44,AA,Crater
+Kant D,18.6975,-11.3647,52.4,SF,Satellite Feature
+Pentland DA,14.3681,-62.9327,52.4,SF,Satellite Feature
+Pavlov T,138.6794,-27.9107,52.36,SF,Satellite Feature
+Catena Davy,-6.2656,-10.9847,52.34,CA,Catena
+Hayn A,71.1101,63.0117,52.28,SF,Satellite Feature
+Barnard D,89.1739,-31.3403,52.24,SF,Satellite Feature
+Bell T,-99.0392,21.9091,52.2,SF,Satellite Feature
+Langemak X,117.8982,-6.8783,52.2,SF,Satellite Feature
+Timiryazev,-147.1467,-5.0866,52.15,AA,Crater
+Clark,119.3478,-38.6746,52.11,AA,Crater
+Schorr,89.7962,-19.4539,52.09,AA,Crater
+Gerasimovich R,-126.3742,-24.2324,52.08,SF,Satellite Feature
+Furnerius F,64.1219,-36.1004,52.06,SF,Satellite Feature
+Amici,-172.227,-10.062,52.03,AA,Crater
+Nasireddin,0.1427,-41.0387,51.99,AA,Crater
+Agatharchides,-31.1146,-19.8537,51.98,AA,Crater
+Seyfert A,115.0788,30.5625,51.97,SF,Satellite Feature
+Bridgman F,141.3164,43.8494,51.95,SF,Satellite Feature
+Schubert,81.0143,2.7836,51.94,AA,Crater
+Anaxagoras,-10.1712,73.481,51.9,AA,Crater
+Fleming W,106.1725,17.7879,51.88,SF,Satellite Feature
+Cooper,175.9201,52.6816,51.87,AA,Crater
+Chevallier,51.5726,45.0093,51.83,AA,Crater
+Shoemaker,45.911,-88.137,51.82,AA,Crater
+Cavalerius D,-68.4673,8.6598,51.77,SF,Satellite Feature
+Wegener W,-116.4073,47.107,51.77,SF,Satellite Feature
+Chaffee,-154.6287,-39.065,51.75,AA,Crater
+Fourier,-53.1046,-30.3131,51.57,AA,Crater
+Mees,-96.1803,13.57,51.55,AA,Crater
+Delambre,17.394,-1.9391,51.49,AA,Crater
+Alter W,-109.409,20.3821,51.47,SF,Satellite Feature
+Vesalius D,117.0686,-2.4947,51.47,SF,Satellite Feature
+Porter,-10.1829,-56.1468,51.46,AA,Crater
+Timiryazev S,-149.5072,-5.629,51.44,SF,Satellite Feature
+Anuchin Q,98.766,-50.8198,51.43,SF,Satellite Feature
+Haworth,-5.17,-87.45,51.42,AA,Crater
+Hommel C,29.8153,-54.9083,51.41,SF,Satellite Feature
+Buch,17.6786,-38.899,51.31,AA,Crater
+Regnault,-87.8805,54.0438,51.31,AA,Crater
+Reaumur,0.73,-2.45,51.25,AA,Crater
+Lauritsen,96.309,-27.5443,51.24,AA,Crater
+Anaximenes G,-40.5021,73.7521,51.17,SF,Satellite Feature
+Meggers,122.9411,24.3006,51.16,AA,Crater
+Krafft,-72.7216,16.5576,51.15,AA,Crater
+Blazhko,-147.8634,31.3685,51.11,AA,Crater
+Neison,25.0233,68.2055,51.03,AA,Crater
+Firsov,112.6973,4.2043,51.0,AA,Crater
+Douglass,-122.7214,35.4985,50.95,AA,Crater
+Nobel,-101.3895,14.733,50.87,AA,Crater
+Stromgren A,-131.8223,-17.926,50.82,SF,Satellite Feature
+Borman,-148.2516,-39.0627,50.72,AA,Crater
+Beaumont,28.8229,-18.0807,50.69,AA,Crater
+Zernike,168.4018,18.3379,50.68,AA,Crater
+Apollonius,60.9648,4.5053,50.66,AA,Crater
+Brunner,90.9126,-9.8574,50.66,AA,Crater
+Moulton H,100.6388,-61.1576,50.65,SF,Satellite Feature
+Saha N,101.8883,-4.2295,50.65,SF,Satellite Feature
+Titius Q,99.0047,-27.9517,50.64,SF,Satellite Feature
+Biela Z,57.0042,-53.8956,50.63,SF,Satellite Feature
+Lacus Luxuriae,175.5042,19.4083,50.61,LC,Lacus
+Lavoisier E,-80.3926,40.8838,50.56,SF,Satellite Feature
+Nagaoka,154.0477,19.5066,50.54,AA,Crater
+Nusl Y,166.8137,34.1676,50.5,SF,Satellite Feature
+Einstein A,-88.2496,16.6923,50.48,SF,Satellite Feature
+Chacornac,31.6669,29.884,50.44,AA,Crater
+Purkyne,94.8606,-1.5355,50.29,AA,Crater
+Belyaev Q,139.7154,20.6529,50.29,SF,Satellite Feature
+Boss,88.6799,45.748,50.2,AA,Crater
+McKellar,-170.8618,-15.7181,50.16,AA,Crater
+Simpelius B,10.0967,-75.1704,50.16,SF,Satellite Feature
+Rupes Toscanelli,-47.5346,26.9708,50.14,RU,Rupes
+Leuschner,-109.0508,1.6657,50.14,AA,Crater
+Pavlov P,139.8576,-33.8437,50.1,SF,Satellite Feature
+Rimae Maupertuis,-22.821,51.2372,50.0,RI,Rima
+Promontorium Laplace,-25.5077,46.8449,50.0,PR,Promontorium
+Promontorium Heraclides,-34.0972,40.5986,50.0,PR,Promontorium
+Helmholtz F,60.5483,-64.4603,50.0,SF,Satellite Feature
+Hevesy,149.1544,83.085,49.99,AA,Crater
+Rutherfurd,-12.2468,-61.1458,49.98,AA,Crater
+Mohorovicic,-164.8317,-18.7305,49.97,AA,Crater
+Curie G,94.836,-23.6367,49.95,SF,Satellite Feature
+Saha J,105.6176,-4.0218,49.93,SF,Satellite Feature
+Mouchez A,-30.3655,80.8919,49.9,SF,Satellite Feature
+Playfair,8.4452,-23.5604,49.88,AA,Crater
+Pasteur Y,103.9084,-8.2458,49.85,SF,Satellite Feature
+Rowland J,-155.841,52.7239,49.85,SF,Satellite Feature
+Krylov,-166.1129,35.2638,49.83,AA,Crater
+Parenago W,-110.1542,27.7685,49.8,SF,Satellite Feature
+Wexler U,82.4274,-68.2792,49.77,SF,Satellite Feature
+Rima Flammarion,-4.6732,-2.3842,49.75,RI,Rima
+Schjellerup R,151.5032,68.6105,49.75,SF,Satellite Feature
+Al Khwarizmi H,109.7739,5.8476,49.72,SF,Satellite Feature
+Lebedinskiy P,-165.6426,5.7492,49.7,SF,Satellite Feature
+Dugan,103.1059,64.1213,49.65,AA,Crater
+Dyson B,-118.2722,63.3259,49.64,SF,Satellite Feature
+Cabannes Q,-174.8736,-63.5004,49.63,SF,Satellite Feature
+Meton F,14.0271,72.0092,49.61,SF,Satellite Feature
+Cardanus,-72.4983,13.2716,49.57,AA,Crater
+Eichstadt,-78.4182,-22.6281,49.57,AA,Crater
+Oberth,154.838,62.4926,49.52,AA,Crater
+Pallas,-1.6533,5.4764,49.51,AA,Crater
+Voskresenskiy,-88.1201,27.9059,49.37,AA,Crater
+Larmor Z,-179.5499,33.5809,49.37,SF,Satellite Feature
+Klaproth H,-33.161,-69.2336,49.33,SF,Satellite Feature
+Milankovic E,-177.4852,77.5679,49.3,SF,Satellite Feature
+Szilard H,108.226,32.65,49.25,SF,Satellite Feature
+Neander,39.885,-31.3527,49.22,AA,Crater
+Cleostratus F,-80.5753,61.5299,49.22,SF,Satellite Feature
+Brianchon A,-87.2864,76.8061,49.2,SF,Satellite Feature
+Schubert X,76.7504,0.3098,49.18,SF,Satellite Feature
+Fitzgerald W,-173.9911,28.5012,49.17,SF,Satellite Feature
+Galois L,-151.9,-15.0672,49.15,SF,Satellite Feature
+Mariotte Z,-139.699,-22.8549,49.15,SF,Satellite Feature
+Roberts N,-175.9071,68.3892,49.15,SF,Satellite Feature
+Riedel,-140.0474,-48.8881,49.14,AA,Crater
+Plaskett V,120.8611,82.1689,49.05,SF,Satellite Feature
+Lacus Oblivionis,-168.5242,-20.3881,49.01,LC,Lacus
+Millikan R,117.8354,45.7523,48.99,SF,Satellite Feature
+Champollion,175.0292,37.3917,48.97,AA,Crater
+Mobius,101.1308,15.6323,48.96,AA,Crater
+Love G,131.7226,-6.7425,48.93,SF,Satellite Feature
+Hertzsprung S,-133.4033,0.4489,48.9,SF,Satellite Feature
+Hirayama Y,93.2407,-4.5381,48.89,SF,Satellite Feature
+Evdokimov,-153.0427,34.5738,48.88,AA,Crater
+Perel man,106.0122,-24.0522,48.87,AA,Crater
+Edison T,97.2448,24.7205,48.82,SF,Satellite Feature
+Simpelius C,5.3825,-72.6409,48.79,SF,Satellite Feature
+Lacroix G,-59.2492,-36.6164,48.77,SF,Satellite Feature
+Opelt,-17.6401,-16.3155,48.73,AA,Crater
+Hilbert E,112.2872,-16.5863,48.73,SF,Satellite Feature
+Gernsback H,103.1705,-38.4115,48.69,SF,Satellite Feature
+Kapteyn,70.5944,-10.7896,48.65,AA,Crater
+Breislak,18.3096,-48.3075,48.64,AA,Crater
+Stormer C,150.8313,58.1775,48.64,SF,Satellite Feature
+Desargues B,-65.3489,70.6727,48.61,SF,Satellite Feature
+Cysatus E,-1.2937,-66.6168,48.59,SF,Satellite Feature
+Niepce F,-114.2748,72.1317,48.55,SF,Satellite Feature
+Riemann J,89.7939,37.4158,48.54,SF,Satellite Feature
+Berzelius,50.9548,36.5518,48.53,AA,Crater
+Bayer,-35.1447,-51.6207,48.51,AA,Crater
+Shaler,-85.2705,-32.8919,48.47,AA,Crater
+Sirsalis A,-61.4026,-12.6657,48.46,SF,Satellite Feature
+Mitra J,-153.0638,15.9934,48.44,SF,Satellite Feature
+Condorcet P,70.2905,8.7625,48.4,SF,Satellite Feature
+Catena Timocharis,-13.206,29.0949,48.37,CA,Catena
+Manilius E,6.3488,18.3768,48.37,SF,Satellite Feature
+Hertzsprung D,-126.1957,3.4314,48.29,SF,Satellite Feature
+Rosenberger A,47.1657,-53.6494,48.27,SF,Satellite Feature
+Crookes,-165.1024,-10.3961,48.25,AA,Crater
+Street M,-14.577,-47.819,48.19,SF,Satellite Feature
+Goddard C,85.2053,16.8122,48.19,SF,Satellite Feature
+Bjerknes,113.6885,-38.4952,48.18,AA,Crater
+Dobrovol skiy D,130.6302,-12.4404,48.18,SF,Satellite Feature
+Gylden,0.2323,-5.3737,48.15,AA,Crater
+Capella,34.9164,-7.6476,48.13,AA,Crater
+Shirakatsi,128.559,-12.1836,48.13,AA,Crater
+Dubyago,69.949,4.3831,48.12,AA,Crater
+Crocco R,147.7816,-47.8566,48.1,SF,Satellite Feature
+Sisakyan D,111.1727,41.8875,48.1,SF,Satellite Feature
+Paraskevopoulos Y,-150.8849,52.9465,48.09,SF,Satellite Feature
+Mee H,-39.6168,-44.2143,48.05,SF,Satellite Feature
+Lacus Hiemalis,13.9744,15.008,48.04,LC,Lacus
+Rydberg,-96.427,-46.431,48.03,AA,Crater
+Evdokimov G,-150.6497,33.7094,48.02,SF,Satellite Feature
+Glaisher W,47.6421,12.5522,48.01,SF,Satellite Feature
+Curie C,94.3459,-21.236,47.98,SF,Satellite Feature
+Van der Waals K,122.8174,-46.275,47.96,SF,Satellite Feature
+Cabannes M,-170.2068,-64.3202,47.91,SF,Satellite Feature
+Clavius M,-11.6334,-54.7642,47.89,SF,Satellite Feature
+Obruchev M,162.3834,-40.3521,47.89,SF,Satellite Feature
+Pikel ner Y,123.9224,-47.7456,47.83,SF,Satellite Feature
+Paneth A,-93.8903,64.8627,47.82,SF,Satellite Feature
+Cysatus,-6.3382,-66.2082,47.77,AA,Crater
+Almanon,15.1351,-16.845,47.76,AA,Crater
+Dorsum Niggli,-52.2779,29.0056,47.75,DO,Dorsum
+Descartes,15.6667,-11.7428,47.73,AA,Crater
+Ventris C,158.7011,-3.0144,47.71,SF,Satellite Feature
+Petzval C,-107.5745,-60.1907,47.7,SF,Satellite Feature
+Zollner,18.8993,-7.9668,47.69,AA,Crater
+Proctor,-5.044,-46.4292,47.64,AA,Crater
+Reimarus,60.4213,-47.6917,47.62,AA,Crater
+Holden,62.5297,-19.1873,47.6,AA,Crater
+Razumov C,-112.8063,40.4989,47.58,SF,Satellite Feature
+Seneca,79.8062,26.7111,47.57,AA,Crater
+Henderson G,155.7019,3.6964,47.57,SF,Satellite Feature
+Ingalls G,-150.512,25.6491,47.56,SF,Satellite Feature
+Azophi,12.6958,-22.193,47.54,AA,Crater
+Stoney,-156.3785,-55.5755,47.51,AA,Crater
+Jansky F,92.3209,8.9352,47.49,SF,Satellite Feature
+Main,10.4085,80.8694,47.43,AA,Crater
+Van Gent P,159.361,12.4088,47.42,SF,Satellite Feature
+Tsinger  Zinger  W,174.1545,57.5713,47.35,SF,Satellite Feature
+Thomson J,169.8039,-36.1538,47.33,SF,Satellite Feature
+Boyle Z,177.6676,-51.4873,47.31,SF,Satellite Feature
+Bernoulli,60.6124,34.9295,47.3,AA,Crater
+Damoiseau A,-62.5943,-6.3571,47.29,SF,Satellite Feature
+Parry,-15.7794,-7.8834,47.28,AA,Crater
+Maginus C,-9.5014,-51.7507,47.27,SF,Satellite Feature
+Evershed S,-162.8383,34.5039,47.24,SF,Satellite Feature
+Dirichlet,-152.052,10.58,47.24,AA,Crater
+Gernsback,99.5261,-36.5261,47.2,AA,Crater
+Becvar J,126.8004,-3.8356,47.16,SF,Satellite Feature
+Siedentopf H,136.9214,20.8753,47.14,SF,Satellite Feature
+Hilbert G,114.1959,-18.7526,47.11,SF,Satellite Feature
+Levi Civita S,138.7123,-24.2031,47.05,SF,Satellite Feature
+McNally,-127.6515,22.4959,47.03,AA,Crater
+Bel kovich K,93.6116,63.6315,47.03,SF,Satellite Feature
+Lodygin F,-143.4685,-17.7481,46.98,SF,Satellite Feature
+Quetelet T,-137.9904,42.5207,46.98,SF,Satellite Feature
+van t Hoff N,-132.8754,57.616,46.96,SF,Satellite Feature
+Stebbins C,-134.0129,67.3575,46.92,SF,Satellite Feature
+Rost,-33.8434,-56.4237,46.85,AA,Crater
+Kulik J,-151.7378,40.3701,46.84,SF,Satellite Feature
+Vasco da Gama C,-85.0665,11.4825,46.83,SF,Satellite Feature
+Rimae Atlas,44.4177,46.819,46.8,RI,Rima
+Catharina P,23.3213,-17.2844,46.8,SF,Satellite Feature
+De Moraes T,139.2214,49.1261,46.79,SF,Satellite Feature
+Olcott M,117.5564,17.8757,46.72,SF,Satellite Feature
+Evershed C,-156.8277,37.7291,46.7,SF,Satellite Feature
+Rosenberger C,42.1994,-52.2809,46.67,SF,Satellite Feature
+Balboa A,-82.0201,17.417,46.66,SF,Satellite Feature
+Rimae de Gasparis,-50.3034,-24.9874,46.65,RI,Rima
+G  Bond C,34.7524,28.2857,46.65,SF,Satellite Feature
+Rosenberger D,43.0413,-57.5997,46.58,SF,Satellite Feature
+Shi Shen,104.1348,75.7847,46.52,AA,Crater
+Heymans,-144.9393,74.7553,46.45,AA,Crater
+Krusenstern,5.7578,-26.3,46.44,AA,Crater
+Boguslawsky K,50.3533,-73.4663,46.43,SF,Satellite Feature
+Van Maanen,128.1776,36.0319,46.42,AA,Crater
+Campanus,-27.8979,-28.0426,46.41,AA,Crater
+Schuster Q,143.4147,0.9052,46.38,SF,Satellite Feature
+Mercator,-26.1104,-29.2535,46.32,AA,Crater
+Dewar,165.6226,-2.6123,46.31,AA,Crater
+Foster S,-143.7525,22.6887,46.27,SF,Satellite Feature
+Adams D,71.4504,-32.4074,46.26,SF,Satellite Feature
+Ellerman,-120.3931,-25.4384,46.21,AA,Crater
+Donner T,94.7737,-31.1473,46.21,SF,Satellite Feature
+van Rhijn,146.3678,52.4668,46.16,AA,Crater
+Ginzel H,100.0187,12.4346,46.16,SF,Satellite Feature
+Prinz,-44.1415,25.4878,46.13,AA,Crater
+McMath J,-163.8317,14.5869,46.09,SF,Satellite Feature
+Reiner R,-55.6866,3.6811,46.08,SF,Satellite Feature
+Phocylides C,-52.7386,-50.9518,46.04,SF,Satellite Feature
+Walker W,-163.9769,-24.4745,46.01,SF,Satellite Feature
+Krasovskiy H,-171.5911,2.6189,45.99,SF,Satellite Feature
+Newton B,-16.7199,-81.4541,45.98,SF,Satellite Feature
+Byrgius S,-61.774,-26.0622,45.94,SF,Satellite Feature
+Cruger,-66.9602,-16.6769,45.94,AA,Crater
+Engel gardt  Engelhardt  C,-157.3724,9.3742,45.93,SF,Satellite Feature
+Garavito Q,153.9265,-49.3732,45.93,SF,Satellite Feature
+Charlier Z,-131.7554,39.1128,45.92,SF,Satellite Feature
+Longomontanus B,-20.9153,-52.9328,45.89,SF,Satellite Feature
+Chauvenet C,138.1759,-10.4781,45.87,SF,Satellite Feature
+Vil ev,144.3924,-5.7561,45.83,AA,Crater
+Daguerre,33.6135,-11.9067,45.79,AA,Crater
+Henyey U,-153.5991,13.6043,45.72,SF,Satellite Feature
+Deluc,-2.9754,-55.0165,45.69,AA,Crater
+Repsold B,-75.9248,53.0943,45.67,SF,Satellite Feature

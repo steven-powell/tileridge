@@ -561,6 +561,132 @@ follows from the camera alone - `height/2 * tan(asin(radius / (distance + radius
 tan(fov/2)` - and the drawn disc matches it to a pixel, 186 against 186.1. Forcing the Vulkan
 blend to 0 then moves 94.11% of the pixels.
 
+## Another planet is a scalar, not a second map space
+
+`MapBody` is a name and a radius, and `engine.Body` is the whole of what makes the map be of
+somewhere other than the earth. The thing that makes that possible is a decision: **map space is
+the same size for every body.** A Web Mercator world is 2 pi R across whatever R is, so scaling
+the map per body would move every resolution, every zoom band and the globe's own radius together
+and nothing on screen would differ - the Moon would be a differently painted earth. Fixed instead,
+a smaller world is the same globe with more of its own metres wrapped onto it, and what a body
+changes is the single conversion between map units and real metres: `MapBody.UnitScale`, which is
+`R_earth / R_body` and reaches everything through `MercatorElevation.UnitsPerMetre(y, scale)`.
+
+**The engine and the camera go through `Camera.UnitsPerMetreAt(y)`**, so no conversion in the
+frame path can be left behind on the earth when the camera moves. The scale is `1` on the earth
+and the default parameter makes every untouched call read exactly as it did.
+
+**Shapes and markers carry the scale too**, because those are how an application draws its own
+things and a planetarium will. `ShapeLayer.Rebuild`, `ShapeHitTest.At`/`AllAt`/`Hits`,
+`MapShape.OutlinePoints` and `MarkerLayer.GroundUnits` each take a `unitScale` that defaults to
+1, and the engine passes `Body.UnitScale` at every one of its own call sites. Left out, a circle
+of a given radius in metres came out 1.88 times too small on Mars with nothing to warn you.
+
+**What is still in earth metres, and why.** The city layers - `BuildingTileLayer`, `CityScene`,
+`RoadMesh`, `StreetTraffic`, `WaterMesh` - are deliberate: they come from OpenStreetMap vector
+tiles, which exist for one planet, and `PlanetView.Show` turns all of them off. `CameraView` and
+`CameraSimulation` are a genuine gap: a pose saved on Mars round-trips its resolution correctly
+but reports `MetresPerPixel` in earth metres. Neither has a body in scope, so fixing them means
+carrying one into the pose.
+
+**There are two radii and mixing them is the fault to watch for.** Mercator's R is the earth's on
+every body, because the projection is defined that way - `GlobeYr`, `GlobeInvR`, the northing
+limit and `LatitudeDegrees` all keep it. The *sphere* is the body's. Three places had to change
+together: the `GlobeRadius` frame uniform, `TryScreenToGlobe`'s ray target and
+`GetGlobeCapPolygon`'s half-angle. `R_body * unitsPerMetre` comes out at exactly the earth's
+radius in map units on every world, which is the point; `R_earth * unitsPerMetre` is 1.88 times
+too wide on Mars and draws a globe the camera cannot be pulled far enough back to see. **No unit
+test can see that one** - it lives in a frame uniform - so the check for it is in Shoot: the same
+camera and imagery with `engine.Body` set to a body half the size must draw a disc of the same
+width.
+
+
+### Two ways to draw a planet, and which is which
+
+`PlanetView` puts a body in the tile pyramid: one world, zoomable, the globe warp, the whole
+engine. `BodyTexture` builds one equirectangular image and a unit sphere instead: several bodies
+at once, a few hundred pixels each, no pyramid and no cache - which is what a planetarium drawing
+a planet and its moons actually wants, and incidentally has **no hole at the poles**, because an
+equirectangular image covers them. A gas giant needs no catalogue entry at all through that path;
+it is a single picture.
+
+`BodyTexture.UnitSphere` **repeats the seam rather than wrapping it**: the last column of
+vertices is the first again with `u = 1`. A single wrapped column puts the whole map into the one
+strip of triangles between `u = 1` and `u = 0`, as a thin bright line - and it is invisible in a
+still of the other side.
+
+**Cap a label list on what is on screen, not before.** `PlanetaryNames.Worth` returns largest
+first and takes no limit by default, because the caller is the only thing that knows what is
+visible. Capping inside it took the 28 largest in the band *anywhere on the body*, and on a close
+view every one of those is over the horizon - so the frame came back with no names at all and the
+table looked empty when it had hundreds of candidates. Raising the table size "fixed" nothing,
+which is how a limit in the wrong place hides itself.
+
+### Which way a body faces is an input, and the sign of it is the whole risk
+
+`BodyView.Face` takes the sub-observer longitude and latitude and the pole's position angle, and
+is three assignments: on a globe the view centre *is* the point facing the camera. The third is
+`Bearing = -PolePositionAngle`, and the negation is not a slip - `Bearing` turns the **map**
+clockwise where a position angle is measured anticlockwise from north on the **sky**, so the two
+conventions run opposite ways. Either sign draws a plausible planet, which is why
+`APositionAngleOfNinetyTurnsTheWholeBodyAnticlockwise` puts Mare Crisium on the screen and says
+which side of the middle it has to be on; it was watched failing with the negation removed.
+
+The IAU rotation elements are deliberately *not* implemented here. They are published per body,
+change with every report, and whatever already knows where the planets are knows these too -
+two programs each computing them is two chances to disagree quietly.
+
+**Terrain is off on other worlds, and that is a data limit rather than a choice.** Trek's
+elevation layers (`LRO_LOLA_DEM_Global_128ppd_v04` and the rest) are **8-bit greyscale renderings
+with no documented minimum or maximum** - the WMTS capabilities carry no range, and nothing else
+in the service does either. Wiring one into the terrain means inventing the two ends, which gives
+relief that looks right and is wrong by an unknown factor. They are offered as imagery instead.
+
+### Planetary tiles are equirectangular, and that is a tile source rather than a projection
+
+NASA's Solar System Treks and the USGS planetary services publish simple cylindrical: linear in
+longitude *and* in latitude, **two tiles across and one down at level zero**, each 180 degrees
+square, 256 pixels, and the RESTful WMTS path is `{z}/{y}/{x}` - **row before column**, the
+opposite way round from the XYZ tiles everything else here speaks.
+
+`EquirectangularSource` resamples that into the Mercator pyramid. Both grids are cylindrical and
+share their columns exactly, so the whole of the difference is which source row an output row
+comes from - which is why this is a tile source and not a change to the engine. The alternative,
+a second map space linear in latitude, would have touched the warp, the camera, the selection and
+three backends.
+
+Four things about the services, each of which fails silently:
+
+- **The image format differs per layer** - JPEG for most photographic mosaics, PNG for others -
+  and the wrong one is a 404 the loader records as a permanently absent tile.
+- **A request outside a layer's grid answers 200 with a blank tile**, not 404. A maximum level
+  taken from anywhere but that layer's own `WMTSCapabilities.xml` shows up as black ground.
+- **The gazetteer publishes longitude 0 to 360 east.** Left as it comes every feature past the
+  antimeridian lands on the far side of the world and still looks like a label.
+- **The level is chosen from the output tile's latitude span, not from its level.** Mercator and
+  equirectangular disagree by sec(lat), so matching levels reads the equator too coarsely and the
+  high latitudes too finely. `MercatorLevelFor` is `sourceMax + 1`: a source tile is 180 degrees
+  across and a Mercator one 360, so the two match one level apart.
+
+**The reprojection must be checked against a ruler, not a photograph.** A mirrored Mars is a
+perfectly plausible Mars. `ReprojectionTests` feeds it a source that paints its own longitude and
+latitude into every pixel, so an output pixel can be read back and compared with the projection
+directly; both axes are then flipped on purpose and the checks must go red. They were watched
+doing so. The live confirmation is independent but weaker, and worth labelling as such: six
+landmarks from the IAU gazetteer were used to predict their own pixel in a stitched level-2 sheet
+and the imagery was then compared **by eye** - Hellas Planitia predicted at 712 px of 1024 and
+read as the bright oval at about 710. Nothing measured that; the measured check is the ruler.
+
+`EquirectangularSource` **fetches its source tiles before the pixel loop**. The first version
+awaited per pixel - 65,536 awaits and dictionary lookups for one tile - where the set actually
+involved is two or three each way. `OneOutputTileAsksForOnlyAHandfulOfSourceTiles` is what stops
+that coming back.
+
+**`RawTile` is the shared transport for pixels that were never an image.** It was private to
+`GridFieldSource`; the reprojection needs the same thing, and `ImageTileDecoder.Decode` now
+recognises the mark, so a raw tile works in the basemap slot as well as the data slot - and one
+reprojection can be stacked on another.
+
 ## The demos' panel
 
 One scrolling column of open groups, with a Presets box at the top. It was a settings window
