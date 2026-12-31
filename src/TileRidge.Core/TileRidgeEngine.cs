@@ -783,9 +783,10 @@ public sealed class TileRidgeEngine : IDisposable
     /// Supplies elevation and switches the ground from a plane to a displaced mesh.
     /// Imagery is never held back for elevation: tiles draw flat until their heights arrive.
     /// </summary>
-    public void SetTerrainSource(ITileByteSource source)
+    public void SetTerrainSource(
+        ITileByteSource source, Func<TileKey, byte[], Terrain.HeightTile?>? decoder = null)
     {
-        _terrainProvider.SetSource(source);
+        _terrainProvider.SetSource(source, decoder);
         TerrainOptions.Enabled = true;
         _heightClearPending = true;
         InvalidateRequested?.Invoke();

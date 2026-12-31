@@ -63,12 +63,18 @@ public sealed class TerrainProvider : IDisposable
     public int InFlight => _loader?.InFlightCount ?? 0;
     public bool HasSource => _source is not null;
 
-    public void SetSource(ITileByteSource source)
+    /// <param name="source">Where the elevation tiles come from.</param>
+    /// <param name="decoder">
+    /// How to turn those bytes into heights, or null for Terrarium, which is what every earth
+    /// source here serves. Planetary services encode elevation differently - and mostly worse -
+    /// so the decoder travels with the source rather than being assumed from it.
+    /// </param>
+    public void SetSource(ITileByteSource source, Func<TileKey, byte[], HeightTile?>? decoder = null)
     {
         var old = _loader;
         _source = source;
         _schema = source.Schema;
-        _loader = new TileLoader<HeightTile>(source, TerrainSource.Decoder());
+        _loader = new TileLoader<HeightTile>(source, decoder ?? TerrainSource.Decoder());
         _loader.TileReady += OnTileReady;
 
         if (old is not null) { old.TileReady -= OnTileReady; old.Dispose(); }

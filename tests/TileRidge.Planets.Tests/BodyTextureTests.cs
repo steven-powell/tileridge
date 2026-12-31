@@ -88,18 +88,81 @@ public class BodyTextureTests
     [InlineData(100, 0)]
     [InlineData(512, 1)]
     [InlineData(1200, 3)]
-    [InlineData(100000, 7)]      // past what Mars publishes: clamped
+    [InlineData(100000, 4)]      // past DeepestLevel: clamped, or the array overflows an int
     public void TheLevelFollowsHowBigTheBodyWillBeOnScreen(double diameterPixels, int expected)
         => Assert.Equal(expected, BodyTexture.LevelFor(PlanetaryBodies.Mars, diameterPixels));
 
     [Fact]
-    public void TheLevelNeverGoesPastWhatTheServicePublished()
+    public void TheLevelNeverGoesPastWhatTheServicePublishedNorPastWhatWillFitInMemory()
     {
-        // Io stops at 4, and asking for level 7 gets blank tiles with a 200 beside them.
         foreach (var body in PlanetaryBodies.All)
-            Assert.InRange(BodyTexture.LevelFor(body, 1e6), 0, body.Default.MaxLevel);
+        {
+            var level = BodyTexture.LevelFor(body, 1e6);
+            // Io stops at 4, and asking for level 7 gets blank tiles with a 200 beside them.
+            Assert.InRange(level, 0, body.Default.MaxLevel);
+            // Venus publishes level 10. Building that is 68 terabytes, and the int that sizes
+            // the array overflows at level 6 - long before anything else complains.
+            Assert.InRange(level, 0, BodyTexture.DeepestLevel);
+            var width = (2 << level) * 256L;
+            var height = (1 << level) * 256L;
+            Assert.InRange(width * height * 4, 0, int.MaxValue);
+        }
     }
 
     private static (double X, double Y, double Z) At(float[] positions, int i)
         => (positions[i * 3], positions[i * 3 + 1], positions[i * 3 + 2]);
+}
+
+/// <summary>
+/// That an 8-bit elevation layer reads as the heights the caller said it stood for.
+///
+/// <para>The range has to come from outside, because the services do not publish one - so the
+/// one thing worth pinning is that whatever is handed in is what comes out, at both ends and in
+/// the middle. A decoder that silently halved the span would give relief that still looked like
+/// relief.</para>
+/// </summary>
+public class PlanetaryTerrainTests
+{
+    private static byte[] GreyPng(params byte[] values)
+    {
+        // A 1-pixel-tall greyscale PNG, written by hand so the test depends on no fixture.
+        using var surface = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(values.Length, 1));
+        for (var x = 0; x < values.Length; x++)
+            surface.Canvas.DrawPoint(x + 0.5f, 0.5f,
+                new SkiaSharp.SKColor(values[x], values[x], values[x], 255));
+        using var image = surface.Snapshot();
+        using var data = image.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+        return data.ToArray();
+    }
+
+    [Fact]
+    public void GreyZeroIsTheFloorAndGreyTwoFiftyFiveIsTheCeiling()
+    {
+        var decode = PlanetaryTerrain.GreyscaleDecoder(-9100, 10800);
+        var tile = decode(new TileRidge.Tiles.TileKey(0, 0, 0), GreyPng(0, 128, 255));
+        Assert.NotNull(tile);
+        Assert.Equal(-9100f, tile!.Heights[0], 0);
+        Assert.Equal(10800f, tile.Heights[2], 0);
+        // And the middle is the middle, which is what a halved span would fail.
+        Assert.Equal(-9100 + 128 / 255.0 * 19900, tile.Heights[1], 0);
+    }
+
+    [Fact]
+    public void ARangeThatIsNotARangeIsRefusedRatherThanDrawnFlat()
+    {
+        Assert.Throws<ArgumentException>(() => PlanetaryTerrain.GreyscaleDecoder(100, 100));
+        Assert.Throws<ArgumentException>(() => PlanetaryTerrain.GreyscaleDecoder(500, 100));
+        Assert.Throws<ArgumentException>(() => PlanetaryTerrain.GreyscaleDecoder(double.NaN, 100));
+    }
+
+    [Fact]
+    public void TheEarthsOwnTerrainIsUntouched()
+    {
+        // The decoder is optional and defaults to Terrarium, so nothing that did not ask for one
+        // behaves any differently.
+        var engine = new TileRidgeEngine();
+        engine.SetTerrainSource(TileRidge.Terrain.TerrainSource.AwsTerrarium());
+        Assert.True(engine.TerrainOptions.Enabled);
+        Assert.True(engine.Terrain.HasSource);
+    }
 }

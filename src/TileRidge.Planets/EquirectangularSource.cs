@@ -170,6 +170,8 @@ public sealed class EquirectangularSource : ITileByteSource, IDisposable
             }
         }
 
+        // Any one of these throwing takes the whole tile with it, which is right: half a tile
+        // cached is worse than none, because the half that is missing is baked in black.
         var fetched = new Dictionary<(int X, int Y), SourceTile?>(needed.Count);
         var jobs = needed.Select(async k => (k, await TileAsync(sourceLevel, k.X, k.Y, cancellationToken).ConfigureAwait(false)));
         foreach (var (k, tile) in await Task.WhenAll(jobs).ConfigureAwait(false)) fetched[k] = tile;
@@ -262,8 +264,12 @@ public sealed class EquirectangularSource : ITileByteSource, IDisposable
             }
         }
         catch (OperationCanceledException) { throw; }
-        catch (HttpRequestException) { return null; }   // transient: do not record it as absent
-        catch (IOException) { return null; }
+        // Transient failures are NOT caught, and that is the point. Swallowing one here gives a
+        // tile with a black rectangle in it, which the loader then caches as though it were the
+        // ground - a network hiccup becoming a permanent hole in the planet. Letting it out
+        // leaves the tile missing, which is the state the loader already knows how to retry.
+        // Only a genuine null from the source below is cached, and that means the service said
+        // 404: there is nothing there.
 
         lock (_gate)
         {

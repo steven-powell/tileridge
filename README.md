@@ -987,10 +987,21 @@ Web Mercator cannot reach a pole, so about five degrees at each end is painted
 `Globe.CapColour` rather than drawn - the same hole it leaves on the earth, more noticeable where
 the cap is the most recognisable thing on the body. Each body carries a colour to suit.
 
-Terrain is off on other worlds. Trek's elevation layers are 8-bit renderings with no documented
-range, so they are offered as imagery - the Moon's "LOLA relief" - rather than wired into the
-terrain, which would mean inventing a minimum and maximum and getting plausible-looking relief
-that is wrong by an unknown factor.
+**Relief** works, and you supply the scale. The underlying products are real - Trek's catalogue
+gives the lunar LOLA DEM as a single 2.2 GB `Float32` raster - but the *tile* service serves an
+8-bit rendering of it and nothing says what grey 0 and grey 255 mean. The shape is there (102
+distinct values in one 256-pixel tile, a continuous ramp rather than a shaded picture); only the
+two ends are missing, and inventing them gives convincing relief that is wrong by an unknown
+factor. So they come from you:
+
+```csharp
+PlanetView.Show(engine, PlanetaryBodies.Moon);
+PlanetaryTerrain.Show(engine, PlanetaryBodies.Moon, PlanetaryBodies.Moon.Layers[1],
+                      minMetres: -9100, maxMetres: 10800);   // from the product's own description
+```
+
+Eight bits over that range is about 78 m a step, so expect terracing on a gentle slope. It is
+approximate relief, not a survey. `PlanetView.Show` leaves terrain off until you ask.
 
 ### Several bodies at once
 

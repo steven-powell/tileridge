@@ -23,14 +23,63 @@ namespace TileRidge.Planets;
 /// </summary>
 public static class BodyTexture
 {
+    /// <summary>
+    /// The deepest level this will build, whatever a layer publishes.
+    ///
+    /// <para>Level 4 is 8,192 by 4,096 - 134 MB of RGBA and 512 tiles - and each level after it
+    /// is four times both. Level 6 overflows the <c>int</c> that sizes the array before it
+    /// overflows anything else, so the limit has to be here rather than left to the catalogue:
+    /// Venus publishes level 10, which would be 68 terabytes.</para>
+    ///
+    /// <para>It is not a real restriction. A body wants about twice its drawn width in texture,
+    /// and level 4 covers a sphere four thousand pixels across - larger than any screen a
+    /// planetarium draws a moon on.</para>
+    /// </summary>
+    public const int DeepestLevel = 4;
+
     /// <summary>A whole body unrolled: RGBA8, rows from the north pole down, columns from 180 west.</summary>
     /// <param name="Pixels">Row-major RGBA8, <c>Width * Height * 4</c> bytes.</param>
     /// <param name="Width">Pixels across, always twice <see cref="Height"/>.</param>
     /// <param name="Height">Pixels from pole to pole.</param>
-    /// <param name="Level">Which level of the service it was built from.</param>
+    /// <param name="Level">Which level of the service it was built from, or -1 for an image supplied directly.</param>
     /// <param name="Attribution">Who to credit for the imagery.</param>
-    public readonly record struct Unrolled(byte[] Pixels, int Width, int Height, int Level, string Attribution)
+    /// <param name="MissingTiles">
+    /// How many of the tiles it was built from never arrived. <b>Check this.</b> Each one is a
+    /// transparent square in an otherwise plausible planet, and a texture that is 3% holes still
+    /// looks like a texture - which is how a bad network turns into a permanent artefact nobody
+    /// traces back.
+    /// </param>
+    public readonly record struct Unrolled(
+        byte[] Pixels, int Width, int Height, int Level, string Attribution, int MissingTiles = 0)
     {
+        /// <summary>Whether every tile arrived.</summary>
+        public bool Complete => MissingTiles == 0;
+
+        /// <summary>
+        /// An image somebody already has, in the same convention: rows from the north pole down,
+        /// columns from 180 west, twice as wide as it is tall.
+        ///
+        /// <para>This is how a gas giant gets drawn. Jupiter and Saturn have no surface to map
+        /// and no tile service publishes them, but a cloud-top picture is exactly this shape -
+        /// so one goes on a sphere with no catalogue entry and no network at all.</para>
+        /// </summary>
+        /// <exception cref="ArgumentException">If the image is not twice as wide as it is tall.</exception>
+        public static Unrolled FromImage(byte[] imageBytes, string attribution)
+        {
+            ArgumentNullException.ThrowIfNull(imageBytes);
+            var (pixels, width, height) = TileRidge.Tiles.ImageTileDecoder.DecodeToRgba(imageBytes);
+            if (pixels is null || width <= 0 || height <= 0)
+                throw new ArgumentException("Not an image this can decode.", nameof(imageBytes));
+            // Checked rather than trusted: an image that is not 2:1 wraps onto the sphere with
+            // the poles in the wrong place, which reads as a planet tilted by an amount nobody
+            // asked for.
+            if (width != height * 2)
+                throw new ArgumentException(
+                    $"An equirectangular image must be twice as wide as it is tall; this is {width}x{height}.",
+                    nameof(imageBytes));
+            return new Unrolled(pixels, width, height, -1, attribution ?? "");
+        }
+
         /// <summary>Longitude and latitude of a pixel's centre, which is what a UV sphere needs.</summary>
         public (double Longitude, double Latitude) At(int x, int y)
             => ((x + 0.5) / Width * 360.0 - 180.0, 90.0 - (y + 0.5) / Height * 180.0);
@@ -63,7 +112,7 @@ public static class BodyTexture
     {
         ArgumentNullException.ThrowIfNull(body);
         var chosen = layer ?? body.Default;
-        level = Math.Clamp(level, 0, chosen.MaxLevel);
+        level = Math.Clamp(level, 0, Math.Min(chosen.MaxLevel, DeepestLevel));
 
         const int tileSize = 256;
         var across = 2 << level;
@@ -75,6 +124,7 @@ public static class BodyTexture
         using var source = new TrekTileSource(body.TrekName, chosen.Layer, chosen.Extension, chosen.MaxLevel, httpClient);
 
         var drew = 0;
+        var missing = 0;
         // A row at a time rather than all at once: level 5 is 2,048 tiles, and firing every
         // request at a public service in one go is neither polite nor faster.
         for (var ty = 0; ty < down; ty++)
@@ -96,7 +146,7 @@ public static class BodyTexture
 
             foreach (var (tx, tile) in await Task.WhenAll(row).ConfigureAwait(false))
             {
-                if (tile is null) continue;
+                if (tile is null) { missing++; continue; }
                 drew++;
                 for (var y = 0; y < tile.Height && y < tileSize; y++)
                 {
@@ -109,7 +159,7 @@ public static class BodyTexture
         }
 
         if (drew == 0) return null;
-        return new Unrolled(pixels, width, height, level, chosen.Attribution);
+        return new Unrolled(pixels, width, height, level, chosen.Attribution, missing);
     }
 
     /// <summary>
@@ -126,7 +176,7 @@ public static class BodyTexture
         if (diameterPixels <= 0) return 0;
         // width = 2^(level+1) * 256, and we want width >= 2 * diameter.
         var wanted = Math.Log2(Math.Max(diameterPixels, 1) / 256.0);
-        return Math.Clamp((int)Math.Ceiling(wanted), 0, chosen.MaxLevel);
+        return Math.Clamp((int)Math.Ceiling(wanted), 0, Math.Min(chosen.MaxLevel, DeepestLevel));
     }
 
     /// <summary>

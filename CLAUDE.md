@@ -636,11 +636,19 @@ The IAU rotation elements are deliberately *not* implemented here. They are publ
 change with every report, and whatever already knows where the planets are knows these too -
 two programs each computing them is two chances to disagree quietly.
 
-**Terrain is off on other worlds, and that is a data limit rather than a choice.** Trek's
-elevation layers (`LRO_LOLA_DEM_Global_128ppd_v04` and the rest) are **8-bit greyscale renderings
-with no documented minimum or maximum** - the WMTS capabilities carry no range, and nothing else
-in the service does either. Wiring one into the terrain means inventing the two ends, which gives
-relief that looks right and is wrong by an unknown factor. They are offered as imagery instead.
+**Planetary relief works, and the scale is the caller's.** Trek's elevation layers are **8-bit
+greyscale renderings with no documented minimum or maximum** - neither the WMTS capabilities nor
+the catalogue record carries one, though the record does say the underlying product is `Float32`
+and 2.2 GB. Decoded, one tile holds 102 distinct values over 256 pixels square, so it is a
+continuous height ramp and not a shaded picture: the shape is usable and only the two ends are
+missing. Inventing them gives relief that looks entirely right and is wrong by a factor nobody
+can spot, so `PlanetaryTerrain.GreyscaleDecoder(min, max)` takes them from whoever is asking.
+`TerrainProvider.SetSource` grew an optional decoder for this; left out it is Terrarium exactly
+as before.
+
+**Twelve bodies is the whole of what Trek publishes**, checked rather than assumed: Callisto,
+Triton, Pluto, Charon, Deimos, Mimas, Tethys, Dione, Rhea and Iapetus all answer "no service",
+and Jupiter and Saturn have no surface to map.
 
 ### Planetary tiles are equirectangular, and that is a tile source rather than a projection
 
