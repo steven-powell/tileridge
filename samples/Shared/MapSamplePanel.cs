@@ -1404,9 +1404,7 @@ public sealed class MapSamplePanel
         ToolTip.SetTip(speedBox, UiText.SunSpeedTip);
         foreach (var sp in speeds) speedBox.Items.Add($"{sp:0}x");
         speedBox.SelectedIndex = 0;
-        var sunNote = Note("Drives the light from the time of day and where on the earth the view "
-                         + "is. On aerial imagery with relief shading off, nothing changes by day "
-                         + "— the difference shows at dawn and dusk, and with shadows on.");
+        var sunNote = Note("Off. The difference shows at dawn and dusk.");
 
         void ApplySun()
         {
@@ -1504,9 +1502,7 @@ public sealed class MapSamplePanel
 
         // ---- ray-traced shadows --------------------------------------------
         panel.Add(Header("Ray-traced shadows"));
-        panel.Add(Note("Vulkan only. Relief shading asks which way the ground faces; "
-                              + "this asks what stands between it and the sun, so a mountain can "
-                              + "shade the valley beyond it. Lower the sun to see it."));
+        panel.Add(Note("Vulkan only. Lower the sun to see it."));
         var shadowLabel = Note("Off");
         var shadowSlider = new Slider { Minimum = 0, Maximum = 1, Value = 0, Width = 180 };
         ToolTip.SetTip(shadowSlider, UiText.ShadowTip);
@@ -1552,9 +1548,7 @@ public sealed class MapSamplePanel
         // ---- trees -----------------------------------------------------------
         panel.Into("Trees");
         panel.Add(Header("Trees"));
-        panel.Add(Note("Planted over the woodland, parks and gardens in the same tiles. "
-                              + "The data has no individual trees, so these come from the areas: "
-                              + "conifers going north, palms in the tropics, bushes on scrub."));
+        panel.Add(Note("Scattered over woodland, parks and gardens from the same tiles."));
         var trees = new CheckBox { Content = "Plant trees", Foreground = Brushes.White };
         ToolTip.SetTip(trees, UiText.TreesTip);
 
@@ -1642,10 +1636,7 @@ public sealed class MapSamplePanel
         // ---- building facades ----------------------------------------------
         panel.Into(UiText.CityTitle);
         panel.Add(Header("Building facades"));
-        panel.Add(Note("Windows, mullions, floor bands and a little grain, worked out "
-                              + "in the shader from where each pixel sits on the wall — no "
-                              + "texture files. Some windows light up after dark. Every "
-                              + "backend draws them."));
+        panel.Add(Note("Windows, mullions and floor bands, worked out in the shader."));
         var facadeLabel = Note("Off");
         var facadeSlider = new Slider { Minimum = 0, Maximum = 1, Value = 0, Width = 180 };
         ToolTip.SetTip(facadeSlider, UiText.FacadeTip);
@@ -1664,9 +1655,7 @@ public sealed class MapSamplePanel
         panel.Add(facadeSlider);
         OwnSlider(facadeSlider, low: 0, medium: 0, high: 1);
 
-        panel.Add(Note("Glass reflects what is around it, and more of it the further round "
-                              + "the wall you are looking — a pane seen face on is mostly "
-                              + "transparent. Needs the facade above, since only glass reflects."));
+        panel.Add(Note("Needs the facade above, since only glass reflects."));
         var reflectLabel = Note("Off");
         var reflectSlider = new Slider { Minimum = 0, Maximum = 1, Value = 0, Width = 180 };
         ToolTip.SetTip(reflectSlider, UiText.ReflectionTip);
@@ -2254,9 +2243,18 @@ public sealed class MapSamplePanel
     private TextBlock? _mapClock;
     private DateTime _noSunriseUntil = DateTime.MinValue;
 
+    /// <summary>
+    /// A line under a control saying what it is doing now.
+    ///
+    /// Short on purpose. These used to run to four lines apiece, which was affordable while
+    /// each group could be shut and is not now the whole column is open: the explanation lives
+    /// in the control's tooltip, where it costs nothing until it is wanted, and what is left
+    /// here is the state.
+    /// </summary>
     private static TextBlock Note(string text) => new()
     {
-        Text = text, Foreground = Brushes.Gainsboro, FontSize = 11, TextWrapping = TextWrapping.Wrap,
+        Text = text, Foreground = Brushes.Gray, FontSize = 10, TextWrapping = TextWrapping.Wrap,
+        Margin = new Thickness(0, 0, 0, 2),
     };
 
     /// <summary>

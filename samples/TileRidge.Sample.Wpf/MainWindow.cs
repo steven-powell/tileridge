@@ -414,6 +414,69 @@ public class MainWindow : Window
             _map.Focus();
         };
 
+        // ---- the globe, and the lights on its night side ----
+        //
+        // This head had no globe switch at all, so the one feature the other three demos lead
+        // with was unreachable here.
+        panel.Into(UiText.ViewTitle);
+        panel.Add(Header("Globe"));
+        var globeCheck = new CheckBox
+        {
+            Content = "Curve the ground when zoomed out", Foreground = Brushes.White,
+            Margin = new Thickness(0, 2, 0, 2), ToolTip = UiText.GlobeTip,
+        };
+        globeCheck.Checked += (_, _) => { _map.Engine.Globe.Enabled = true; _map.Engine.InvalidateNow(); };
+        globeCheck.Unchecked += (_, _) => { _map.Engine.Globe.Enabled = false; _map.Engine.InvalidateNow(); };
+        panel.Add(globeCheck);
+        Own(globeCheck, low: false, medium: true, high: true);
+
+        var globeFit = new Button
+        {
+            Content = "Show the whole planet", Margin = new Thickness(0, 2, 0, 2),
+            Padding = new Thickness(8, 3, 8, 3), ToolTip = UiText.GlobeFitTip,
+        };
+        globeFit.Click += (_, _) =>
+        {
+            globeCheck.IsChecked = true;
+            var cam = _map.Camera;
+            cam.Resolution = 2 * 6378137.0 * MercatorElevation.UnitsPerMetre(cam.CenterY)
+                           / (Math.Max(cam.Height, 1) * 0.8);
+            cam.Pitch = 0;
+            _map.Engine.InvalidateNow();
+        };
+        panel.Add(globeFit);
+
+        Action? turnTheSunOn = null;    // assigned where the sun's own switch is built
+        Action? refreshCredits = null;  // likewise, where the credit line is built
+        var cityLights = new CheckBox
+        {
+            Content = "City lights at night", Foreground = Brushes.White,
+            Margin = new Thickness(0, 2, 0, 2), ToolTip = UiText.NightLightsTip,
+        };
+        void ApplyCityLights()
+        {
+            if (cityLights.IsChecked == true)
+            {
+                _map.Engine.SetNightLightsSource(Cached(Basemaps.NasaBlackMarble(userAgent)));
+                _map.Engine.NightLightsOpacity = 1f;
+                // Drawn only where the sun has set, so with a fixed light there is no night
+                // anywhere and the box would appear to do nothing. Not while a preset is being
+                // applied, though: a preset must not reach the sun.
+                if (!applyingPreset) turnTheSunOn?.Invoke();
+            }
+            else
+            {
+                _map.Engine.NightLightsOpacity = 0f;
+                _map.Engine.SetNightLightsSource(null);
+            }
+            refreshCredits?.Invoke();
+            _map.Engine.InvalidateNow();
+        }
+        cityLights.Checked += (_, _) => ApplyCityLights();
+        cityLights.Unchecked += (_, _) => ApplyCityLights();
+        panel.Add(cityLights);
+        Own(cityLights, low: false, medium: false, high: true);
+
         // ---- sky ----
         panel.Group(UiText.SkyTitle, UiText.SkyTip);
 
@@ -860,6 +923,7 @@ public class MainWindow : Window
         // ---- the sun -------------------------------------------------------
         panel.Group(UiText.LightTitle, UiText.LightTip);
         var sunCheck = new CheckBox { Content = "Follow the real sun", Foreground = Brushes.White, Margin = new Thickness(0, 2, 0, 2) };
+        turnTheSunOn = () => { if (_map.Engine.Sun.Enabled == false) sunCheck.IsChecked = true; };
         sunCheck.ToolTip = UiText.SunTip;
         var sunNote = new TextBlock
         {
@@ -999,6 +1063,8 @@ public class MainWindow : Window
                 && choice.OverlayAttribution != choice.Attribution)
                 parts.Add(choice.OverlayAttribution);
             parts.Add("Elevation: AWS Terrain Tiles");
+            // NASA asks for these words whenever its imagery is shown.
+            if (_map.Engine.HasNightLights) parts.Add(Basemaps.NasaBlackMarbleAttribution);
             // Required whenever the streamed buildings are on screen: the footprints are
             // OpenStreetMap's, under ODbL, served by OpenFreeMap.
             if (_map.Engine.BuildingTiles.HasSource) parts.Add(BuildingSources.OpenFreeMapAttribution);
@@ -1006,6 +1072,7 @@ public class MainWindow : Window
             else if (_map.Engine.Scene is not null) parts.Add(TileRidge.Scene.OverpassCity.Attribution);
             _attribution.Text = string.Join("  |  ", parts);
         }
+        refreshCredits = UpdateAttribution;
         UpdateAttribution();
         ApplyBasemapShading();
 

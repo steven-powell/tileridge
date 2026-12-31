@@ -82,7 +82,7 @@ public sealed class SectionStack
         _root.Styles.Add(new Style(x => x.OfType<Slider>())
         {
             Setters = { new Setter(Layoutable.MinHeightProperty, 0.0),
-                        new Setter(Layoutable.HeightProperty, 18.0) },
+                        new Setter(Layoutable.HeightProperty, 20.0) },
         });
         _root.Styles.Add(new Style(x => x.OfType<CheckBox>())
         {
