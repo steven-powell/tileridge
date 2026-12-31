@@ -2,6 +2,7 @@ using BruTile;
 using BruTile.Predefined;
 using TileRidge.Camera;
 using TileRidge.Terrain;
+using TileRidge.Scene;
 using TileRidge.Tiles;
 using Xunit;
 
@@ -223,5 +224,146 @@ public class GlobeTests
         Assert.Contains(round, t => t.Extent.MaxX > limit + 1);
         Assert.True(round.Count > flat.Count,
             $"the wrapped view should reach more tiles: {round.Count} against {flat.Count}");
+    }
+
+    private static (double Lon, double Lat) ToLonLat(Mapsui.MPoint p)
+    {
+        const double r = GlobeOptions.EarthRadiusMetres;
+        return (p.X / r * 180.0 / Math.PI, MercatorElevation.LatitudeDegrees(p.Y));
+    }
+
+    private static double GreatCircleDegrees((double Lon, double Lat) a, (double Lon, double Lat) b)
+    {
+        double Rad(double d) => d * Math.PI / 180.0;
+        var dLat = Rad(b.Lat - a.Lat);
+        var dLon = Rad(b.Lon - a.Lon);
+        var h = Math.Sin(dLat / 2) * Math.Sin(dLat / 2)
+              + Math.Cos(Rad(a.Lat)) * Math.Cos(Rad(b.Lat)) * Math.Sin(dLon / 2) * Math.Sin(dLon / 2);
+        return 2 * Math.Asin(Math.Min(1, Math.Sqrt(h))) * 180.0 / Math.PI;
+    }
+
+    /// <summary>
+    /// The middle of the screen is the one place the warp provably does not move, so a pick
+    /// there must give back the camera centre - at any latitude, and at any longitude including
+    /// across the seam.
+    /// </summary>
+    [Theory]
+    [InlineData(-0.1276, 51.5072)]
+    [InlineData(0.0, 0.0)]
+    [InlineData(174.8, -41.3)]
+    [InlineData(-110.0, 60.0)]
+    public void PickingTheMiddleOfTheScreenGivesBackTheCameraCentre(double lon, double lat)
+    {
+        var cam = CameraAt(lon, lat, 17_717);
+        var hit = cam.TryScreenToGlobe(cam.Width / 2, cam.Height / 2);
+        Assert.NotNull(hit);
+        var (gotLon, gotLat) = ToLonLat(hit!);
+        Assert.Equal(lon, gotLon, 4);
+        Assert.Equal(lat, gotLat, 4);
+    }
+
+    /// <summary>
+    /// Off the limb there is no ground, and saying so is the point: the flat pick happily
+    /// returns a coordinate for every pixel of empty space, which is how a view of Asia came to
+    /// report 106 degrees west.
+    /// </summary>
+    [Fact]
+    public void PickingEmptySpaceFindsNothing()
+    {
+        var cam = CameraAt(-0.1276, 51.5072, 17_717);
+        Assert.Null(cam.TryScreenToGlobe(8, 8));                              // a corner
+        Assert.Null(cam.TryScreenToGlobe(cam.Width - 8, cam.Height - 8));
+        Assert.NotNull(cam.TryScreenToGlobe(cam.Width / 2, cam.Height / 2));  // but the middle is ground
+    }
+
+    /// <summary>
+    /// Walking out from the centre of the screen, the ground under the cursor must walk away
+    /// across the sphere and reach the limb at the cap half-angle - acos(R / (R + eye height)),
+    /// which for this framing is 75.6 degrees. A pick that quietly used the flat plane would run
+    /// past that and on to infinity.
+    /// </summary>
+    [Fact]
+    public void PicksWalkOutToTheLimbAndStop()
+    {
+        var cam = CameraAt(-0.1276, 51.5072, 17_717);
+        var centre = (Lon: -0.1276, Lat: 51.5072);
+
+        const double r = GlobeOptions.EarthRadiusMetres;
+        var radius = r * MercatorElevation.UnitsPerMetre(cam.CenterY);
+        var capDegrees = Math.Acos(radius / (cam.Distance + radius)) * 180.0 / Math.PI;
+
+        double last = -1;
+        foreach (var px in new[] { 40, 100, 180, 260, 278 })
+        {
+            var hit = cam.TryScreenToGlobe(cam.Width / 2, cam.Height / 2 - px);
+            Assert.NotNull(hit);
+            var away = GreatCircleDegrees(centre, ToLonLat(hit!));
+            Assert.True(away > last, $"at {px}px out the pick should be further away than at the step before");
+            Assert.True(away <= capDegrees + 0.5, $"at {px}px out it reached {away:F1} degrees, past the {capDegrees:F1} limb");
+            last = away;
+        }
+        Assert.True(last > capDegrees * 0.9,
+            $"just inside the limb the pick should be near it: {last:F1} against {capDegrees:F1}");
+    }
+
+    /// <summary>
+    /// Part way through the morph the ground is neither plane nor sphere, so the honest answer
+    /// is no answer. An application acting on Clicked would act on a wrong one.
+    /// </summary>
+    [Fact]
+    public void NoLocationIsReportedPartWayThroughTheMorph()
+    {
+        using var engine = new TileRidgeEngine();
+        engine.Globe.Enabled = true;
+        var cam = engine.Camera;
+        cam.Width = 900;
+        cam.Height = 900;
+        cam.Projection = ProjectionMode.Perspective;
+        var mid = CameraAt(-0.1276, 51.5072, 5_000);      // blend 0.5
+        cam.CenterX = mid.CenterX;
+        cam.CenterY = mid.CenterY;
+        cam.Resolution = mid.Resolution;
+        Assert.Equal(0.5, engine.Globe.BlendAt(cam.Resolution / MercatorElevation.UnitsPerMetre(cam.CenterY)), 6);
+
+        MapPointerEventArgs? seen = null;
+        engine.Clicked += a => seen = a;
+        engine.RaiseClick(450, 450);
+        Assert.NotNull(seen);
+        Assert.Null(seen!.Ground);
+    }
+
+    /// <summary>
+    /// Dragging west across the antimeridian must leave the centre inside the one world the
+    /// pyramid has. On the globe a centre at 200 degrees east draws perfectly well, because
+    /// tiles move to the copy nearest the camera - and then the globe goes off, or the camera
+    /// comes down to a city, and nothing is selected at all.
+    /// </summary>
+    [Fact]
+    public void DraggingRightRoundLeavesTheCentreInsideTheWorld()
+    {
+        using var engine = new TileRidgeEngine();
+        engine.Globe.Enabled = true;
+        var cam = engine.Camera;
+        cam.Width = 900;
+        cam.Height = 900;
+        cam.Projection = ProjectionMode.Perspective;
+        cam.Pitch = 0;
+        var start = CameraAt(160.0, 0.0, 17_717);
+        cam.CenterX = start.CenterX;
+        cam.CenterY = start.CenterY;
+        cam.Resolution = start.Resolution;
+
+        var limit = Math.PI * GlobeOptions.EarthRadiusMetres;
+        for (var i = 0; i < 40; i++) engine.Drag((600, 450), (300, 450));
+
+        Assert.True(Math.Abs(cam.CenterX) <= limit,
+            $"the centre ran off the end of the world at {cam.CenterX:F0}");
+
+        // And the map is not blank once the globe is switched off there.
+        engine.Globe.Enabled = false;
+        cam.Resolution = 40;
+        var schema = new GlobalSphericalMercator("png", YAxis.OSM, 0, 14, "globe");
+        var options = new TileSelectionOptions { MaxLevel = 12 };
+        Assert.NotEmpty(TilePyramid.Select(cam, schema, options));
     }
 }

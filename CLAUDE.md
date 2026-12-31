@@ -257,6 +257,12 @@ cursor anchor on the globe for a related reason: the anchor comes from `TryScree
 is wrong once the ground is a sphere, and applying it would move `CenterY` and rescale the
 planet on every wheel click.
 
+**`CenterX` wraps, and that is not cosmetic.** `MoveCentreEast` brings the centre back inside
+the world on every drag while the blend is above zero. On the globe a centre at 200 degrees east
+draws perfectly, because tiles move to the copy nearest the camera - and then the globe goes off,
+or the camera comes down to a city, and the pyramid has no tile anywhere near it, so the map is
+blank. A drag round the planet in Chrome is how you reach that state in about four seconds.
+
 **Tiles wrap at the antimeridian, and only on the globe.** `TilePyramid.NearestCopy` shifts each
 extent by a whole world to the copy nearest `CenterX`, after the schema test and before the
 footprint test, `Measure` and the draw rect. `GetGlobeCapPolygon` deliberately clamps y and not
@@ -264,16 +270,32 @@ x: latitude genuinely stops at 85 degrees, longitude comes round. Centred on 170
 globe was sliced clean in half - drawn disc 170 pixels of radius against the 279 a London view
 gives, 18.6% of the frame against 30.2%.
 
+**The hull is what makes a tilted globe work, and that is luck worth knowing about.**
+`GetGlobeCapPolygon` centres the cap on the view centre, but a pitched eye is not above the view
+centre - at pitch 60 its subpoint is a couple of radii off to one side, so the cap is both too
+small and in the wrong place. Nothing is missing anyway, because the flat quad at a tilt is a
+long trapezoid reaching back towards the eye and covers exactly the near side the cap gives up.
+Measured over London: pitch 0/30/45/60 select 48/50/64/84 tiles, the disc stays whole at every
+one, and bearing 0 and 90 at pitch 60 give the same 322-pixel radius. If the cap is ever changed
+to replace the quad rather than join it, this breaks.
+
 **No level cap is needed at globe zoom.** Measured over London with the whole planet in frame:
 `MaxLevel` 4, 5 and uncapped all select exactly **48 tiles**. Both sample buttons used to set 4
 and one of them never put it back, which left a city view at level 4 afterwards. Selection is
 already error-driven; leave it alone.
 
-**What has not been taught the globe.** Everything in `CameraGeometry` that converts between
-screen and map still intersects the flat plane, so the lat/long readout, `Clicked`, `BuildingAt`
-and the draw tool are all wrong once the blend is above zero - a pick needs ray-sphere, and
-inside the blend there is no closed form. The sky, markers, shapes and the Mapsui vector layer
-are drawn on the plane and will float beside the planet.
+**Picking goes through `TryScreenToGlobe` at a full blend, and reports nothing part way.**
+`PointerArgs` is the single place a pointer location is made, and it chooses by blend: 0 is the
+plane, 1 is ray-sphere, and in between is `null`, because the drawn surface is a mix of the two
+and there is nothing closed-form to intersect. A wrong latitude is worse than none - before this
+a cursor over Mongolia reported 106 degrees west, and an application acting on `Clicked` would
+have acted on it. `TryScreenToGlobe` runs the shader's own mapping backwards, so if the warp
+changes it must change with it. `BuildingAt` is suppressed on the globe rather than fixed:
+buildings stop at 12 metres a pixel and the morph starts at 2,000, so there is never one there.
+
+**Still on the plane:** the sky, markers, shapes and the Mapsui vector layer, which will float
+beside the planet rather than sit on it. `Drag` deliberately still uses the flat `ScreenToSurface`
+- it works, and routing it through the sphere would have it return nothing mid-morph and stop.
 
 ### The trap this feature walked into three times
 

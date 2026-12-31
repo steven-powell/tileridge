@@ -163,6 +163,65 @@ public static class CameraGeometry
     }
 
     /// <summary>
+    /// Where a screen point lands on the globe, in Web Mercator - or null off the limb.
+    ///
+    /// <para>The flat pick intersects z = 0, and once the ground is a sphere that answer is not
+    /// merely imprecise but somewhere else entirely: over Asia with the cursor near the limb the
+    /// plane pick read 106 degrees west. This solves the ray against the sphere the tile shader
+    /// actually draws - centred a radius below the view centre, in the same tangent frame, east
+    /// +X, north +Y, up +Z - and then runs the shader's own mapping backwards.</para>
+    ///
+    /// <para>Only correct at a full blend, which is why nothing calls it part way through the
+    /// morph: between the plane and the sphere the surface is a mix of the two and has no closed
+    /// form to intersect.</para>
+    /// </summary>
+    public static MPoint? TryScreenToGlobe(this MapCamera cam)
+        => cam.TryScreenToGlobe(cam.Width * 0.5, cam.Height * 0.5);
+
+    /// <inheritdoc cref="TryScreenToGlobe(MapCamera)"/>
+    public static MPoint? TryScreenToGlobe(this MapCamera cam, double screenX, double screenY)
+    {
+        const double r = GlobeOptions.EarthRadiusMetres;
+        var radius = r * TileRidge.Terrain.MercatorElevation.UnitsPerMetre(cam.CenterY);
+        if (radius <= 0) return null;
+
+        var ray = cam.ScreenToRay(screenX, screenY);
+        // The ray comes back in absolute Mercator x and y; the sphere lives at the view centre.
+        var ox = ray.Origin.X - cam.CenterX;
+        var oy = ray.Origin.Y - cam.CenterY;
+        var oz = ray.Origin.Z + radius;              // centre of the sphere is radius below
+        var (dx, dy, dz) = ray.Direction;
+
+        var b = ox * dx + oy * dy + oz * dz;
+        var c = ox * ox + oy * oy + oz * oz - radius * radius;
+        var disc = b * b - c;                         // the direction is a unit vector, so a = 1
+        if (disc < 0) return null;                    // the ray misses: off the limb, into space
+
+        var t = -b - Math.Sqrt(disc);                 // the near hit, the side facing the camera
+        if (t < 0) return null;
+
+        // The unit normal at the hit, which is what the shader calls n.
+        var nx = (ox + t * dx) / radius;
+        var ny = (oy + t * dy) / radius;
+        var nz = (oz + t * dz) / radius;
+
+        var yr = cam.CenterY / r;
+        var sin0 = Math.Tanh(yr);
+        var cos0 = 1.0 / Math.Cosh(yr);
+
+        // The shader builds n from the latitude and the longitude offset; this undoes it.
+        var sinLat = sin0 * nz + cos0 * ny;
+        var cosLatCosDlon = cos0 * nz - sin0 * ny;
+        sinLat = Math.Clamp(sinLat, -1.0, 1.0);
+
+        var dlon = Math.Atan2(nx, cosLatCosDlon);
+        // Mercator northing from the sine of the latitude directly: y = R * atanh(sin lat).
+        var limit = Math.PI * r;
+        var my = Math.Abs(sinLat) >= 1.0 ? Math.Sign(sinLat) * limit : r * Math.Atanh(sinLat);
+        return new MPoint(cam.CenterX + dlon * r, Math.Clamp(my, -limit, limit));
+    }
+
+    /// <summary>
     /// The Mercator rectangle bounding everything the camera can see of the globe.
     ///
     /// On the plane the visible ground is the frustum cut by z = 0, and that is what every other

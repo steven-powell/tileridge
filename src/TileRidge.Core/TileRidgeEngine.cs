@@ -469,15 +469,26 @@ public sealed class TileRidgeEngine : IDisposable
     private MapPointerEventArgs PointerArgs(double x, double y, MapPointerButton button,
                                             int clickCount, MapModifierKeys modifiers)
     {
-        // One ground pick for the event, however many of its hit tests get read.
-        var ground = ScreenToGround(x, y);
+        // One ground pick for the event, however many of its hit tests get read. Which surface
+        // it is taken against depends on what is drawn: the plane, the sphere, or - part way
+        // through the morph, where the two are mixed and there is nothing closed-form to
+        // intersect - nothing at all. A wrong latitude is worse than none, and an application
+        // acting on Clicked would act on it.
+        var blend = Globe.BlendAt(Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY));
+        var ground = blend <= 0 ? ScreenToGround(x, y)
+                   : blend >= 1 ? Camera.TryScreenToGlobe(x, y)
+                   : null;
+        var onGlobe = blend > 0;
         return new MapPointerEventArgs(
             x, y, ground, button, clickCount, modifiers,
             shape: ground is null || Shapes.Count == 0
                 ? null
                 : () => ShapeHitTest.At(Shapes.Shapes, ground, ToleranceUnits(ground, 6)),
             marker: () => MarkerAt(x, y),
-            building: () => BuildingAt(x, y));
+            // Buildings are never drawn at a resolution the globe runs at - they stop at 12
+            // metres a pixel and the morph starts at 2,000 - so a hit here would be a prism
+            // tested against a ray through a plane that is not on screen.
+            building: onGlobe ? () => null : () => BuildingAt(x, y));
     }
 
     /// <summary>
@@ -2886,10 +2897,31 @@ public sealed class TileRidgeEngine : IDisposable
         var dy = b.Y - a.Y;
         if (!WithinDragLeverage(fromScreen, toScreen, Math.Sqrt(dx * dx + dy * dy))) return false;
 
-        Camera.CenterX -= dx;
+        MoveCentreEast(-dx);
         MoveCentreNorth(-dy);
         InvalidateRequested?.Invoke();
         return true;
+    }
+
+    /// <summary>
+    /// Move the view centre east or west, bringing it back inside the world if it left.
+    ///
+    /// <para>On the globe a drag can go round and round: longitude has no ends, and
+    /// <c>TilePyramid</c> moves each tile to the copy nearest the camera, so a centre at 200
+    /// degrees east draws perfectly well. The moment the globe goes off, or the camera comes
+    /// down to a city, that centre is outside the only world the pyramid has and the map is
+    /// blank. Wrapping as we go costs nothing and means there is no such state to be left in.</para>
+    /// </summary>
+    private void MoveCentreEast(double dx)
+    {
+        const double world = 2 * Math.PI * GlobeOptions.EarthRadiusMetres;
+        var x = Camera.CenterX + dx;
+        if (Globe.BlendAt(Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY)) > 0)
+        {
+            // Into [-half, half), the range Web Mercator actually covers.
+            x -= Math.Floor((x + world * 0.5) / world) * world;
+        }
+        Camera.CenterX = x;
     }
 
     /// <summary>

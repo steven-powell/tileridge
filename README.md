@@ -160,17 +160,21 @@ engine.Camera.Projection = ProjectionMode.Perspective;
 engine.SetPitch(45);          // and the limb comes with it
 ```
 
-Dragging works across the whole planet, including over the antimeridian, and holds the globe the
-size it was as the camera travels north. Wheel zoom goes about the centre of the view rather than
-the cursor while the globe is on.
+Dragging works across the whole planet, antimeridian included, and holds the globe the size it
+was as the camera travels north. Wheel zoom goes about the centre of the view rather than the
+cursor. Pointer events pick against the sphere, so `e.Ground` and `e.GroundLonLat` are the point
+under the cursor and are null over empty space:
 
-Drawn on all three backends, from one warp written twice; `VulkanCheck --globe` holds the two
-copies together. Mercator has no poles, so the sphere is left open above 85.051 degrees: a cap of
-0.19 percent of the surface, which shows as a small dark ellipse when a pole is in frame.
+```csharp
+engine.Clicked += e =>
+{
+    if (e.GroundLonLat is not { } at) return;   // the cursor was off the limb
+    Console.WriteLine($"{at.Lat:F2}, {at.Lon:F2}");
+};
+```
 
-Picking is still flat: the lat/long readout, `Clicked`, `BuildingAt` and the draw tool all
-intersect the ground plane, so they are wrong once the ground has curved. Markers, shapes and the
-Mapsui vector layer are drawn on the plane too, and will sit beside the planet rather than on it.
+Markers, shapes and the Mapsui vector layer are still drawn on the plane, so they sit beside the
+planet rather than on it.
 
 ## Basemaps and overlays
 
