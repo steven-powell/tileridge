@@ -1217,7 +1217,17 @@ public class MainWindow : Window
             Text = "Sets everything below except the sun. Changing any one of them puts this "
                  + "back to Custom.",
         });
-        presetBox.SelectedIndex = 1;   // Medium, so the box is telling the truth about what is on
+        // Medium, so the box is telling the truth about what is on -- but applied once the
+        // window is up rather than here.
+        //
+        // WPF installs its DispatcherSynchronizationContext when the dispatcher starts running,
+        // not when the window is constructed, so inside this constructor
+        // SynchronizationContext.Current is still null. The world-buildings switch is an async
+        // handler that awaits OpenFreeMap's tile URL, and with no context to come back to its
+        // continuation resumed on the thread pool and set a WPF property from there: "the
+        // calling thread cannot access this object", before the first frame. Ticking that box
+        // by hand was always fine, because by then the dispatcher is running.
+        Loaded += (_, _) => presetBox.SelectedIndex = 1;
 
         // And then the column is put in the order it should be read in, which is not the order
         // six hundred lines of construction happen to build it in.
