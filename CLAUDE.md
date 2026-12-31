@@ -318,6 +318,80 @@ actually been rendered on the globe.
 frame of a gesture, including mid-morph where there is no honest one, and null would stop a drag
 dead. `ScreenToGround` is the surface-aware one, and everything public goes through it.
 
+**The poles are closed by the warp and painted by the shader, and neither alone is enough.**
+The vertices sitting on Mercator's edge (`abs(yr) > 3.14059`, a tolerance and not a test for
+equality, since yr is a float built from two values of order 1e7) are pulled onto the axis, which
+turns the top row of quads into a fan. That closes the geometry and leaves the top row of texels
+smeared across the cap, so the fragment shader paints over it: full strength from 86.5 degrees
+inwards, feathering out to 82, three degrees past Mercator's edge and onto real imagery.
+
+`Globe.CapColour` is flat, and has to be. The first version scaled a pale ice towards the
+basemap's own brightness at each pixel, so a dark basemap would not get a glaring white disc --
+and that put the streaks straight back, because the brightness it was reading was the brightness
+of the smear. A cap whose colour varies with what it is painting over cannot hide it.
+
+**Colour cannot find a hole in a planet.** There is no back-face culling, so what shows through a
+hole at the north pole is the INSIDE of the southern hemisphere, in ordinary map colours. An
+instrument that counted background-coloured pixels enclosed by map reported *the same 120 pixels
+in 58 blobs, to the same centroid*, with the fix in and with it deleted -- it was reading dark
+ocean elsewhere on the planet and never saw the pole at all. The depth buffer sees it at once:
+through a closed cap the nearest surface is the cap, through a hole it is the far side of the
+globe. Measured at the pole against a ring 70 px out: **+0.001773 broken, -0.000024 fixed**, and
+the sign matters, because the apex of a cap really is nearer than a ring around it.
+
+**The terminator is per pixel, and the sun that draws it must not be the one the hillshade uses.**
+`TerrainOptions.LightDirection()` clamps the altitude to at least one degree so the ground is
+never lit from underneath; the night side of a globe is exactly where that altitude is negative,
+so `TileFrameUniforms.SunGeo` is built from the unclamped angle. The sun is far enough away to be
+at infinity, so one vector is its direction at every point on the earth at once, and the dot
+product with a point's own geocentric normal is the sine of the sun's elevation there. That
+normal comes back out of the position rather than riding down as another varying: the warp sets
+`pos = n * (radius + h) - (0, 0, radius)`, so adding the radius back on the up axis leaves `n`
+times a positive length -- and it is the *snapped* normal, which is what the cap needs too.
+
+A zero-length `SunGeo` means nothing is following the sun and the frame keeps its one daylight
+value. It cannot mean "the sun is straight up": that would put a terminator on the limb of every
+globe ever drawn, because a point on the limb is ninety degrees from the view centre at noon as
+much as at midnight. `SetDaylightForTest` zeroes it for the same reason -- a test holding the
+whole frame at one value wants that value everywhere, not only at the centre.
+
+**Measuring the terminator by colour does not work either, and for the same reason as the poles.**
+At midnight the night side is nearly black and so is the space around it, so a background test
+throws the night side away and averages the lit crescent that is left: 212 at noon against 174 at
+midnight, which reads as a terminator that barely works while the engine's own diagnostics say
+`daylight 0.000 blend 1.00`. Mask with the depth buffer instead -- anything the rasteriser wrote
+is planet, however dark.
+
+**And a mean over the whole disc is not a check, whatever it is masked with.** The view centre's
+normal is (0,0,1), so a mean is dominated by the sun's UP component and barely sees the other
+two: the one whole-frame daylight value this feature replaced passes it, and so does a terminator
+with its east or its north sign reversed.
+
+**Comparing two halves of one frame does not work either** -- a quarter turn east of the equinox
+sun, the west half of the disc is African desert and the east half is Pacific ocean, so the
+bright half is the bright half whatever the light is doing. What works is each band against
+*itself* at another time: same camera, same pixels, same imagery, only the sun has moved, so
+albedo cancels exactly. The two bands must then move in OPPOSITE directions, which one light
+level for the whole frame cannot do and a reversed sign gets backwards. Measured:
+
+| | | |
+|---|---|---|
+| east/west, twelve hours apart, equator a quarter turn east of the sun | west **x6.55** | east **x0.15** |
+| north/south, June against December, midnight meridian from the equator | top **x1.93** | bottom **x0.58** |
+
+The north-south pair has two traps of its own. Taken from 45 north the frame does not reach the
+antarctic, so its southern end is dark in June and dark in December alike and the bottom read
+exactly **x1.00** -- a check that could not fail in one direction. And the bands have to be cut
+from the DISC, not the frame: at this framing the limb lands at about 0.31 of the frame height
+rather than the 0.4 the arithmetic suggests, so bands taken as a sixth of the frame fell outside
+the planet and both ends reported **zero pixels**. Shoot prints the pixel count in each band for
+that reason.
+
+All four were watched going red three ways: `day` forced to `uDaylight` (all four fail, and both
+halves move together by the same x0.94), the sun vector's east component negated (the two
+east-west checks fail with the ratios exactly swapped, north-south untouched), and its north
+component negated (the mirror of that). Each axis is pinned independently.
+
 ### The trap this feature walked into three times
 
 `VulkanCheck --globe` printed **VULKAN MATCHES OPENGL** three times before it meant anything:
@@ -334,6 +408,33 @@ made the check mean something is a prediction rather than a pixel count: the lim
 follows from the camera alone - `height/2 * tan(asin(radius / (distance + radius))) /
 tan(fov/2)` - and the drawn disc matches it to a pixel, 186 against 186.1. Forcing the Vulkan
 blend to 0 then moves 94.11% of the pixels.
+
+## The demos' panel
+
+One scrolling column of open groups, with a Presets box at the top. It was a settings window
+behind a gear plus a column of collapsible expanders, and both are gone: collapsing answered the
+wrong question, because what made the panel hard to use was never its length -- a scroll bar
+deals with length -- but that half of it was shut at any moment and the control you wanted was
+usually in a shut half.
+
+- **`PanelGroup` exists as a type so a control can be asked which group it is in.**
+  `FindLogicalAncestorOfType<PanelGroup>()` is how `SamplePanelTests` catches a control that has
+  drifted under the wrong heading, which is a fault nothing else notices: every group still has a
+  name and something in it. `WpfPanelGroup` is its twin, because the two toolkits' controls are
+  unrelated types. `UiText` is shared, so the labels cannot drift apart.
+- **A preset must not read as the person having moved each switch in turn.** Applying one sets a
+  guard; every owned control's handler drops the box to Custom only when the guard is down.
+  Without it, picking High sets the first switch, that switch reports a change, the box falls to
+  Custom, and the remaining eight are set under a label reading Custom.
+- **The table is the `Own` calls**, each written beside the `panel.Add` of the control it names,
+  so a new feature is one more line rather than an edit in three places that have to agree.
+- **The sun is deliberately not owned.** What time it is is something a person is choosing to
+  look at, not a quality setting.
+- **Not through `GpuPreset.Quality`.** High sets multisampling, anisotropy, facades and
+  reflections by hand and leaves ray-traced shadows alone, because that preset still draws
+  hard-edged shadow rectangles over cities.
+- The WPF panel declares each group where its controls are built, so it sorts the column
+  afterwards with `Reorder`; the Avalonia one declares them up front and does not need to.
 
 ## The browser has one thread, and the frame timings cannot see it
 

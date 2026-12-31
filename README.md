@@ -172,6 +172,34 @@ down rather than float beside it, and come back as you zoom in.
 `Projection = Orthographic` gives the view from infinity: a full hemisphere rather than the 38
 percent a 45-degree lens can see.
 
+Web Mercator stops at 85.051 degrees, so the sphere it builds would be open at both ends. The
+caps are closed and painted:
+
+```csharp
+engine.Globe.CapColour = (0.78f, 0.83f, 0.89f);   // pale ice, the default
+```
+
+### Day and night
+
+Follow the sun and the globe gets a terminator: the lit side, the dark side and the dusk between
+them, worked out per pixel from where the sun is and where that pixel is on the earth.
+
+```csharp
+engine.Sun.Enabled = true;
+engine.Sun.TimeScale = 64;        // 64 simulated seconds a second
+```
+
+### City lights
+
+```csharp
+engine.SetNightLightsSource(Basemaps.NasaBlackMarble(userAgent));
+engine.NightLightsOpacity = 1f;
+```
+
+NASA's Black Marble, drawn where the sun has set, on the globe and on the flat map alike. It
+fades out as you zoom past what the source can resolve. Show
+`Basemaps.NasaBlackMarbleAttribution` wherever it is drawn.
+
 ## Basemaps and overlays
 
 `TileRidge.Tiles.Basemaps` has keyless sources, all 256-pixel EPSG:3857 quadtrees in OSM row
@@ -1278,8 +1306,11 @@ dotnet run --project samples/TileRidge.Sample.Wpf
 dotnet run --project samples/TileRidge.Sample.Avalonia.Vulkan
 ```
 
-Each opens on an aerial basemap with terrain on. The control panel groups the settings, every
-control has a tooltip, and the whole panel hides.
+Each opens on an aerial basemap with terrain on. The control panel is one scrolling column:
+**Presets** at the top sets most of it in a single choice -- Low for bare terrain, Medium for the
+everyday map, High for everything the renderer can draw -- and touching any switch below puts it
+to Custom. The sun and the time of day are left out of it. Every control has a tooltip, and the
+whole panel hides.
 
 ### Miami
 
