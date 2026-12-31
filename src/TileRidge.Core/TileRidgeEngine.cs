@@ -386,7 +386,7 @@ public sealed class TileRidgeEngine : IDisposable
     /// </param>
     public MapShape? ShapeAt(double screenX, double screenY, double tolerancePixels = 6)
     {
-        if (Shapes.Count == 0) return null;
+        if (Shapes.Count == 0 || GlobeBlendNow() > 0) return null;
         if (ScreenToGround(screenX, screenY) is not { } ground) return null;
         return ShapeHitTest.At(Shapes.Shapes, ground, ToleranceUnits(ground, tolerancePixels));
     }
@@ -394,7 +394,7 @@ public sealed class TileRidgeEngine : IDisposable
     /// <summary>Every shape at a screen position, topmost first.</summary>
     public IReadOnlyList<MapShape> ShapesAt(double screenX, double screenY, double tolerancePixels = 6)
     {
-        if (Shapes.Count == 0) return [];
+        if (Shapes.Count == 0 || GlobeBlendNow() > 0) return [];
         if (ScreenToGround(screenX, screenY) is not { } ground) return [];
         return ShapeHitTest.AllAt(Shapes.Shapes, ground, ToleranceUnits(ground, tolerancePixels));
     }
@@ -472,11 +472,14 @@ public sealed class TileRidgeEngine : IDisposable
         // One ground pick for the event, however many of its hit tests get read. ScreenToGround
         // knows which surface is drawn; a wrong latitude is worse than none, and an application
         // acting on Clicked would act on it.
+        var onGlobe = GlobeBlendNow() > 0;
         var ground = ScreenToGround(x, y);
-        var onGlobe = Globe.BlendAt(Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY)) > 0;
         return new MapPointerEventArgs(
             x, y, ground, button, clickCount, modifiers,
-            shape: ground is null || Shapes.Count == 0
+            // Shapes are not drawn on the globe, so they are not hit on it either - and this
+            // reaches ShapeHitTest directly rather than through ShapeAt, so it needs its own
+            // guard. At a full blend ground is a real point and the test would have answered.
+            shape: ground is null || Shapes.Count == 0 || onGlobe
                 ? null
                 : () => ShapeHitTest.At(Shapes.Shapes, ground, ToleranceUnits(ground, 6)),
             marker: () => MarkerAt(x, y),
@@ -809,10 +812,13 @@ public sealed class TileRidgeEngine : IDisposable
     /// Advances and draws the city, if there is one and it is close enough to be worth it.
     /// Returns the number of instances drawn.
     /// </summary>
-    // Buildings, trees, traffic and imported models. All of them stop at resolutions two orders
-    // of magnitude finer than the morph begins at, so in practice this guard never fires - it is
-    // here because a caller can raise those limits, and one that did would put a city on a plane
-    // beside a planet.
+    // Buildings, trees, traffic and imported models. The tile-streamed ones stop at resolutions
+    // two orders of magnitude finer than the morph begins at, so for them the guard below is
+    // belt and braces - but an InstanceLayer a caller fills has no resolution limit at all, so
+    // for placed models, radar tracks and anything else an application puts on the map, the
+    // guard genuinely fires and they disappear on the globe. Placing them on the sphere means
+    // the same warp in the scene shader, on three backends, and the ground channel there is in
+    // different units; it has not been done.
     private int DrawSceneIfVisible(IGlDevice device, double deltaSeconds,
                                    float lx, float ly, float lz, double maxGround)
     {
@@ -1722,6 +1728,11 @@ public sealed class TileRidgeEngine : IDisposable
     /// </summary>
     public MapMarker? MarkerAt(double screenX, double screenY)
     {
+        // Nothing that is not drawn may be hit. The markers, the shapes and the scene stand down
+        // on the globe, and a pin that answers a click from where it would have been on a plane
+        // that is not on screen is worse than one that does not answer at all.
+        if (GlobeBlendNow() > 0) return null;
+
         if (Markers.Count == 0) return null;
         var exaggerationNow = TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0;
 

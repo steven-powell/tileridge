@@ -140,18 +140,10 @@ engine.Globe.FullResolution  = 8000;   // a full sphere at this and further
 ```
 
 Between the two the plane and the sphere are mixed, so the horizon rolls over rather than
-snapping. The middle of the view does not move while it does — the sphere's radius carries the
-Mercator stretch at the view centre, and `sec(lat) · cos(lat)` is 1 — so zooming out reads as the
-edges curving away rather than the map resizing under the cursor.
+snapping, and the middle of the view stays put while it does.
 
-The resolutions are **ground** metres a pixel, not projected: Mercator inflates by `sec(lat)`,
-which is 11.5 at the top of the pyramid, so a camera over Svalbard at a projected 17 km a pixel
-is looking at a 1,400 km patch of the Arctic rather than at the planet.
-
-The tiles need no reprojection. A Web Mercator tile covers an exact box of longitude and
-latitude, which is what a quad on a sphere covers, so the pyramid wraps on unchanged — and
-selection needs no level cap, because it is already driven by the error a tile would show. To
-frame the planet:
+The resolutions are **ground** metres a pixel, not projected — `Camera.Resolution` divided by
+`MercatorElevation.UnitsPerMetre(Camera.CenterY)`. To frame the planet:
 
 ```csharp
 var radius = 6378137.0 * MercatorElevation.UnitsPerMetre(engine.Camera.CenterY);
