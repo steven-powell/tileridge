@@ -441,4 +441,287 @@ public class GlobeTests
         Assert.Equal(cam.CenterX, middle!.X, 0);
         Assert.Equal(cam.CenterY, middle.Y, 0);
     }
+
+    // ---- levelling the view, and spinning the planet ------------------------
+
+    /// <summary>
+    /// Puts an engine's own camera at a place and a ground scale. The camera has to be the
+    /// engine's, because a bare one has no globe to ask and so never levels anything.
+    /// </summary>
+    private static MapCamera PlaceOn(TileRidgeEngine engine, double lon, double lat, double groundMetresPerPixel)
+    {
+        var at = CameraAt(lon, lat, groundMetresPerPixel);
+        var cam = engine.Camera;
+        cam.Width = at.Width;
+        cam.Height = at.Height;
+        cam.Projection = ProjectionMode.Perspective;
+        cam.CenterX = at.CenterX;
+        cam.CenterY = at.CenterY;
+        cam.Resolution = at.Resolution;
+        return cam;
+    }
+
+    /// <summary>
+    /// A tilted camera over a sphere is not a view of a planet: the globe slides off to one side
+    /// with its near limb cut away. The tilt is given up as the ground rolls up - and kept, so
+    /// that coming back down returns to the view that was left.
+    /// </summary>
+    [Fact]
+    public void TheGlobeLevelsTheViewAndRemembersTheTilt()
+    {
+        using var engine = new TileRidgeEngine();
+        engine.Globe.Enabled = true;
+        var cam = PlaceOn(engine, -0.1276, 51.5072, 17_717);
+        cam.MaxPitch = MapCamera.PitchCeiling;
+        cam.Pitch = 55;
+
+        Assert.Equal(1.0, cam.GlobeBlend);
+        Assert.Equal(1.0, cam.GlobeLevelling);
+        Assert.Equal(0.0, cam.EffectivePitch);        // levelled, exactly
+        Assert.Equal(55.0, cam.Pitch);                // and nothing overwrote the tilt
+
+        // Back down to a city: the tilt returns, to the degree.
+        cam.Resolution = CameraAt(-0.1276, 51.5072, 20).Resolution;
+        Assert.Equal(0.0, cam.GlobeLevelling);
+        Assert.Equal(55.0, cam.EffectivePitch);
+    }
+
+    /// <summary>
+    /// Levelled means the earth is in the middle of the frame, which is a stronger claim than a
+    /// pitch of zero: the eye must be directly over the centre and the whole matrix must be the
+    /// one a plan view would have built.
+    /// </summary>
+    [Fact]
+    public void ALevelledGlobeIsTheViewAPlanCameraWouldGive()
+    {
+        using var engine = new TileRidgeEngine();
+        engine.Globe.Enabled = true;
+        var cam = PlaceOn(engine, -0.1276, 51.5072, 17_717);
+        cam.MaxPitch = MapCamera.PitchCeiling;
+
+        cam.Pitch = 0;
+        var plan = cam.GetViewProjection((cam.CenterX, cam.CenterY));
+
+        cam.Pitch = 60;
+        var tilted = cam.GetViewProjection((cam.CenterX, cam.CenterY));
+        Assert.Equal(plan, tilted);
+
+        var eye = cam.Eye;
+        Assert.Equal(cam.CenterX, eye.X, 6);          // straight overhead
+        Assert.Equal(cam.CenterY, eye.Y, 6);
+
+        // And the same camera on the flat map is genuinely tilted, or the comparison above
+        // would be comparing two plan views and could not fail.
+        engine.Globe.Enabled = false;
+        Assert.NotEqual(plan, cam.GetViewProjection((cam.CenterX, cam.CenterY)));
+        Assert.NotEqual(cam.CenterY, cam.Eye.Y);
+    }
+
+    /// <summary>
+    /// Gradually, measured on the control a person actually turns. The band is about five wheel
+    /// notches wide, so what matters is how much tilt each notch takes, and that is why the ramp
+    /// is in the logarithm of the resolution: notches are a constant ratio, so even steps there
+    /// are even steps under the hand. A ramp in the resolution itself gives a worst notch of
+    /// 17.1 degrees from a 60-degree tilt, smoothstepped 19.4, and this one 11.4 on every notch.
+    /// </summary>
+    [Fact]
+    public void TheTiltComesOffEvenlyAcrossTheWheel()
+    {
+        const double perNotch = 1.3;      // every host's ZoomPerNotch
+        using var engine = new TileRidgeEngine();
+        engine.Globe.Enabled = true;
+        var cam = PlaceOn(engine, 0, 0, engine.Globe.StartResolution / perNotch);
+        cam.MaxPitch = MapCamera.PitchCeiling;
+        cam.Pitch = 60;
+
+        var steps = new List<double>();
+        var ground = engine.Globe.StartResolution / perNotch;
+        while (ground < engine.Globe.FullResolution * perNotch * perNotch)
+        {
+            cam.Resolution = CameraAt(0, 0, ground).Resolution;
+            steps.Add(cam.EffectivePitch);
+            ground *= perNotch;
+        }
+
+        Assert.Equal(60.0, steps[0], 6);                 // untouched before the band
+        Assert.Equal(0.0, steps[^1], 6);                 // and gone after it
+
+        var drops = new List<double>();
+        for (var i = 1; i < steps.Count; i++)
+        {
+            Assert.True(steps[i] <= steps[i - 1] + 1e-9, $"the tilt went back up at notch {i}");
+            drops.Add(steps[i - 1] - steps[i]);
+        }
+
+        // No notch may take more than a fifth of the tilt. A ramp in the resolution takes 17.1
+        // degrees of 60 at its worst and a smoothstepped one 19.4, so both fail this.
+        Assert.True(drops.Max() < 12.5, $"one notch took {drops.Max():F1} degrees of 60");
+        // And it is not done in one or two notches either.
+        Assert.True(drops.Count(d => d > 1.0) >= 4, $"only {drops.Count(d => d > 1.0)} notches moved the tilt");
+    }
+
+    /// <summary>
+    /// Zooming out past the band and back must land on the view it started from, not near it.
+    /// </summary>
+    [Fact]
+    public void ZoomingOutToTheGlobeAndBackRestoresTheView()
+    {
+        using var engine = new TileRidgeEngine();
+        engine.Globe.Enabled = true;
+        var cam = PlaceOn(engine, -0.1276, 51.5072, 40);
+        cam.MaxPitch = MapCamera.PitchCeiling;
+        cam.Pitch = 55;
+        var before = cam.GetViewProjection((cam.CenterX, cam.CenterY));
+
+        for (var i = 0; i < 20; i++) engine.ZoomAt(2.0, 450, 450);
+        Assert.Equal(1.0, cam.GlobeBlend);
+        Assert.Equal(0.0, cam.EffectivePitch);
+        for (var i = 0; i < 20; i++) engine.ZoomAt(0.5, 450, 450);
+
+        Assert.Equal(55.0, cam.Pitch);
+        Assert.Equal(before, cam.GetViewProjection((cam.CenterX, cam.CenterY)));
+    }
+
+    /// <summary>
+    /// The opt-out, which is how a deliberately oblique planet - and the backend comparison that
+    /// wants one - still gets a tilted globe.
+    /// </summary>
+    [Fact]
+    public void TurningTheLevellingOffLeavesTheGlobeTilted()
+    {
+        using var engine = new TileRidgeEngine();
+        engine.Globe.Enabled = true;
+        engine.Globe.LevelTheView = false;
+        var cam = PlaceOn(engine, -0.1276, 51.5072, 17_717);
+        cam.MaxPitch = MapCamera.PitchCeiling;
+        cam.Pitch = 60;
+
+        Assert.Equal(1.0, cam.GlobeBlend);     // fully round
+        Assert.Equal(0.0, cam.GlobeLevelling); // and fully tilted
+        Assert.Equal(60.0, cam.EffectivePitch);
+    }
+
+    /// <summary>
+    /// On the flat map a turn is the bearing and nothing else, which is what it always was.
+    /// </summary>
+    [Fact]
+    public void TurningTheFlatMapMovesTheBearingAlone()
+    {
+        using var engine = new TileRidgeEngine();
+        engine.Globe.Enabled = true;                       // on, but nowhere near the band
+        var cam = PlaceOn(engine, -0.1276, 51.5072, 40);
+        var x = cam.CenterX;
+
+        engine.Rotate(30);
+        Assert.Equal(30.0, cam.Bearing, 9);
+        Assert.Equal(x, cam.CenterX, 9);
+    }
+
+    /// <summary>
+    /// On the globe the bearing is the wrong axis - it rolls the planet about the line of sight -
+    /// so the same gesture turns it on its own axis instead: the meridian under the camera moves
+    /// and a different face comes round. The scale is nothing else's business: the resolution,
+    /// the latitude and the bearing all have to come out untouched.
+    /// </summary>
+    [Fact]
+    public void TurningTheGlobeSpinsItOnItsAxis()
+    {
+        using var engine = new TileRidgeEngine();
+        engine.Globe.Enabled = true;
+        var cam = PlaceOn(engine, 0, 0, 17_717);
+        var (x, y, res) = (cam.CenterX, cam.CenterY, cam.Resolution);
+
+        engine.Rotate(90);
+
+        Assert.Equal(0.0, cam.Bearing, 9);                 // the planet did not roll over
+        Assert.Equal(y, cam.CenterY, 9);                   // nor travel north
+        Assert.Equal(res, cam.Resolution, 9);              // nor change size
+        const double world = 2 * Math.PI * GlobeOptions.EarthRadiusMetres;
+        // A quarter turn, and westward: the surface then travels with the pointer that asked.
+        Assert.Equal(x - world / 4, cam.CenterX, 3);
+    }
+
+    /// <summary>
+    /// Screen-right is east only when north is up. Turned about, the spin has to run the other
+    /// way or the planet would travel against the pointer that asked for it.
+    /// </summary>
+    [Fact]
+    public void TurningTheGlobeAtABearingOf180FollowsThePointerTheOtherWay()
+    {
+        using var engine = new TileRidgeEngine();
+        engine.Globe.Enabled = true;
+        var cam = PlaceOn(engine, 0, 0, 17_717);
+        cam.Bearing = 180;
+        var x = cam.CenterX;
+
+        engine.Rotate(90);
+
+        const double world = 2 * Math.PI * GlobeOptions.EarthRadiusMetres;
+        Assert.Equal(180.0, cam.Bearing, 9);          // still no roll
+        Assert.Equal(x + world / 4, cam.CenterX, 3);  // and the opposite way round from bearing 0
+    }
+
+    /// <summary>
+    /// Side on, the screen's horizontal runs along a meridian: no spin about the planet's axis
+    /// can follow a sideways drag, so the turn is a roll, which is all there is to do with it.
+    /// </summary>
+    [Fact]
+    public void TurningTheGlobeSidewaysOnRollsItBecauseNothingElseCan()
+    {
+        using var engine = new TileRidgeEngine();
+        engine.Globe.Enabled = true;
+        var cam = PlaceOn(engine, 0, 0, 17_717);
+        cam.Bearing = 90;
+        var x = cam.CenterX;
+
+        engine.Rotate(30);
+
+        Assert.Equal(120.0, cam.Bearing, 6);
+        Assert.Equal(x, cam.CenterX, 3);
+    }
+
+    /// <summary>
+    /// Round and back: a full turn comes back to the meridian it started on, through the wrap
+    /// rather than leaving the centre outside the only world the pyramid has.
+    /// </summary>
+    [Fact]
+    public void AFullTurnOfTheGlobeComesBackToWhereItStarted()
+    {
+        using var engine = new TileRidgeEngine();
+        engine.Globe.Enabled = true;
+        var cam = PlaceOn(engine, 0, 0, 17_717);
+        const double world = 2 * Math.PI * GlobeOptions.EarthRadiusMetres;
+
+        for (var i = 0; i < 36; i++)
+        {
+            engine.Rotate(10);
+            Assert.InRange(cam.CenterX, -world / 2 - 1, world / 2 + 1);
+            // Half way round is the far side of the planet, which is also what says the turn
+            // reached the centre at all rather than the bearing.
+            if (i == 17) Assert.Equal(world / 2, Math.Abs(cam.CenterX), 3);
+        }
+
+        Assert.Equal(0.0, cam.CenterX, 3);
+    }
+
+    /// <summary>
+    /// A drag that begins on the plane and ends on the planet has to change hands without a
+    /// jump, so part way through the morph the turn is shared between the two.
+    /// </summary>
+    [Fact]
+    public void TurningPartWayThroughTheMorphIsSharedBetweenBoth()
+    {
+        using var engine = new TileRidgeEngine();
+        engine.Globe.Enabled = true;
+        var half = (engine.Globe.StartResolution + engine.Globe.FullResolution) / 2;
+        var cam = PlaceOn(engine, 0, 0, half);
+        Assert.Equal(0.5, cam.GlobeBlend, 6);
+        var x = cam.CenterX;
+
+        engine.Rotate(40);
+
+        const double world = 2 * Math.PI * GlobeOptions.EarthRadiusMetres;
+        Assert.Equal(20.0, cam.Bearing, 6);
+        Assert.Equal(x - world * 20.0 / 360.0, cam.CenterX, 3);
+    }
 }

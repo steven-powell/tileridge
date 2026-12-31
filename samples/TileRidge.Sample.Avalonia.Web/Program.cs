@@ -143,7 +143,7 @@ public class ControlPanel : UserControl
             var cam = engine.Camera;
             cam.Resolution = 2 * 6378137.0 * TileRidge.Terrain.MercatorElevation.UnitsPerMetre(cam.CenterY)
                            / (Math.Max(cam.Height, 1) * 0.8);
-            cam.Pitch = 0;
+            // Tilt left alone: the globe levels the view itself and gives the tilt back on the way in.
             engine.InvalidateNow();
         };
         panel.Children.Add(globeCheck);

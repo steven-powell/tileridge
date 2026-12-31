@@ -1,4 +1,5 @@
 using System.Numerics;
+using TileRidge.Terrain;
 
 namespace TileRidge.Camera;
 
@@ -180,6 +181,55 @@ public sealed class MapCamera
     /// <summary>Hard limit on tilt, below the 90-degree horizon. Not configurable by design.</summary>
     public const double PitchCeiling = 85.0;
 
+    private GlobeOptions? _globe;
+
+    /// <summary>
+    /// Tells the camera which globe settings govern it, so that it can work out for itself how
+    /// far the ground under it has curved. Set once by the engine that owns both.
+    ///
+    /// <para>A camera built on its own has no globe and behaves exactly as it always did:
+    /// <see cref="EffectivePitch"/> is <see cref="Pitch"/>, and nothing here costs anything.</para>
+    /// </summary>
+    internal void CurveOnto(GlobeOptions globe) => _globe = globe;
+
+    /// <summary>
+    /// Metres of ground to a pixel at the view centre: <see cref="Resolution"/> with Mercator's
+    /// sec(latitude) stretch taken back out. This is the scale the globe's own thresholds are in.
+    /// </summary>
+    public double GroundResolution => Resolution / MercatorElevation.UnitsPerMetre(CenterY);
+
+    /// <summary>How far the ground has curved onto a sphere at this resolution: 0 flat, 1 round.</summary>
+    public double GlobeBlend => _globe is null ? 0.0 : _globe.BlendAt(GroundResolution);
+
+    /// <summary>
+    /// How much of the tilt the globe has taken away: 0 leaves <see cref="Pitch"/> alone, 1
+    /// levels the view completely.
+    ///
+    /// <para>Shaped by <see cref="GlobeOptions.LevellingAt"/>, which spreads it evenly across
+    /// the wheel rather than evenly across the resolution. Zero whenever
+    /// <see cref="GlobeOptions.LevelTheView"/> is off, which is how the backend comparison still
+    /// gets a tilted globe to look at.</para>
+    /// </summary>
+    public double GlobeLevelling => _globe is null ? 0.0 : _globe.LevellingAt(GroundResolution);
+
+    /// <summary>
+    /// The tilt the frame is actually drawn with, which is <see cref="Pitch"/> everywhere except
+    /// on a globe.
+    ///
+    /// <para>A sphere seen from a tilted camera sits off to one side of the frame with its near
+    /// limb cut off, which is not a view of a planet; levelling the camera as the ground rolls
+    /// up puts the earth in the middle of the frame where it belongs. <see cref="Pitch"/> keeps
+    /// the tilt that was asked for throughout - nothing overwrites it - so coming back down to a
+    /// city returns to the view that was left. That is the whole of the memory: there is no
+    /// stored copy to get out of step, because this is a function of the camera's own state and
+    /// is recomputed at every read, including between frames and inside a drag.</para>
+    ///
+    /// <para>Every piece of geometry works from this: the eye, the view matrix, the projection,
+    /// and the footprint that tile selection is driven by. <see cref="Pitch"/> is what a slider,
+    /// a saved pose or a recorded tour reads and writes.</para>
+    /// </summary>
+    public double EffectivePitch => _pitch * (1.0 - GlobeLevelling);
+
     /// <summary>
     /// Near plane as a fraction of the eye distance. Raised on hosts with a shallow depth buffer:
     /// the depth range is near..far, so a very small near plane spends most of the precision in
@@ -209,7 +259,7 @@ public sealed class MapCamera
         get
         {
             var d = Distance;
-            var p = DegToRad(_pitch);
+            var p = DegToRad(EffectivePitch);
             var b = DegToRad(Bearing);
             var sinP = Math.Sin(p);
             // Bearing 0 looks north: the eye sits south of the target and above it.
@@ -235,7 +285,7 @@ public sealed class MapCamera
         // up vector; use the bearing to define up on the ground plane instead.
         var b = DegToRad(Bearing);
         var northOnScreen = new Vector3((float)-Math.Sin(b), (float)Math.Cos(b), 0f);
-        var up = _pitch < 1e-6 ? northOnScreen : Vector3.UnitZ;
+        var up = EffectivePitch < 1e-6 ? northOnScreen : Vector3.UnitZ;
 
         return Matrix4x4.CreateLookAt(eye, target, up);
     }
@@ -244,7 +294,7 @@ public sealed class MapCamera
     public Matrix4x4 GetProjectionMatrix()
     {
         var d = Distance;
-        if (Projection == ProjectionMode.Orthographic || _pitch < 1e-9)
+        if (Projection == ProjectionMode.Orthographic || EffectivePitch < 1e-9)
         {
             // Orthographic reproduces the 2D map exactly; use it whenever there is no tilt.
             var hw = (float)(Width * Resolution * 0.5);
@@ -258,7 +308,7 @@ public sealed class MapCamera
         var near = (float)(d * NearPlaneFactor);
         // The far plane must reach the farthest visible ground. The top of the frustum grazes the
         // horizon as pitch approaches 90, so bound it by the pitch cap rather than letting it diverge.
-        var p = DegToRad(_pitch);
+        var p = DegToRad(EffectivePitch);
         var halfFov = DegToRad(FieldOfView) * 0.5;
         var topAngle = Math.Min(p + halfFov, DegToRad(89.0));
         var far = (float)(d / Math.Max(Math.Cos(topAngle), 0.02) * 2.0);

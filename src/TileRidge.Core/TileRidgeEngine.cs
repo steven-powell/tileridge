@@ -550,6 +550,10 @@ public sealed class TileRidgeEngine : IDisposable
 
     public TileRidgeEngine()
     {
+        // The camera works out its own levelling from these, so that it stays right between
+        // frames - inside a drag, and inside ZoomAt, which changes the resolution and then
+        // re-casts the cursor in the same call.
+        Camera.CurveOnto(Globe);
         // Changing any graphics-card switch asks for a frame, or on an on-demand host the change
         // would not appear until something else happened to redraw.
         Gpu = new GpuOptions
@@ -2124,8 +2128,9 @@ public sealed class TileRidgeEngine : IDisposable
         return (float)Math.Clamp(t, 0.0, 1.0);
     }
 
-    private double GlobeBlendNow()
-        => Globe.BlendAt(Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY));
+    // The camera computes this itself, from the same GlobeOptions, so that geometry taken
+    // between frames cannot disagree with the frame about how round the ground is.
+    private double GlobeBlendNow() => Camera.GlobeBlend;
 
     private int DrawSky(IGlDevice device)
     {
@@ -2139,7 +2144,7 @@ public sealed class TileRidgeEngine : IDisposable
         if (GlobeBlendNow() > 0) return 0;
 
         if (!Sky.Enabled || !Camera.HasSize) return 0;
-        if (Camera.Projection == ProjectionMode.Orthographic || Camera.Pitch < 1e-9) return 0;
+        if (Camera.Projection == ProjectionMode.Orthographic || Camera.EffectivePitch < 1e-9) return 0;
 
         return device.DrawSky(SkyUniformsNow(sx, sy, sz));
     }
@@ -2505,9 +2510,9 @@ public sealed class TileRidgeEngine : IDisposable
         if (SpinDegreesPerSecond != 0 && deltaSeconds > 0)
         {
             // Clamped: a tab that was in the background hands back a huge delta on its first
-            // frame, which would snap the view round instead of turning it.
-            Camera.Bearing += SpinDegreesPerSecond * Math.Min(deltaSeconds, 0.1);
-            InvalidateRequested?.Invoke();
+            // frame, which would snap the view round instead of turning it. Through Rotate, so
+            // that on the globe the planet turns on its axis rather than tipping over.
+            Rotate(SpinDegreesPerSecond * Math.Min(deltaSeconds, 0.1));
         }
 
         // Before anything is drawn, because both passes read them. Resolved into the space the
@@ -2985,7 +2990,7 @@ public sealed class TileRidgeEngine : IDisposable
         // level everywhere. Measured over Manhattan at 2 m/px and 55 degrees: a fixed 3000 m
         // allowance put the plane 3961 units up with the eye at about 830, and selection went from
         // 67 tiles across levels 16-18 to 220 with 179 of them at level 21, none of which exist.
-        var eyeAboveGround = Math.Max(Camera.Distance * Math.Cos(MapCamera.DegToRad(Camera.Pitch)), 1.0);
+        var eyeAboveGround = Math.Max(Camera.Distance * Math.Cos(MapCamera.DegToRad(Camera.EffectivePitch)), 1.0);
         Camera.ReliefRange = Math.Min(3000.0 * units, eyeAboveGround * 0.5);
     }
 
@@ -3003,7 +3008,7 @@ public sealed class TileRidgeEngine : IDisposable
         int SchemaId, double GlobeBlend)
     {
         public static SelectionKey For(MapCamera c, TileSelectionOptions o, ITileSchema schema) => new(
-            c.CenterX, c.CenterY, c.Resolution, c.Pitch, c.Bearing, (int)c.Projection,
+            c.CenterX, c.CenterY, c.Resolution, c.EffectivePitch, c.Bearing, (int)c.Projection,
             c.Width, c.Height, c.GroundHeight, c.ReliefRange, c.NearPlaneFactor, c.FieldOfView,
             o.MaxTiles, o.QualityBias, o.MaxGroundDistanceFactor, o.MinLevel, o.MaxLevel ?? -1,
             o.ScaleBudgetWithViewport, o.MaxBudgetScale,
@@ -3068,7 +3073,7 @@ public sealed class TileRidgeEngine : IDisposable
     {
         const double world = 2 * Math.PI * GlobeOptions.EarthRadiusMetres;
         var x = Camera.CenterX + dx;
-        if (Globe.BlendAt(Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY)) > 0)
+        if (Camera.GlobeBlend > 0)
         {
             // Into [-half, half), the range Web Mercator actually covers.
             x -= Math.Floor((x + world * 0.5) / world) * world;
@@ -3093,7 +3098,7 @@ public sealed class TileRidgeEngine : IDisposable
     /// </summary>
     private void MoveCentreNorth(double dy)
     {
-        if (Globe.BlendAt(Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY)) <= 0)
+        if (Camera.GlobeBlend <= 0)
         {
             Camera.CenterY += dy;
             return;
@@ -3150,7 +3155,7 @@ public sealed class TileRidgeEngine : IDisposable
         // cursor - at the limb it is wildly not. Worse, the correction moves CenterY, and on the
         // globe that is a change of scale as well as of place, so a wrong anchor would resize
         // the planet on every wheel click. Zooming about the centre is both simpler and right.
-        var onGlobe = Globe.BlendAt(Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY)) > 0;
+        var onGlobe = Camera.GlobeBlend > 0;
         if (anchor is not null && !onGlobe)
         {
             // Put the same ground point back under the cursor after the scale change.
@@ -3200,6 +3205,46 @@ public sealed class TileRidgeEngine : IDisposable
     {
         if (animate) Animator.AnimateTo(Camera, bearing: bearing);
         else Camera.Bearing = bearing;
+        InvalidateRequested?.Invoke();
+    }
+
+    /// <summary>
+    /// Turns the view by a relative amount - the gesture itself rather than a destination - and
+    /// is what a rotate drag, a pinch-rotate and the idle spin should all go through.
+    ///
+    /// <para>On the flat map this is <see cref="MapCamera.Bearing"/> and nothing else. On the
+    /// globe the bearing is the wrong axis: it rolls the planet about the line of sight, so the
+    /// pole swings away from the top of the frame and the earth appears to tip over rather than
+    /// to turn. What a globe turns on is its own axis, which from a levelled camera is a change
+    /// of longitude - the meridian under the camera moves and a different face of the planet
+    /// comes round, which is what spinning a globe looks like.</para>
+    ///
+    /// <para>Across the morph the two are mixed by the blend, so a drag that starts on the plane
+    /// and ends on the planet changes hands without either end jumping. The sign is chosen so
+    /// the surface travels with the pointer that asked for it: a positive turn, which rotates
+    /// the flat map clockwise, carries the globe's surface the same way across the screen - and
+    /// at a bearing of zero that is also the way the earth really turns, west to east, seen
+    /// from outside.</para>
+    ///
+    /// <para>Which way is east on the screen depends on the bearing, so only the east part of
+    /// the gesture can spin the planet, and what is left of it still rolls the view. At a
+    /// bearing of 180 the spin runs the other way, which is what keeps the surface under the
+    /// pointer; at 90, where the screen's horizontal runs along a meridian and no amount of
+    /// spinning about the axis can follow a sideways drag, the turn is a roll and nothing else.
+    /// Every step between is a continuous mix of the two.</para>
+    /// </summary>
+    public void Rotate(double deltaDegrees)
+    {
+        if (deltaDegrees == 0 || !double.IsFinite(deltaDegrees)) return;
+        var east = Math.Cos(MapCamera.DegToRad(Camera.Bearing));
+        var spin = Camera.GlobeBlend * east;
+        var roll = 1.0 - Camera.GlobeBlend * Math.Abs(east);
+        if (roll > 0) Camera.Bearing += deltaDegrees * roll;
+        if (spin != 0)
+        {
+            const double world = 2 * Math.PI * GlobeOptions.EarthRadiusMetres;
+            MoveCentreEast(-deltaDegrees / 360.0 * world * spin);
+        }
         InvalidateRequested?.Invoke();
     }
 

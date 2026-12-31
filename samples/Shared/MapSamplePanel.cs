@@ -1268,7 +1268,8 @@ public sealed class MapSamplePanel
             // frames a patch of it near the pole.
             var radius = 6378137.0 * MercatorElevation.UnitsPerMetre(cam.CenterY);
             cam.Resolution = 2 * radius / (Math.Max(cam.Height, 1) * 0.8);
-            cam.Pitch = 0;
+            // The tilt is left alone: the camera levels itself as the ground rolls up and puts
+            // the tilt back on the way in, and zeroing it here would throw away what it returns to.
             // No level cap. Selection is already driven by the error a tile would show, and
             // measured over London it picks the same 48 tiles capped at 4, capped at 5 and
             // uncapped - so a cap buys nothing and would have to be put back afterwards.
@@ -2233,7 +2234,13 @@ public sealed class MapSamplePanel
                                    + (scale > 1 ? $"   \u00d7{scale:0}" : "");
                 }
             }
-            _stats.Text = $"{s}\npitch {_map.Camera.Pitch:F1}°  bearing {_map.Camera.Bearing:F0}°\nres {_map.Camera.Resolution:F2} m/px  {_map.Camera.Projection}\nground {groundM:F0} m  dem {_map.Engine.Terrain.CachedTiles} tiles  depth {_map.Engine.DepthBits}b\n{BuildingStatus()}{CacheStatus()}";
+            // The tilt the globe is holding back is worth showing, or a levelled frame reading
+            // "pitch 55" looks like a bug rather than like a tilt that is being kept.
+            var level = _map.Camera.GlobeLevelling;
+            var tilt = level > 0.001
+                ? $"pitch {_map.Camera.EffectivePitch:F1}° of {_map.Camera.Pitch:F1}° held"
+                : $"pitch {_map.Camera.Pitch:F1}°";
+            _stats.Text = $"{s}\n{tilt}  bearing {_map.Camera.Bearing:F0}°\nres {_map.Camera.Resolution:F2} m/px  {_map.Camera.Projection}\nground {groundM:F0} m  dem {_map.Engine.Terrain.CachedTiles} tiles  depth {_map.Engine.DepthBits}b\n{BuildingStatus()}{CacheStatus()}";
             // Keys and right-drag also change the camera, so follow it rather than only driving it.
             if (Math.Abs(pitchSlider.Value - _map.Camera.Pitch) > 0.5) pitchSlider.Value = _map.Camera.Pitch;
             var bearing = ((_map.Camera.Bearing % 360) + 360) % 360;

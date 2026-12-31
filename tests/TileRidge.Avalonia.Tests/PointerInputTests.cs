@@ -120,6 +120,33 @@ public class PointerInputTests
         Assert.True(Math.Abs(map.Camera.Bearing) > 0, $"right-drag did not rotate: bearing {map.Camera.Bearing:F2}");
     }
 
+    /// <summary>
+    /// On the globe the same drag turns the planet on its own axis instead of rolling it about
+    /// the line of sight, and leaves the tilt the view will return to alone - otherwise every
+    /// spin of the planet would quietly rewrite it.
+    /// </summary>
+    [AvaloniaFact]
+    public void RightDrag_OnTheGlobe_SpinsThePlanetAndKeepsTheTilt()
+    {
+        var (window, map) = Build();
+        map.Engine.Globe.Enabled = true;
+        map.Camera.MaxPitch = MapCamera.PitchCeiling;
+        map.Camera.Pitch = 55;
+        // Far enough out that the ground is a full sphere.
+        map.Camera.Resolution = 40_000 * global::TileRidge.Terrain.MercatorElevation.UnitsPerMetre(map.Camera.CenterY);
+        Assert.Equal(1.0, map.Camera.GlobeBlend);
+        var (x, bearing) = (map.Camera.CenterX, map.Camera.Bearing);
+
+        window.MouseDown(new Point(400, 400), MouseButton.Right);
+        window.MouseMove(new Point(460, 300));      // sideways and up, as a person would
+        window.MouseUp(new Point(460, 300), MouseButton.Right);
+
+        Assert.Equal(bearing, map.Camera.Bearing);                     // did not roll over
+        Assert.True(map.Camera.CenterX < x - 1, $"the planet did not turn: {x:F0} -> {map.Camera.CenterX:F0}");
+        Assert.Equal(55.0, map.Camera.Pitch, 6);                       // the tilt is untouched
+        Assert.Equal(0.0, map.Camera.EffectivePitch);                  // and the frame is level
+    }
+
     [AvaloniaFact]
     public void RightDrag_CannotPushPitchPastTheClamp()
     {

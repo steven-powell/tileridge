@@ -260,10 +260,12 @@ public sealed partial class TileRidgeView : IDisposable
                 v._lastDrag = (x, y);
                 break;
             case Move when v._lastRightDrag is { } rfrom:
-                // Right-drag tilts and rotates, as on the desktop.
+                // Right-drag tilts and rotates, as on the desktop: the tilt scaled by what the
+                // globe has levelled away, and the turn through Rotate so that on the globe the
+                // planet spins on its own axis.
                 v._pointerTravel += Math.Abs(x - rfrom.X) + Math.Abs(y - rfrom.Y);
-                v._engine.SetPitch(v.Camera.Pitch + (rfrom.Y - y) * 0.25);
-                v._engine.SetBearing(v.Camera.Bearing + (x - rfrom.X) * 0.3);
+                v._engine.SetPitch(v.Camera.Pitch + (rfrom.Y - y) * 0.25 * (1.0 - v.Camera.GlobeLevelling));
+                v._engine.Rotate((x - rfrom.X) * 0.3);
                 v._lastRightDrag = (x, y);
                 break;
             case Up:

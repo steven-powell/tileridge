@@ -87,9 +87,13 @@ public sealed class TileRidgePointerInput
         {
             var moved = Math.Abs(position.X - rp.X) + Math.Abs(position.Y - rp.Y);
             _pointerTravel += moved;
-            // Right-drag tilts and rotates, as in most 3D map viewers.
-            _engine.SetPitch(_engine.Camera.Pitch - (position.Y - rp.Y) * 0.25);
-            _engine.SetBearing(_engine.Camera.Bearing + (position.X - rp.X) * 0.3);
+            // Right-drag tilts and rotates, as in most 3D map viewers. The tilt is scaled by
+            // what the globe has levelled away, so a spin of the planet does not quietly rewrite
+            // the tilt the view will return to on the way back in; Rotate turns the globe on its
+            // own axis rather than rolling it about the line of sight.
+            var tiltable = 1.0 - _engine.Camera.GlobeLevelling;
+            _engine.SetPitch(_engine.Camera.Pitch - (position.Y - rp.Y) * 0.25 * tiltable);
+            _engine.Rotate((position.X - rp.X) * 0.3);
             _lastRightDragPoint = position;
             return;
         }

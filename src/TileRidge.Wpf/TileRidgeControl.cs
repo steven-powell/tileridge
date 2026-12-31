@@ -199,8 +199,10 @@ public class TileRidgeControl : System.Windows.Controls.ContentControl, IDisposa
             var dx = pos.X - rp.X;
             var dy = pos.Y - rp.Y;
             _pointerTravel += Math.Abs(dx) + Math.Abs(dy);
-            _engine.SetPitch(Camera.Pitch - dy * 0.25);
-            _engine.SetBearing(Camera.Bearing + dx * 0.3);
+            // The tilt is scaled by what the globe has levelled away, so spinning the planet
+            // does not rewrite the tilt the view returns to; Rotate turns it on its own axis.
+            _engine.SetPitch(Camera.Pitch - dy * 0.25 * (1.0 - Camera.GlobeLevelling));
+            _engine.Rotate(dx * 0.3);
             _lastRightDragPoint = pos;
             return;
         }

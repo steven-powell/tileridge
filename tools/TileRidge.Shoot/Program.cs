@@ -4859,6 +4859,161 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     failures += Check("the planet is round rather than an ellipse",
         Math.Abs(onAspect - 1.0) < 0.04, $"height over width {onAspect:F3}");
 
+    // --- the camera levels itself, and keeps the tilt ---
+    //
+    // A tilted camera over a sphere is not a view of a planet: the globe slides to one side of
+    // the frame with its near limb off the bottom edge. So the camera gives the tilt up as the
+    // ground rolls up - and keeps it, for the way back in.
+    //
+    // The claim is that a tilted camera on the globe draws the SAME FRAME as a level one, which
+    // is stronger than any measure of where the disc sits, and the control is in the same run:
+    // with Globe.LevelTheView off the identical camera must draw something quite different. A
+    // check that only looked at the levelled arm would pass just as well if the tilt were being
+    // ignored everywhere rather than levelled here.
+    {
+        static (double X, double Y, double R) DiscCentre(string path, SKColor sky)
+        {
+            using var bmp = SKBitmap.Decode(path);
+            if (bmp is null) return (0, 0, 0);
+            bool Background(SKColor c) => Math.Abs(c.Red - sky.Red) < 12
+                                       && Math.Abs(c.Green - sky.Green) < 12
+                                       && Math.Abs(c.Blue - sky.Blue) < 12;
+            int minX = bmp.Width, maxX = -1, minY = bmp.Height, maxY = -1;
+            for (var y = 0; y < bmp.Height; y++)
+                for (var x = 0; x < bmp.Width; x++)
+                {
+                    if (Background(bmp.GetPixel(x, y))) continue;
+                    if (x < minX) minX = x; if (x > maxX) maxX = x;
+                    if (y < minY) minY = y; if (y > maxY) maxY = y;
+                }
+            if (maxX < 0) return (0, 0, 0);
+            return ((minX + maxX) / 2.0, (minY + maxY) / 2.0, (maxX - minX + 1.0) / 2);
+        }
+
+        var globeMaxPitchWas = engine.Camera.MaxPitch;
+        engine.Camera.MaxPitch = MapCamera.PitchCeiling;
+        engine.Camera.Pitch = 60;
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+        var levelled = Path.Combine(outDir, "globe-tilt-levelled.png");
+        SavePng(gl, width, height, levelled);
+        var keptAfterLevelling = engine.Camera.Pitch;
+        var drawnWhenLevelled = engine.Camera.EffectivePitch;
+
+        engine.Globe.LevelTheView = false;
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+        var oblique = Path.Combine(outDir, "globe-tilt-oblique.png");
+        SavePng(gl, width, height, oblique);
+        var drawnWhenOblique = engine.Camera.EffectivePitch;
+        engine.Globe.LevelTheView = true;
+
+        var levelledMoved = ChangedFraction(levelled, globeOnPath);
+        var obliqueMoved = ChangedFraction(oblique, globeOnPath);
+        var (lx, ly, lr) = DiscCentre(levelled, space);
+        var (ox, oy, _) = DiscCentre(oblique, space);
+        var levelledOff = Math.Sqrt((lx - width / 2.0) * (lx - width / 2.0) + (ly - height / 2.0) * (ly - height / 2.0));
+        var obliqueOff = Math.Sqrt((ox - width / 2.0) * (ox - width / 2.0) + (oy - height / 2.0) * (oy - height / 2.0));
+
+        Console.WriteLine($"  tilt 60: levelled draws {drawnWhenLevelled:F1}deg and moves {levelledMoved:P2} of the frame, "
+                          + $"disc {levelledOff:F1}px off centre; oblique draws {drawnWhenOblique:F1}deg, "
+                          + $"moves {obliqueMoved:P2}, disc {obliqueOff:F1}px off centre");
+
+        failures += Check("a tilted camera on the globe draws the frame a level one would",
+            levelledMoved < 0.01, $"{levelledMoved:P2} of the frame differs from the same view at pitch 0");
+
+        failures += Check("the planet stays in the middle of the frame when the camera is tilted",
+            levelledOff < 8, $"the disc sits {levelledOff:F1}px from the centre of the frame");
+
+        failures += Check("and the tilt is still there to come back to",
+            Math.Abs(keptAfterLevelling - 60) < 1e-9, $"Camera.Pitch reads {keptAfterLevelling:F1} and should read 60");
+
+        // The control. Without it the two checks above would pass on a renderer that had never
+        // heard of pitch at all.
+        failures += Check("the same tilt without the levelling moves the planet off centre",
+            obliqueOff > 30 && obliqueMoved > 0.10,
+            $"the oblique disc is only {obliqueOff:F1}px off centre and moved {obliqueMoved:P2} of the frame");
+
+        // --- turning the view spins the planet on its axis ---
+        //
+        // Direction measured on screen rather than argued from the sign: a row across the middle
+        // of the disc is matched against the same row before the turn, and the shift that fits
+        // best says which way the surface travelled. Six degrees is 14 pixels at this framing,
+        // measured - far enough to find, and near enough that the same features are still in
+        // the row to be found. The band is kept well inside the limb, where the surface moves
+        // across the screen rather than round the edge of the disc.
+        static int RowShift(string before, string after, int row, int from, int to, int window)
+        {
+            using var ba = SKBitmap.Decode(before);
+            using var bb = SKBitmap.Decode(after);
+            if (ba is null || bb is null) return 0;
+            var best = 0;
+            var bestCost = double.MaxValue;
+            for (var shift = -window; shift <= window; shift++)
+            {
+                double cost = 0;
+                var n = 0;
+                for (var x = from; x < to; x++)
+                {
+                    var sx = x + shift;
+                    if (sx < 0 || sx >= bb.Width) continue;
+                    var a = ba.GetPixel(x, row);
+                    var b = bb.GetPixel(sx, row);
+                    cost += Math.Abs(a.Red - b.Red) + Math.Abs(a.Green - b.Green) + Math.Abs(a.Blue - b.Blue);
+                    n++;
+                }
+                if (n == 0) continue;
+                cost /= n;
+                if (cost < bestCost) { bestCost = cost; best = shift; }
+            }
+            return best;
+        }
+
+        engine.Camera.Pitch = 0;
+        var spinFromX = engine.Camera.CenterX;
+        var spinBearing = engine.Camera.Bearing;
+        var spinRes = engine.Camera.Resolution;
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+        var spinBefore = Path.Combine(outDir, "globe-spin-before.png");
+        SavePng(gl, width, height, spinBefore);
+
+        engine.Rotate(6);
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+        var spinAfter = Path.Combine(outDir, "globe-spin-after.png");
+        SavePng(gl, width, height, spinAfter);
+
+        var (sx2, sy2, sr2) = DiscCentre(spinAfter, space);
+        var spunOff = Math.Sqrt((sx2 - width / 2.0) * (sx2 - width / 2.0) + (sy2 - height / 2.0) * (sy2 - height / 2.0));
+        // A band either side of the centre, inside the disc, where the surface moves most nearly
+        // across the screen rather than round the limb.
+        var half = (int)(lr * 0.45);
+        var shift = RowShift(spinBefore, spinAfter, height / 2, width / 2 - half, width / 2 + half, 40);
+        var spunChanged = ChangedFraction(spinAfter, spinBefore);
+
+        Console.WriteLine($"  spin 6deg: surface moved {shift}px, {spunChanged:P2} of the frame changed, "
+                          + $"bearing {engine.Camera.Bearing:F2} was {spinBearing:F2}, disc {spunOff:F1}px off centre, "
+                          + $"radius {sr2:F1}px was {lr:F1}px");
+
+        failures += Check("turning the view on the globe moves the surface across the screen",
+            shift >= 8 && shift <= 28, $"the best match is a shift of {shift}px, and 6 degrees is about 16");
+
+        failures += Check("turning the globe does not roll it about the line of sight",
+            Math.Abs(engine.Camera.Bearing - spinBearing) < 1e-9,
+            $"the bearing went from {spinBearing:F3} to {engine.Camera.Bearing:F3}");
+
+        failures += Check("turning the globe leaves it the same size and in the same place",
+            spunOff < 8 && Math.Abs(sr2 - lr) < 6 && Math.Abs(engine.Camera.Resolution - spinRes) < 1e-6,
+            $"disc {spunOff:F1}px off centre, radius {sr2:F1} against {lr:F1}, resolution {engine.Camera.Resolution:F3} against {spinRes:F3}");
+
+        engine.Camera.CenterX = spinFromX;
+        engine.Camera.Pitch = 0;
+        engine.Camera.MaxPitch = globeMaxPitchWas;
+        Volatile.Write(ref dirty, true);
+        SettleFully();
+    }
+
     // --- the hole at the pole ---
     //
     // Web Mercator stops at 85.051 degrees, so a sphere built from its tiles is open at both

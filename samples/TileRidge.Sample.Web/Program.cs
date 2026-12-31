@@ -166,7 +166,7 @@ internal static partial class Program
             var cam = engine.Camera;
             var radius = 6378137.0 * TileRidge.Terrain.MercatorElevation.UnitsPerMetre(cam.CenterY);
             cam.Resolution = 2 * radius / (Math.Max(cam.Height, 1) * 0.8);
-            cam.Pitch = 0;
+            // Tilt left alone: the globe levels the view itself and gives the tilt back on the way in.
         }
         engine.InvalidateNow();
         return on;

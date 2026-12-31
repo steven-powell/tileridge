@@ -149,8 +149,47 @@ The resolutions are **ground** metres a pixel, not projected — `Camera.Resolut
 var radius = 6378137.0 * MercatorElevation.UnitsPerMetre(engine.Camera.CenterY);
 engine.Camera.Resolution = 2 * radius / (engine.Camera.Height * 0.8);
 engine.Camera.Projection = ProjectionMode.Perspective;
-engine.SetPitch(45);          // and the limb comes with it
 ```
+
+### The camera levels itself, and keeps the tilt
+
+A tilted camera over a sphere puts the planet off to one side of the frame with its near limb
+cut off, so the camera straightens up as the ground rolls up and the earth sits in the middle of
+the frame. It unwinds evenly across the five or so wheel notches the warp itself runs over -
+about eleven degrees of a sixty-degree tilt a notch - and it is given up rather than thrown
+away: `Camera.Pitch` keeps what was
+asked for the whole time, and the view returns to it on the way back in.
+
+```csharp
+engine.SetPitch(55);
+// zoomed out to the globe
+engine.Camera.Pitch;            // 55, the tilt the view will return to
+engine.Camera.EffectivePitch;   // 0, the tilt the frame is drawn with
+engine.Camera.GlobeLevelling;   // 1, how much of the tilt the globe has taken
+engine.Globe.LevelTheView = false;   // to look at a deliberately oblique planet
+```
+
+Read `Pitch` for a slider, a saved pose or a recorded tour; `EffectivePitch` is what the eye, the
+view matrix and tile selection work from.
+
+### Turning the view turns the planet
+
+The bearing is the wrong axis on a globe — it rolls the planet about the line of sight, tipping
+the pole away from the top of the frame. `Rotate` is the relative turn, and on the globe it spins
+the planet on its own axis instead: the meridian under the camera moves and a different face
+comes round.
+
+```csharp
+engine.Rotate(deltaDegrees);    // bearing on the flat map, longitude on the globe
+engine.SpinDegreesPerSecond = 8;  // the idle spin goes the same way
+```
+
+Route a rotate drag and a pinch-rotate through it; the hosts already do. Across the morph the two
+are mixed by the blend, so a drag that starts on the plane and ends on the planet changes hands
+without a jump. Only the east part of a turn can spin the planet, so at a bearing of 180 the spin
+runs the other way and the surface still travels with the pointer, and at 90 - where the screen's
+horizontal runs along a meridian - the turn rolls the view instead, because nothing else can
+follow the drag. `SetBearing` stays an absolute bearing for anyone who wants one.
 
 Dragging works across the whole planet, antimeridian included, and holds the globe the size it
 was as the camera travels north. Wheel zoom goes about the centre of the view rather than the
@@ -876,7 +915,8 @@ which is where anything standing on the roof belongs. The index costs about 17 M
 
 Left-drag pans, the wheel zooms about the cursor, right-drag tilts and turns. Two fingers pinch
 to zoom on Avalonia and in the browser, where there are two fingers to pinch with; WPF takes the
-mouse only.
+mouse only. On the globe the turn half of a right-drag spins the planet on its axis and the tilt
+half stands down, so a spin leaves the tilt the view will return to alone.
 
 ## Knowing when the map moved
 
@@ -889,6 +929,9 @@ engine.ViewChanged += view =>
     Reposition(view.Resolution, view.BearingDegrees, view.PitchDegrees);
 };
 ```
+
+`PitchDegrees` is the tilt that was asked for, so a view saved from here can be restored as it
+was; on the globe the frame is drawn levelled, which `Camera.EffectivePitch` reports.
 
 Raised once a frame, after it is drawn, and only when the view actually differs - sub-pixel
 movement does not. It is a frame-by-frame comparison rather than a notification on each method

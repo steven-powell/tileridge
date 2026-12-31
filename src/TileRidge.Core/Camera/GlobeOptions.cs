@@ -61,6 +61,22 @@ public sealed class GlobeOptions
     public const double EarthRadiusMetres = 6378137.0;
 
     /// <summary>
+    /// Whether the camera levels itself as the ground rolls up, so the planet is seen from
+    /// straight on and sits in the middle of the frame.
+    ///
+    /// <para>On by default, because a tilted camera over a sphere is not a view of a planet: the
+    /// globe slides to one side of the frame, its near limb runs off the bottom edge, and the
+    /// axis leans. The tilt is not thrown away - <see cref="TileRidge.Camera.MapCamera.Pitch"/>
+    /// keeps it and the view returns to it on the way back in - only
+    /// <see cref="TileRidge.Camera.MapCamera.EffectivePitch"/> gives it up, and it does so
+    /// smoothly across the same two zoom levels the warp itself runs over.</para>
+    ///
+    /// <para>Turn it off to look at a tilted globe deliberately: an oblique planet with its limb
+    /// against space is a fine shot, and the backend comparison wants that frame too.</para>
+    /// </summary>
+    public bool LevelTheView { get; set; } = true;
+
+    /// <summary>
     /// What fills the hole at each pole, as red, green and blue in 0..1.
     ///
     /// Web Mercator stops at 85.051 degrees, so a globe built from its tiles is open at both
@@ -75,6 +91,32 @@ public sealed class GlobeOptions
     /// streaking it exists to cover, which is what the first attempt did.
     /// </summary>
     public (float R, float G, float B) CapColour { get; set; } = (0.66f, 0.73f, 0.81f);
+
+    /// <summary>
+    /// How much of the camera's tilt has been given up at a given ground resolution: 0 none,
+    /// 1 fully levelled. Zero whenever <see cref="LevelTheView"/> is off.
+    ///
+    /// <para>A ramp in the <i>logarithm</i> of the resolution, where <see cref="BlendAt"/> is a
+    /// ramp in the resolution itself, and that is not a detail. The control is a wheel, whose
+    /// notches are a constant ratio - 1.3 on every host here - so the band is about five notches
+    /// wide however it is measured, and what a person feels is how much the tilt moves per
+    /// notch. Measured from 60 degrees across those notches: a ramp in the resolution gives a
+    /// worst step of 17.1 degrees, smoothstepped 19.4, and this one 11.4 - the same on every
+    /// notch, because even steps in the resolution's logarithm are even steps on the wheel. The
+    /// smooth-looking curve is the worst of the three here; its flat ends are spent inside a
+    /// single notch where nobody can see them.</para>
+    /// </summary>
+    public double LevellingAt(double groundResolution)
+    {
+        if (!Enabled || !LevelTheView) return 0.0;
+        var start = StartResolution;
+        var full = FullResolution;
+        // A band that is degenerate or starts at zero has no logarithm to ramp through; fall
+        // back to the warp's own switch so the two cannot disagree about which side we are on.
+        if (full <= start || start <= 0 || !double.IsFinite(groundResolution)) return BlendAt(groundResolution);
+        var t = Math.Log(groundResolution / start) / Math.Log(full / start);
+        return t <= 0.0 ? 0.0 : t >= 1.0 ? 1.0 : t;
+    }
 
     /// <summary>
     /// How far the warp has run at a given ground resolution: 0 flat, 1 sphere.

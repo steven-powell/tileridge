@@ -257,6 +257,78 @@ cursor anchor on the globe for a related reason: the anchor comes from `TryScree
 is wrong once the ground is a sphere, and applying it would move `CenterY` and rescale the
 planet on every wheel click.
 
+**The camera levels itself on the globe, and there is only ever one pitch.** `MapCamera.Pitch`
+stays the tilt that was asked for and nothing overwrites it; `EffectivePitch` is `Pitch` times
+one minus `GlobeOptions.LevellingAt`, and every piece of geometry works from that one - the eye,
+the up vector, the projection's two thresholds, the footprint, and the selection key. That is
+the whole of the "remember the tilt": there is no stored copy to get out of step.
+
+The two halves of that are each load-bearing. **Writing a reduced pitch into `Pitch` does not
+work**: the sample's stats tick copies `Camera.Pitch` into the pitch slider and the slider calls
+`SetPitch`, so the memory would be gone within a frame, and `TourRecorder` and the animator's
+snapshot would both capture the flattened value. **Pushing a levelling factor onto the camera
+once a frame does not work either**: `Drag`, `ZoomAt` and picking all run between frames, and
+`ZoomAt` changes the resolution and then re-casts the cursor inside the same call. So the camera
+is handed the `GlobeOptions` itself (`CurveOnto`, from the engine's constructor) and works out
+`GlobeBlend` and `GlobeLevelling` from its own state at every read. A camera built on its own has
+no globe, and `EffectivePitch` is then `Pitch` exactly.
+
+**The levelling ramps in the logarithm of the resolution, and that is the whole of "gradually".**
+The band is 2,000 to 8,000 ground metres a pixel and a wheel notch is 1.3 on every host, so
+there are about five notches to unwind a tilt in however the ramp is shaped - which means the
+shape's only job is to spread the tilt evenly over those five. Worst single notch, from a
+60-degree tilt:
+
+| ramp | worst notch | from 60 degrees |
+|---|---|---|
+| linear in resolution | 17.1 | 60.0 54.0 46.2 36.1 22.9 5.7 0 |
+| smoothstepped in resolution | **19.4** | 60.0 58.3 51.9 39.0 19.5 1.5 0 |
+| smoothstepped in log resolution | 16.8 | 60.0 54.4 40.7 23.9 8.9 0.5 0 |
+| **linear in log resolution** | **11.4** | 60.0 48.6 37.3 25.9 14.6 3.2 0 |
+
+So the obvious choice is the worst one: smoothstep's flat ends are spent inside a single notch
+where nobody can see them, and it pays for them with a steeper middle. Notches are a constant
+ratio, so even steps in the logarithm are even steps under the hand - 11.4 degrees on every one.
+`TheTiltComesOffEvenlyAcrossTheWheel` walks real notches and refuses anything over 12.5, which
+both rejected shapes fail. Easing it over a wider band than the warp was considered and
+rejected separately: the tilt would start leaving while the ground was still flat, with nothing
+on screen to explain why.
+
+`CameraView` and `TourRecorder` deliberately report `Pitch`, so a saved pose round-trips, and the
+compass rose - which is drawn through the vector layer and so is on screen on the globe - reads
+the bearing from the same place. The bearing is **not** levelled for that reason: the drawn frame
+and the reported view would then disagree about which way is north, which is worse than a rolled
+planet. Turning the view handles the roll instead, below.
+
+`Globe.LevelTheView = false` is the opt-out, and it is also the control in the render check: a
+check that only looks at the levelled arm passes just as well on a renderer that has never heard
+of pitch, so the Shoot block draws the same tilted camera both ways. Levelled it must match the
+pitch-0 frame to under 1% of pixels with the disc inside 8 px of the frame centre; oblique, the
+identical camera must move over 10% of the frame and put the disc more than 30 px off centre.
+**The tilted-globe measurements further down are reached through that flag**, not by a pitch alone.
+
+**Turning the view is a relative gesture, and on the globe it is not the bearing.** `Rotate` is
+the one entry point: `Bearing +=` at blend 0, `MoveCentreEast` at blend 1, split by the blend in
+between so a drag that starts on the plane and ends on the planet changes hands without a jump.
+Bearing on a sphere rolls the planet about the line of sight - the pole swings away from the top
+of the frame and the earth tips over rather than turning - where a change of longitude is what
+spinning a globe looks like. The three hosts' rotate drags and the idle spin all route through
+it; `SetBearing` stays absolute for a slider, and is labelled as one ("which compass direction
+is up the screen"), so it is left to roll the planet if that is what someone asks it for.
+
+The sign is "the surface travels with the pointer", which at bearing 0 is west for a positive
+turn and is also the way the earth really turns seen from outside - measured on screen rather
+than argued, by matching a row across the middle of the disc before and after a six-degree turn
+and taking the shift that fits best, 14 px at the 0.8 fit in a 900x600 frame. **Screen-right is
+east only at bearing 0**, so only the east component of the gesture can spin the planet and
+what is left of it still rolls the view: `spin = blend * cos(bearing)`, `roll = 1 - blend *
+|cos(bearing)|`. At 180 the spin runs the other way, which is what keeps the surface under the
+pointer; at 90, where the screen's horizontal runs along a meridian and no spin about the axis
+can follow a sideways drag, it is a roll and nothing else. Any right-drag on the flat map leaves
+a bearing behind, so that is the state a person zooms out in - a version that ignored the
+bearing moved the planet backwards there, and both cases are pinned by tests. The tilt half of a right-drag is scaled by `1 - GlobeLevelling` in each host, or every
+spin of the planet would quietly rewrite the tilt the view returns to.
+
 **`CenterX` wraps, and that is not cosmetic.** `MoveCentreEast` brings the centre back inside
 the world on every drag while the blend is above zero. On the globe a centre at 200 degrees east
 draws perfectly, because tiles move to the copy nearest the camera - and then the globe goes off,
@@ -270,7 +342,9 @@ x: latitude genuinely stops at 85 degrees, longitude comes round. Centred on 170
 globe was sliced clean in half - drawn disc 170 pixels of radius against the 279 a London view
 gives, 18.6% of the frame against 30.2%.
 
-**The hull is what makes a tilted globe work, and that is luck worth knowing about.**
+**The hull is what makes a tilted globe work, and that is luck worth knowing about.** (Reaching
+a tilted globe at all now means `Globe.LevelTheView = false`; with the default the camera
+straightens up and none of what follows is on screen.)
 `GetGlobeCapPolygon` centres the cap on the view centre, but a pitched eye is not above the view
 centre - at pitch 60 its subpoint is a couple of radii off to one side, so the cap is both too
 small and in the wrong place. Nothing is missing anyway, because the flat quad at a tilt is a
