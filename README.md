@@ -186,10 +186,10 @@ engine.SpinDegreesPerSecond = 8;  // the idle spin goes the same way
 
 Route a rotate drag and a pinch-rotate through it; the hosts already do. Across the morph the two
 are mixed by the blend, so a drag that starts on the plane and ends on the planet changes hands
-without a jump. Only the east part of a turn can spin the planet, so at a bearing of 180 the spin
-runs the other way and the surface still travels with the pointer, and at 90 - where the screen's
-horizontal runs along a meridian - the turn rolls the view instead, because nothing else can
-follow the drag. `SetBearing` stays an absolute bearing for anyone who wants one.
+without a jump. A round planet is never rolled, whatever bearing the camera arrived with: a
+positive turn always carries it eastward past the camera, the way the earth turns, and with
+north up that is also the way the pointer moved. `SetBearing` stays an absolute bearing for
+anyone who wants one.
 
 Dragging works across the whole planet, antimeridian included, and holds the globe the size it
 was as the camera travels north. Wheel zoom goes about the centre of the view rather than the

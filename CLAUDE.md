@@ -316,17 +316,24 @@ spinning a globe looks like. The three hosts' rotate drags and the idle spin all
 it; `SetBearing` stays absolute for a slider, and is labelled as one ("which compass direction
 is up the screen"), so it is left to roll the planet if that is what someone asks it for.
 
-The sign is "the surface travels with the pointer", which at bearing 0 is west for a positive
-turn and is also the way the earth really turns seen from outside - measured on screen rather
-than argued, by matching a row across the middle of the disc before and after a six-degree turn
-and taking the shift that fits best, 14 px at the 0.8 fit in a 900x600 frame. **Screen-right is
-east only at bearing 0**, so only the east component of the gesture can spin the planet and
-what is left of it still rolls the view: `spin = blend * cos(bearing)`, `roll = 1 - blend *
-|cos(bearing)|`. At 180 the spin runs the other way, which is what keeps the surface under the
-pointer; at 90, where the screen's horizontal runs along a meridian and no spin about the axis
-can follow a sideways drag, it is a roll and nothing else. Any right-drag on the flat map leaves
-a bearing behind, so that is the state a person zooms out in - a version that ignored the
-bearing moved the planet backwards there, and both cases are pinned by tests. The tilt half of a right-drag is scaled by `1 - GlobeLevelling` in each host, or every
+A positive turn always carries the planet eastward past the camera, the way the earth itself
+turns, and with north up - the ordinary case - that is also the way the pointer moved. Measured
+on screen rather than argued, by matching a row across the middle of the disc before and after
+a six-degree turn and taking the shift that fits best: 14 px at the 0.8 fit in a 900x600 frame.
+
+**A round planet is never rolled, whatever bearing the camera arrived with**, and every
+right-drag on the flat map leaves one behind, so arriving with a bearing is the ordinary case
+rather than the odd one. Screen-right is east only at bearing 0, so scaling the spin by
+`cos(bearing)` - to keep the surface under the pointer at every bearing - looks like the
+thorough answer and is wrong twice. It leaves the planet barely able to turn through a third of
+all bearings, cos being under a half from 60 to 120 degrees. And whatever is not spent on the
+spin has to go somewhere, which is a roll, which **ratchets**: a positive turn only ever raises
+the bearing, and the roll is strongest exactly where the spin is weakest, so 90 is not a
+crossing but a slope into 180. The control that asks for this is literally labelled "Rotate the
+view" and turns continuously - sixty seconds of it at eight degrees a second took the bearing
+from **37 to 164.6**, which is the tipping-over the spin exists to replace. Both are pinned:
+`TurningTheGlobeNeverRollsIt` at 37, 90 and 180, and `TheIdleSpinDoesNotRatchetTheBearingRound`,
+each watched red against the cosine version. The tilt half of a right-drag is scaled by `1 - GlobeLevelling` in each host, or every
 spin of the planet would quietly rewrite the tilt the view returns to.
 
 **`CenterX` wraps, and that is not cosmetic.** `MoveCentreEast` brings the centre back inside

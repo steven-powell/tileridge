@@ -3226,21 +3226,27 @@ public sealed class TileRidgeEngine : IDisposable
     /// at a bearing of zero that is also the way the earth really turns, west to east, seen
     /// from outside.</para>
     ///
-    /// <para>Which way is east on the screen depends on the bearing, so only the east part of
-    /// the gesture can spin the planet, and what is left of it still rolls the view. At a
-    /// bearing of 180 the spin runs the other way, which is what keeps the surface under the
-    /// pointer; at 90, where the screen's horizontal runs along a meridian and no amount of
-    /// spinning about the axis can follow a sideways drag, the turn is a roll and nothing else.
-    /// Every step between is a continuous mix of the two.</para>
+    /// <para>A round planet is never rolled, whatever the bearing is: once the blend is full the
+    /// turn moves the meridian and the bearing is left exactly where it was. Scaling the spin by
+    /// the cosine of the bearing was tried, so that the surface would follow the pointer at
+    /// every bearing, and it is wrong twice over - it leaves the planet barely able to turn
+    /// through a third of all bearings, and whatever is not spent on the spin rolls the view
+    /// instead, which ratchets: a positive turn only ever raises the bearing, and the control
+    /// that asks for this is "Rotate the view", which turns continuously. From bearing 37 at
+    /// eight degrees a second that reaches south-up in about half a minute, which is precisely
+    /// the tipping-over the spin exists to replace.</para>
+    ///
+    /// <para>So which way the surface travels on the screen follows the bearing rather than the
+    /// other way about: a positive turn always carries the planet eastward past the camera - the
+    /// way the earth itself turns - and with north up, which is the ordinary case, that is also
+    /// the way the pointer moved.</para>
     /// </summary>
     public void Rotate(double deltaDegrees)
     {
         if (deltaDegrees == 0 || !double.IsFinite(deltaDegrees)) return;
-        var east = Math.Cos(MapCamera.DegToRad(Camera.Bearing));
-        var spin = Camera.GlobeBlend * east;
-        var roll = 1.0 - Camera.GlobeBlend * Math.Abs(east);
-        if (roll > 0) Camera.Bearing += deltaDegrees * roll;
-        if (spin != 0)
+        var spin = Camera.GlobeBlend;
+        if (spin < 1.0) Camera.Bearing += deltaDegrees * (1.0 - spin);
+        if (spin > 0.0)
         {
             const double world = 2 * Math.PI * GlobeOptions.EarthRadiusMetres;
             MoveCentreEast(-deltaDegrees / 360.0 * world * spin);

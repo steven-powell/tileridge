@@ -642,42 +642,49 @@ public class GlobeTests
     }
 
     /// <summary>
-    /// Screen-right is east only when north is up. Turned about, the spin has to run the other
-    /// way or the planet would travel against the pointer that asked for it.
+    /// A round planet is never rolled, whatever bearing the camera arrived with - and a camera
+    /// arrives with one easily, because every right-drag on the flat map leaves a bearing
+    /// behind. Checked at two of them, including side-on, where the planet still turns.
     /// </summary>
-    [Fact]
-    public void TurningTheGlobeAtABearingOf180FollowsThePointerTheOtherWay()
+    [Theory]
+    [InlineData(37.0)]
+    [InlineData(90.0)]
+    [InlineData(180.0)]
+    public void TurningTheGlobeNeverRollsIt(double bearing)
     {
         using var engine = new TileRidgeEngine();
         engine.Globe.Enabled = true;
         var cam = PlaceOn(engine, 0, 0, 17_717);
-        cam.Bearing = 180;
+        cam.Bearing = bearing;
         var x = cam.CenterX;
 
         engine.Rotate(90);
 
         const double world = 2 * Math.PI * GlobeOptions.EarthRadiusMetres;
-        Assert.Equal(180.0, cam.Bearing, 9);          // still no roll
-        Assert.Equal(x + world / 4, cam.CenterX, 3);  // and the opposite way round from bearing 0
+        Assert.Equal(bearing, cam.Bearing, 9);           // the axis stays where it was
+        Assert.Equal(x - world / 4, cam.CenterX, 3);     // and the planet turned by a quarter
     }
 
     /// <summary>
-    /// Side on, the screen's horizontal runs along a meridian: no spin about the planet's axis
-    /// can follow a sideways drag, so the turn is a roll, which is all there is to do with it.
+    /// "Rotate the view" is a switch that turns continuously, so anything the turn does to the
+    /// bearing accumulates. Scaling the spin by the cosine of the bearing put the rest of each
+    /// turn into a roll, which only ever raises the bearing and settles at 180: from 37 degrees
+    /// at eight a second, south-up inside a minute. This is the regression guard for that.
     /// </summary>
     [Fact]
-    public void TurningTheGlobeSidewaysOnRollsItBecauseNothingElseCan()
+    public void TheIdleSpinDoesNotRatchetTheBearingRound()
     {
         using var engine = new TileRidgeEngine();
         engine.Globe.Enabled = true;
         var cam = PlaceOn(engine, 0, 0, 17_717);
-        cam.Bearing = 90;
-        var x = cam.CenterX;
+        cam.Bearing = 37;
 
-        engine.Rotate(30);
+        // Sixty seconds of the sample's own spin, a frame at a time.
+        for (var i = 0; i < 60 * 60; i++) engine.Rotate(8.0 / 60.0);
 
-        Assert.Equal(120.0, cam.Bearing, 6);
-        Assert.Equal(x, cam.CenterX, 3);
+        Assert.Equal(37.0, cam.Bearing, 9);
+        Assert.InRange(cam.CenterX, -Math.PI * GlobeOptions.EarthRadiusMetres,
+                                     Math.PI * GlobeOptions.EarthRadiusMetres);
     }
 
     /// <summary>

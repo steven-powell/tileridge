@@ -441,7 +441,7 @@ public class MainWindow : Window
             var cam = _map.Camera;
             cam.Resolution = 2 * 6378137.0 * MercatorElevation.UnitsPerMetre(cam.CenterY)
                            / (Math.Max(cam.Height, 1) * 0.8);
-            cam.Pitch = 0;
+            // Tilt left alone: the globe levels the view itself and gives the tilt back on the way in.
             _map.Engine.InvalidateNow();
         };
         panel.Add(globeFit);
