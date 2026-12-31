@@ -46,7 +46,7 @@ public static class TourRecorder
 
         // Metres rather than the Mercator units the camera holds: the two differ by
         // 1/cos(latitude), so a scale recorded over Oslo would frame Nairobi twice as close.
-        var metresPerPixel = camera.Resolution / MercatorElevation.UnitsPerMetre(camera.CenterY);
+        var metresPerPixel = camera.GroundResolution;   // this body's metres, not the earth's
 
         var properties = new Dictionary<string, object?>
         {

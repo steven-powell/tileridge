@@ -4860,6 +4860,30 @@ failures += Check("anisotropy a context can provide is not reported as a refusal
     failures += Check("the planet is round rather than an ellipse",
         Math.Abs(onAspect - 1.0) < 0.04, $"height over width {onAspect:F3}");
 
+    // --- another world is the same globe with different ground on it ---
+    //
+    // Map space is 2 pi R_earth across for every body, so a smaller world is not a smaller
+    // sphere: it is the same sphere with more of its own metres wrapped onto it. The radius the
+    // shader is handed therefore has to be the BODY's, because the stretch multiplied into it is
+    // in the body's units and the two have to cancel. Using the earth's radius with another
+    // body's stretch builds a globe too wide for the ground on it - 1.88 times on Mars - and
+    // nothing in the unit tests can see that, because the number lives in a frame uniform.
+    //
+    // The same camera, the same imagery, a body half the size: the disc must not move at all.
+    var bodyWas = engine.Body;
+    engine.Body = new TileRidge.Geo.MapBody("Half", TileRidge.Geo.MapBody.Earth.RadiusMetres / 2);
+    SettleOnDemand(20);
+    var halfBodyPath = Path.Combine(outDir, "globe-half-body.png");
+    SavePng(gl, width, height, halfBodyPath);
+    engine.Body = bodyWas;
+    SettleOnDemand(20);
+
+    var (halfRadius, _, _) = Disc(halfBodyPath, space);
+    Console.WriteLine($"  a body half the size draws a disc of {halfRadius:F1}px against {onRadius:F1}px");
+    failures += Check("a body of another size draws a globe of the same size",
+        onRadius > 0 && Math.Abs(halfRadius - onRadius) < onRadius * 0.05,
+        $"drawn {halfRadius:F1}px against the earth's {onRadius:F1}px; they must match, or the globe's radius is not following the body");
+
     // --- the camera levels itself, and keeps the tilt ---
     //
     // A tilted camera over a sphere is not a view of a planet: the globe slides to one side of

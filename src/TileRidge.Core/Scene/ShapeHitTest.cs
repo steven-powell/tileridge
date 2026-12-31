@@ -25,24 +25,24 @@ public static class ShapeHitTest
     /// How close to an outline counts as on it, in map units. A caller working from a pointer
     /// usually wants a few pixels' worth, because a three-pixel line is hard to hit exactly.
     /// </param>
-    public static MapShape? At(IReadOnlyList<MapShape> shapes, MPoint ground, double toleranceUnits)
+    public static MapShape? At(IReadOnlyList<MapShape> shapes, MPoint ground, double toleranceUnits, double unitScale = 1.0)
     {
         for (var i = shapes.Count - 1; i >= 0; i--)
-            if (Hits(shapes[i], ground, toleranceUnits)) return shapes[i];
+            if (Hits(shapes[i], ground, toleranceUnits, unitScale)) return shapes[i];
         return null;
     }
 
     /// <summary>Every shape at a ground point, topmost first.</summary>
-    public static IReadOnlyList<MapShape> AllAt(IReadOnlyList<MapShape> shapes, MPoint ground, double toleranceUnits)
+    public static IReadOnlyList<MapShape> AllAt(IReadOnlyList<MapShape> shapes, MPoint ground, double toleranceUnits, double unitScale = 1.0)
     {
         List<MapShape>? hits = null;
         for (var i = shapes.Count - 1; i >= 0; i--)
-            if (Hits(shapes[i], ground, toleranceUnits)) (hits ??= []).Add(shapes[i]);
+            if (Hits(shapes[i], ground, toleranceUnits, unitScale)) (hits ??= []).Add(shapes[i]);
         return (IReadOnlyList<MapShape>?)hits ?? [];
     }
 
     /// <summary>Whether one shape is under a ground point.</summary>
-    public static bool Hits(MapShape shape, MPoint ground, double toleranceUnits)
+    public static bool Hits(MapShape shape, MPoint ground, double toleranceUnits, double unitScale = 1.0)
     {
         if (shape.Points.Count == 0) return false;
         var tolerance = Math.Max(toleranceUnits, 0);
@@ -55,13 +55,13 @@ public static class ShapeHitTest
         // the renderer draws, so the answer does not depend on how many segments that polygon has.
         if (shape.Kind == ShapeKind.Circle && shape.RadiusMetres > 0)
         {
-            var radiusUnits = MercatorElevation.UnitsPerMetre(shape.Points[0].Y) * shape.RadiusMetres;
+            var radiusUnits = MercatorElevation.UnitsPerMetre(shape.Points[0].Y, unitScale) * shape.RadiusMetres;
             var d = Distance(shape.Points[0], ground);
             if (shape.Fill is not null) return d <= radiusUnits + tolerance;
-            return Math.Abs(d - radiusUnits) <= Math.Max(tolerance, StrokeUnits(shape, tolerance));
+            return Math.Abs(d - radiusUnits) <= Math.Max(tolerance, StrokeUnits(shape, tolerance, unitScale));
         }
 
-        var outline = shape.OutlinePoints(circleSegments: 64, pointRadiusUnits: tolerance);
+        var outline = shape.OutlinePoints(circleSegments: 64, pointRadiusUnits: tolerance, unitScale: unitScale);
         if (outline.Count == 0) return false;
 
         var closed = shape.Kind is ShapeKind.Polygon or ShapeKind.Rectangle or ShapeKind.Circle;
@@ -71,7 +71,7 @@ public static class ShapeHitTest
         if (shape.Stroke is null && shape.Fill is null) return false;
         if (shape.Stroke is null) return false;
 
-        var reach = Math.Max(tolerance, StrokeUnits(shape, tolerance));
+        var reach = Math.Max(tolerance, StrokeUnits(shape, tolerance, unitScale));
         for (var i = 0; i + 1 < outline.Count; i++)
             if (SegmentDistance(outline[i], outline[i + 1], ground) <= reach) return true;
         if (closed && outline.Count > 2
@@ -80,10 +80,10 @@ public static class ShapeHitTest
     }
 
     /// <summary>Half the drawn width of the outline, in map units.</summary>
-    private static double StrokeUnits(MapShape shape, double toleranceUnits)
+    private static double StrokeUnits(MapShape shape, double toleranceUnits, double unitScale = 1.0)
     {
         if (shape.StrokeWidthMetres is { } metres && shape.Points.Count > 0)
-            return MercatorElevation.UnitsPerMetre(shape.Points[0].Y) * metres * 0.5;
+            return MercatorElevation.UnitsPerMetre(shape.Points[0].Y, unitScale) * metres * 0.5;
         // A width in pixels needs the zoom, which this does not have; the caller's tolerance is
         // already in pixels' worth of map units, so it stands in for it.
         return toleranceUnits;

@@ -192,11 +192,46 @@ public sealed class MapCamera
     /// </summary>
     internal void CurveOnto(GlobeOptions globe) => _globe = globe;
 
+    private TileRidge.Geo.MapBody _body = TileRidge.Geo.MapBody.Earth;
+
+    /// <summary>
+    /// Which world this camera is over. The earth unless an engine says otherwise, and the only
+    /// thing it changes is what a metre means - see <see cref="TileRidge.Geo.MapBody"/>.
+    /// </summary>
+    public TileRidge.Geo.MapBody Body => _body;
+
+    /// <summary>Tells the camera which world it is over. Set once by the engine that owns both.</summary>
+    internal void Orbit(TileRidge.Geo.MapBody body) => _body = body ?? TileRidge.Geo.MapBody.Earth;
+
+    /// <summary>
+    /// How many map units one real metre occupies at a given northing, on whichever body this
+    /// camera is over.
+    ///
+    /// <para>Every conversion between the body's metres and the map's units goes through here
+    /// rather than through <see cref="MercatorElevation"/> directly, so that none of them can be
+    /// left behind on the earth when the camera moves to another world.</para>
+    /// </summary>
+    public double UnitsPerMetreAt(double worldY) => MercatorElevation.UnitsPerMetre(worldY, _body.UnitScale);
+
     /// <summary>
     /// Metres of ground to a pixel at the view centre: <see cref="Resolution"/> with Mercator's
     /// sec(latitude) stretch taken back out. This is the scale the globe's own thresholds are in.
     /// </summary>
-    public double GroundResolution => Resolution / MercatorElevation.UnitsPerMetre(CenterY);
+    public double GroundResolution => Resolution / UnitsPerMetreAt(CenterY);
+
+    /// <summary>
+    /// The radius, in map units, of the sphere the ground curves onto - the one number that
+    /// decides how big the planet is on screen.
+    ///
+    /// <para>Here rather than spelled out at each call site because there are two radii in this
+    /// renderer and they are easy to confuse. Mercator's is the earth's on every body, since the
+    /// projection is defined that way; this one is the body's own, carrying the stretch at the
+    /// view centre so that the warp leaves the middle of the view exactly where it was. The two
+    /// are the same number on the earth, which is precisely why using the wrong one is invisible
+    /// until somebody looks at another planet - and then the globe is <see cref="TileRidge.Geo.MapBody.UnitScale"/>
+    /// times the wrong size.</para>
+    /// </summary>
+    public double GlobeRadiusUnits => _body.RadiusMetres * UnitsPerMetreAt(CenterY);
 
     /// <summary>How far the ground has curved onto a sphere at this resolution: 0 flat, 1 round.</summary>
     public double GlobeBlend => _globe is null ? 0.0 : _globe.BlendAt(GroundResolution);

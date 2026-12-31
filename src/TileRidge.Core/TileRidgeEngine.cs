@@ -113,6 +113,34 @@ public sealed class TileRidgeEngine : IDisposable
     /// <summary>Whether the ground curves onto a globe when the camera pulls back. Off by default.</summary>
     public GlobeOptions Globe { get; } = new();
 
+    private TileRidge.Geo.MapBody _body = TileRidge.Geo.MapBody.Earth;
+
+    /// <summary>
+    /// Which world this is a map of. The earth unless you say otherwise.
+    ///
+    /// <para>It changes one thing: what a metre means. The map space is the same size for every
+    /// body, so a tile pyramid, a camera and a globe carry over unchanged - see
+    /// <see cref="TileRidge.Geo.MapBody"/> - and what a smaller world needs is more of its own
+    /// metres to the map unit. Set it before loading a planetary basemap, or a scale bar, a
+    /// camera height and any elevation will be read in earth metres.</para>
+    ///
+    /// <para>Setting it does not change the tile source, and nothing checks that the two agree:
+    /// the body is a property of the <i>map</i>, and which imagery is painted on it is a
+    /// separate question. <c>TileRidge.Planets</c> sets both together.</para>
+    /// </summary>
+    public TileRidge.Geo.MapBody Body
+    {
+        get => _body;
+        set
+        {
+            var body = value ?? TileRidge.Geo.MapBody.Earth;
+            if (ReferenceEquals(body, _body)) return;
+            _body = body;
+            Camera.Orbit(body);
+            InvalidateRequested?.Invoke();
+        }
+    }
+
     /// <summary>
     /// Fields of data drawn over the map: weather, or anything else with a value everywhere.
     ///
@@ -402,7 +430,7 @@ public sealed class TileRidgeEngine : IDisposable
     {
         if (Shapes.Count == 0 || GlobeBlendNow() > 0) return null;
         if (ScreenToGround(screenX, screenY) is not { } ground) return null;
-        return ShapeHitTest.At(Shapes.Shapes, ground, ToleranceUnits(ground, tolerancePixels));
+        return ShapeHitTest.At(Shapes.Shapes, ground, ToleranceUnits(ground, tolerancePixels), Body.UnitScale);
     }
 
     /// <summary>Every shape at a screen position, topmost first.</summary>
@@ -410,7 +438,7 @@ public sealed class TileRidgeEngine : IDisposable
     {
         if (Shapes.Count == 0 || GlobeBlendNow() > 0) return [];
         if (ScreenToGround(screenX, screenY) is not { } ground) return [];
-        return ShapeHitTest.AllAt(Shapes.Shapes, ground, ToleranceUnits(ground, tolerancePixels));
+        return ShapeHitTest.AllAt(Shapes.Shapes, ground, ToleranceUnits(ground, tolerancePixels), Body.UnitScale);
     }
 
     /// <summary>
@@ -445,7 +473,7 @@ public sealed class TileRidgeEngine : IDisposable
         // latitude, not each tile's, because one uniform scales every tile's ground channel.
         var exaggerationNow = TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0;
         return BuildingPicker.At(tiles, ray, maxT,
-            MercatorElevation.UnitsPerMetre(Camera.CenterY) * exaggerationNow);
+            Camera.UnitsPerMetreAt(Camera.CenterY) * exaggerationNow);
     }
 
     /// <summary>
@@ -495,7 +523,7 @@ public sealed class TileRidgeEngine : IDisposable
             // guard. At a full blend ground is a real point and the test would have answered.
             shape: ground is null || Shapes.Count == 0 || onGlobe
                 ? null
-                : () => ShapeHitTest.At(Shapes.Shapes, ground, ToleranceUnits(ground, 6)),
+                : () => ShapeHitTest.At(Shapes.Shapes, ground, ToleranceUnits(ground, 6), Body.UnitScale),
             marker: () => MarkerAt(x, y),
             // Buildings are never drawn at a resolution the globe runs at - they stop at 12
             // metres a pixel and the morph starts at 2,000 - so a hit here would be a prism
@@ -911,7 +939,7 @@ public sealed class TileRidgeEngine : IDisposable
             // Half the screen's diagonal on the ground: enough that the traffic reaches the
             // edges of the view and not so much that most of it is simulated out of sight.
             var viewRadius = Math.Sqrt(Camera.Width * Camera.Width + Camera.Height * Camera.Height)
-                           * 0.5 * Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY);
+                           * 0.5 * Camera.Resolution / Camera.UnitsPerMetreAt(Camera.CenterY);
             if (Traffic.Update((Camera.CenterX, Camera.CenterY),
                                BuildingTiles.ResidentStreets, BuildingTiles.StreetTileCount, viewRadius)
                 && _trafficOnDevice is not null)
@@ -935,7 +963,7 @@ public sealed class TileRidgeEngine : IDisposable
 
         // A car is about 4.4 m long; below a pixel or two it is a flicker of noise, and animating
         // it would keep asking for frames with nothing to show for them.
-        var metresPerPixel = Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY);
+        var metresPerPixel = Camera.Resolution / Camera.UnitsPerMetreAt(Camera.CenterY);
         var carPixels = 4.4 / Math.Max(metresPerPixel, 1e-9);
         var moversVisible = ShowMovers && carPixels >= MinModelPixels;
 
@@ -1038,7 +1066,7 @@ public sealed class TileRidgeEngine : IDisposable
         // of 2 became four mesh builds, on the thread that has to finish the frame.
 
         var exaggerationNow = TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0;
-        var groundUnits = MercatorElevation.UnitsPerMetre(Camera.CenterY) * exaggerationNow;
+        var groundUnits = Camera.UnitsPerMetreAt(Camera.CenterY) * exaggerationNow;
 
         int drawn = 0;
         var eye = EyeInSceneSpace();
@@ -1208,7 +1236,7 @@ public sealed class TileRidgeEngine : IDisposable
         }
 
         var exaggerationNow = TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0;
-        var groundUnits = MercatorElevation.UnitsPerMetre(Camera.CenterY) * exaggerationNow;
+        var groundUnits = Camera.UnitsPerMetreAt(Camera.CenterY) * exaggerationNow;
         var eye = EyeInSceneSpace();
         var drawn = 0;
 
@@ -1273,7 +1301,8 @@ public sealed class TileRidgeEngine : IDisposable
         Shapes.Rebuild(Camera.Resolution,
             (x, y) => _terrainProvider.SampleHeightMetres(x, y)
                       ?? (TerrainOptions.Enabled ? null : (float?)_groundHeightMetres),
-            TerrainStepUnits());
+            TerrainStepUnits(),
+            Body.UnitScale);
 
         // Elevation arrives a tile at a time, so geometry draped before it landed is provisional.
         // Another frame, and the layer re-drapes whatever has since turned up.
@@ -1344,7 +1373,7 @@ public sealed class TileRidgeEngine : IDisposable
         ResolveModelGround();
 
         var exaggerationNow = TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0;
-        var units = MercatorElevation.UnitsPerMetre(Camera.CenterY);
+        var units = Camera.UnitsPerMetreAt(Camera.CenterY);
 
         // For the symbol floor below. Asked of the projection at each model's own spot rather
         // than taken from the camera's resolution, which is one number for the middle of the
@@ -1481,7 +1510,7 @@ public sealed class TileRidgeEngine : IDisposable
                 for (var i = 0; i < copies.Length; i++) { sumX += copies[i].X; sumY += copies[i].Y; }
                 state.AnchorX = sumX / copies.Length;
                 state.AnchorY = sumY / copies.Length;
-                state.Units = MercatorElevation.UnitsPerMetre(state.AnchorY);
+                state.Units = Camera.UnitsPerMetreAt(state.AnchorY);
 
                 state.Built.Clear();
                 var units = state.Units;
@@ -1676,7 +1705,7 @@ public sealed class TileRidgeEngine : IDisposable
             }
             else
             {
-                var units = MercatorElevation.UnitsPerMetre(placement.Y);
+                var units = Camera.UnitsPerMetreAt(placement.Y);
                 var halfX = Math.Abs(size.X) * 0.5 * units;
                 var halfY = Math.Abs(size.Y) * 0.5 * units;
                 highest = null;
@@ -1715,7 +1744,7 @@ public sealed class TileRidgeEngine : IDisposable
         _markerInstances.Clear();
         foreach (var marker in Markers.Markers)
         {
-            var heightUnits = MarkerLayer.GroundUnits(marker) * exaggerationNow;
+            var heightUnits = MarkerLayer.GroundUnits(marker, Body.UnitScale) * exaggerationNow;
 
             // Sized from the projection itself, so a pin covers the same pixels at any zoom,
             // bearing or tilt. Null means the pin is at or past the horizon: drop it.
@@ -1728,7 +1757,7 @@ public sealed class TileRidgeEngine : IDisposable
                 EastMetres = (float)(marker.X - Camera.CenterX),
                 NorthMetres = (float)(marker.Y - Camera.CenterY),
                 // Scaled by the exaggeration in the shader, so the slider needs no re-upload.
-                UpMetres = (float)MarkerLayer.GroundUnits(marker),
+                UpMetres = (float)MarkerLayer.GroundUnits(marker, Body.UnitScale),
                 YawRadians = 0f,                       // a surface of revolution; yaw is immaterial
                 Scale = (float)(Markers.PixelHeight * upp),
                 Red = colour.R, Green = colour.G, Blue = colour.B,
@@ -1827,7 +1856,7 @@ public sealed class TileRidgeEngine : IDisposable
             if (surface is not { OnTerrain: true } hit) return true;    // nothing known to hide behind
 
             var (ex, ey, ez) = Camera.Eye;
-            var markerZ = MarkerLayer.GroundUnits(marker) * exaggerationNow;
+            var markerZ = MarkerLayer.GroundUnits(marker, Body.UnitScale) * exaggerationNow;
 
             var toMarker = Distance3(ex, ey, ez, marker.X, marker.Y, markerZ);
             var toGround = Distance3(ex, ey, ez, hit.Point.X, hit.Point.Y, hit.HeightUnits);
@@ -2149,7 +2178,7 @@ public sealed class TileRidgeEngine : IDisposable
     {
         var finest = 156543.033928 / (1 << Math.Max(_night.MaxLevel, 0));   // metres a texel
         if (!double.IsFinite(finest) || finest <= 0) return 1f;
-        var ground = Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY);
+        var ground = Camera.Resolution / Camera.UnitsPerMetreAt(Camera.CenterY);
         var t = (ground - finest * 0.25) / (finest * 0.75);
         return (float)Math.Clamp(t, 0.0, 1.0);
     }
@@ -2529,7 +2558,7 @@ public sealed class TileRidgeEngine : IDisposable
             return;
         }
 
-        var units = MercatorElevation.UnitsPerMetre(Camera.CenterY);
+        var units = Camera.UnitsPerMetreAt(Camera.CenterY);
         var groundUnits = units * (TerrainOptions.Enabled ? TerrainOptions.Exaggeration : 0.0);
 
         var n = 0;
@@ -2685,7 +2714,7 @@ public sealed class TileRidgeEngine : IDisposable
         // still camera — hovering, waiting for tiles to stream in — then costs nothing.
         // Before the memo key is taken, because selection reads it and the key has to see it move.
         TileOptions.GlobeBlend = Globe.BlendAt(
-            Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY));
+            Camera.Resolution / Camera.UnitsPerMetreAt(Camera.CenterY));
         var key = SelectionKey.For(Camera, TileOptions, _base.Source!.Schema);
         if (!_hasSelection || !key.Equals(_selectionKey))
         {
@@ -2841,7 +2870,7 @@ public sealed class TileRidgeEngine : IDisposable
             var e = tile.Extent;
             // Mercator stretches horizontal distance with latitude; heights must match or relief
             // flattens out towards the poles.
-            var units = MercatorElevation.UnitsPerMetre(e.CenterY) * exaggerationNow;
+            var units = Camera.UnitsPerMetreAt(e.CenterY) * exaggerationNow;
             draws.Add(new TileDrawRecord
             {
                 Texture = texture,
@@ -2890,7 +2919,12 @@ public sealed class TileRidgeEngine : IDisposable
             // The sphere's own scale there is cos(latitude), so the two cancel and the warp leaves
             // the middle of the view exactly where it was - the morph rolls the edges over without
             // the map appearing to grow or shrink underneath it.
-            GlobeRadius: (float)(GlobeOptions.EarthRadiusMetres * MercatorElevation.UnitsPerMetre(Camera.CenterY)),
+            //
+            // The body's own radius, not the earth's. On the earth the two are the same number
+            // and this line reads identically; on Mars, where a metre takes 1.88 map units, using
+            // the earth's radius builds a sphere 1.88 times too wide for the ground wrapped onto
+            // it - a planet the camera cannot be pulled far enough back to see.
+            GlobeRadius: (float)Camera.GlobeRadiusUnits,
             GlobeYr: (float)(Camera.CenterY / GlobeOptions.EarthRadiusMetres),
             GlobeInvR: (float)(1.0 / GlobeOptions.EarthRadiusMetres),
             SunGeoX: _sunGeo.X, SunGeoY: _sunGeo.Y, SunGeoZ: _sunGeo.Z,
@@ -3094,7 +3128,7 @@ public sealed class TileRidgeEngine : IDisposable
 
     private void SetGroundAndRelief()
     {
-        var units = MercatorElevation.UnitsPerMetre(Camera.CenterY) * TerrainOptions.Exaggeration;
+        var units = Camera.UnitsPerMetreAt(Camera.CenterY) * TerrainOptions.Exaggeration;
         Camera.GroundHeight = _groundHeightMetres * units;
 
         // Allow for peaks and valleys either side of the centre when culling — but the upper
@@ -3219,9 +3253,9 @@ public sealed class TileRidgeEngine : IDisposable
         }
 
         const double limit = Math.PI * GlobeOptions.EarthRadiusMetres;
-        var before = MercatorElevation.UnitsPerMetre(Camera.CenterY);
+        var before = Camera.UnitsPerMetreAt(Camera.CenterY);
         Camera.CenterY = Math.Clamp(Camera.CenterY + dy, -limit, limit);
-        var after = MercatorElevation.UnitsPerMetre(Camera.CenterY);
+        var after = Camera.UnitsPerMetreAt(Camera.CenterY);
         if (before > 0) Camera.Resolution *= after / before;
     }
 
@@ -3505,7 +3539,7 @@ public sealed class TileRidgeEngine : IDisposable
         // the same path as Drag and ZoomAt, which take ScreenToSurface directly: those need an
         // answer on every frame of a gesture, including part way through the morph where there
         // is no honest one, and the flat answer keeps a drag working where null would stop it.
-        var blend = Globe.BlendAt(Camera.Resolution / MercatorElevation.UnitsPerMetre(Camera.CenterY));
+        var blend = Globe.BlendAt(Camera.Resolution / Camera.UnitsPerMetreAt(Camera.CenterY));
         if (blend <= 0) return ScreenToSurface(x, y)?.Point;
         return blend >= 1 ? Camera.TryScreenToGlobe(x, y) : null;
     }
@@ -3541,7 +3575,7 @@ public sealed class TileRidgeEngine : IDisposable
     private double SurfaceHeightUnits(double worldX, double worldY)
     {
         var metres = _terrainProvider.SampleHeightMetres(worldX, worldY) ?? (float)_groundHeightMetres;
-        return metres * MercatorElevation.UnitsPerMetre(worldY) * TerrainOptions.Exaggeration;
+        return metres * Camera.UnitsPerMetreAt(worldY) * TerrainOptions.Exaggeration;
     }
 
     /// <summary>March step: the elevation raster's own sample spacing at the level in use.</summary>

@@ -169,6 +169,10 @@ public sealed class MarkerLayer
     /// below the pin on screen, so clicking a pin missed it. Worse, the harness clicked wherever
     /// this said, so it agreed with itself and the check passed.
     /// </summary>
-    public static double GroundUnits(MapMarker marker)
-        => (marker.GroundMetres ?? 0) * Terrain.MercatorElevation.UnitsPerMetre(marker.Y);
+    /// <param name="unitScale">
+    /// <see cref="TileRidge.Geo.MapBody.UnitScale"/>, so a height in metres means this body's
+    /// metres. 1 on the earth.
+    /// </param>
+    public static double GroundUnits(MapMarker marker, double unitScale = 1.0)
+        => (marker.GroundMetres ?? 0) * Terrain.MercatorElevation.UnitsPerMetre(marker.Y, unitScale);
 }

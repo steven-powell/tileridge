@@ -181,8 +181,11 @@ public static class CameraGeometry
     /// <inheritdoc cref="TryScreenToGlobe(MapCamera)"/>
     public static MPoint? TryScreenToGlobe(this MapCamera cam, double screenX, double screenY)
     {
+        // Two radii, and they are not the same thing. r is Mercator's, which is the earth's on
+        // every world because the projection is defined that way; the sphere the ray is cast at
+        // is the body's own, and on Mars the two differ by 1.88.
         const double r = GlobeOptions.EarthRadiusMetres;
-        var radius = r * TileRidge.Terrain.MercatorElevation.UnitsPerMetre(cam.CenterY);
+        var radius = cam.GlobeRadiusUnits;
         if (radius <= 0) return null;
 
         var ray = cam.ScreenToRay(screenX, screenY);
@@ -250,9 +253,12 @@ public static class CameraGeometry
         const double r = GlobeOptions.EarthRadiusMetres;
         const double limit = Math.PI * r;        // Mercator stops where y would run to infinity
 
-        var stretch = TileRidge.Terrain.MercatorElevation.UnitsPerMetre(cam.CenterY);
+        // The cap's half-angle is geometry on the body itself, so it is the body's radius that
+        // decides it; r above is Mercator's and stays the earth's whatever world this is.
+        var bodyR = cam.Body.RadiusMetres;
+        var stretch = cam.UnitsPerMetreAt(cam.CenterY);
         var eyeMetres = cam.Distance / Math.Max(stretch, 1e-9);
-        var theta = Math.Acos(Math.Clamp(r / (r + Math.Max(eyeMetres, 1.0)), -1.0, 1.0));
+        var theta = Math.Acos(Math.Clamp(bodyR / (bodyR + Math.Max(eyeMetres, 1.0)), -1.0, 1.0));
 
         var lat0 = Math.Atan(Math.Sinh(Math.Clamp(cam.CenterY, -limit, limit) / r));
         var low = lat0 - theta;

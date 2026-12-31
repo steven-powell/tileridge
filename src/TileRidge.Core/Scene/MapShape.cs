@@ -127,7 +127,12 @@ public sealed class MapShape
     /// A point has no size of its own: it is drawn a few pixels across, so the caller has to say
     /// how big a pixel currently is.
     /// </param>
-    public IReadOnlyList<MPoint> OutlinePoints(int circleSegments = 64, double pointRadiusUnits = 0)
+    /// <param name="unitScale">
+    /// <see cref="TileRidge.Geo.MapBody.UnitScale"/>, so a radius in metres means this body's
+    /// metres. 1 on the earth, and leaving it out keeps every earlier call exactly as it was.
+    /// </param>
+    public IReadOnlyList<MPoint> OutlinePoints(
+        int circleSegments = 64, double pointRadiusUnits = 0, double unitScale = 1.0)
     {
         switch (Kind)
         {
@@ -150,7 +155,7 @@ public sealed class MapShape
                 }
                 // Mercator stretches with latitude, so a circle of fixed ground radius is an
                 // ellipse in map units unless the radius is converted where it stands.
-                var units = MercatorElevation.UnitsPerMetre(c.Y) * RadiusMetres;
+                var units = MercatorElevation.UnitsPerMetre(c.Y, unitScale) * RadiusMetres;
                 var ring = new MPoint[circleSegments];
                 for (var i = 0; i < circleSegments; i++)
                 {

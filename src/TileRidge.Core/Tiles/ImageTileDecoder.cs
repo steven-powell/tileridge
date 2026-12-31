@@ -7,6 +7,8 @@ public static class ImageTileDecoder
 {
     public static DecodedTile? Decode(TileKey key, byte[] bytes)
     {
+        // A source that made its own pixels hands them over as they are; see RawTile for why.
+        if (RawTile.IsRaw(bytes)) return RawTile.TryDecode(key, bytes);
         var (pixels, w, h) = DecodeToRgba(bytes);
         return pixels is null ? null : new DecodedTile { Key = key, Width = w, Height = h, Pixels = pixels };
     }
@@ -22,6 +24,8 @@ public static class ImageTileDecoder
     /// </summary>
     public static DecodedTile? DecodePremultiplied(TileKey key, byte[] bytes)
     {
+        // Raw pixels are premultiplied already, which is the whole of the difference here.
+        if (RawTile.IsRaw(bytes)) return RawTile.TryDecode(key, bytes);
         var (pixels, w, h) = DecodeToRgba(bytes, SKAlphaType.Premul);
         return pixels is null ? null : new DecodedTile { Key = key, Width = w, Height = h, Pixels = pixels };
     }

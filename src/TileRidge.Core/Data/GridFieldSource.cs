@@ -22,10 +22,10 @@ namespace TileRidge.Data;
 public sealed class GridFieldSource : ITileByteSource
 {
     /// <summary>The mark that says these bytes are already pixels. Not a PNG, deliberately.</summary>
-    public static ReadOnlySpan<byte> Magic => "TRG1"u8;
+    public static ReadOnlySpan<byte> Magic => RawTile.Magic;
 
     public const int TileSize = 256;
-    private const int HeaderBytes = 8;
+    private const int HeaderBytes = RawTile.HeaderBytes;
 
     private readonly ColourRamp _ramp;
     private volatile ValueGrid? _grid;
@@ -66,12 +66,8 @@ public sealed class GridFieldSource : ITileByteSource
 
     private byte[] Render(ValueGrid grid, Extent extent)
     {
-        var bytes = new byte[HeaderBytes + TileSize * TileSize * 4];
-        Magic.CopyTo(bytes);
-        bytes[4] = (byte)(TileSize & 0xFF);
-        bytes[5] = (byte)(TileSize >> 8);
-        bytes[6] = (byte)(TileSize & 0xFF);
-        bytes[7] = (byte)(TileSize >> 8);
+        var bytes = new byte[RawTile.SizeOf(TileSize, TileSize)];
+        RawTile.WriteHeader(bytes, TileSize, TileSize);
 
         // Longitude per column and latitude per row, once each, rather than per pixel.
         var lons = new double[TileSize];
@@ -111,15 +107,7 @@ public sealed class GridFieldSource : ITileByteSource
     /// </summary>
     public static DecodedTile? Decode(TileKey key, byte[] bytes)
     {
-        if (bytes is null || bytes.Length < HeaderBytes) return null;
-        if (bytes[0] != Magic[0] || bytes[1] != Magic[1] || bytes[2] != Magic[2] || bytes[3] != Magic[3])
-            return ImageTileDecoder.DecodePremultiplied(key, bytes);
-
-        var width = bytes[4] | (bytes[5] << 8);
-        var height = bytes[6] | (bytes[7] << 8);
-        if (width <= 0 || height <= 0 || bytes.Length != HeaderBytes + width * height * 4) return null;
-        var pixels = new byte[width * height * 4];
-        Array.Copy(bytes, HeaderBytes, pixels, 0, pixels.Length);
-        return new DecodedTile { Key = key, Width = width, Height = height, Pixels = pixels };
+        if (!RawTile.IsRaw(bytes)) return ImageTileDecoder.DecodePremultiplied(key, bytes);
+        return RawTile.TryDecode(key, bytes);
     }
 }

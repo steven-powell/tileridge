@@ -26,6 +26,7 @@ public sealed class ShapeLayer
     private readonly List<SceneInstance> _oneInstance = new(1);
 
     private bool _dirty = true;
+    private double _unitScale = 1.0;
     private bool _groundResolved;
     private double _builtAtResolution = -1;
     private (double X, double Y) _anchor;
@@ -138,7 +139,7 @@ public sealed class ShapeLayer
         double minX = double.MaxValue, minY = double.MaxValue, maxX = double.MinValue, maxY = double.MinValue;
         var any = false;
         foreach (var s in _shapes)
-            foreach (var p in s.OutlinePoints())
+            foreach (var p in s.OutlinePoints(unitScale: _unitScale))
             {
                 any = true;
                 minX = Math.Min(minX, p.X); maxX = Math.Max(maxX, p.X);
@@ -156,8 +157,15 @@ public sealed class ShapeLayer
     /// <param name="resolution">Map units per pixel at the camera.</param>
     /// <param name="sampleGroundMetres">Terrain height, or null where none has arrived yet.</param>
     /// <param name="terrainStepUnits">The terrain mesh's own spacing, in map units.</param>
-    public bool Rebuild(double resolution, Func<double, double, float?> sampleGroundMetres, double terrainStepUnits)
+    /// <param name="unitScale">
+    /// <see cref="TileRidge.Geo.MapBody.UnitScale"/>, so a radius, a width or a height given in
+    /// metres means this body's metres. 1 on the earth, and leaving it out keeps the earlier
+    /// behaviour exactly.
+    /// </param>
+    public bool Rebuild(double resolution, Func<double, double, float?> sampleGroundMetres,
+        double terrainStepUnits, double unitScale = 1.0)
     {
+        if (unitScale != _unitScale) { _unitScale = unitScale; _dirty = true; }
         var zoomMoved = _builtAtResolution > 0 &&
                         Math.Abs(Math.Log2(resolution / _builtAtResolution)) > 0.4;
         if (!_dirty && !zoomMoved && GroundResolved) return false;
@@ -175,10 +183,10 @@ public sealed class ShapeLayer
             // A point has no size on the ground: it is drawn a few pixels across, which means
             // its radius depends on where the camera is.
             var pointRadius = Math.Max(shape.StrokeWidthPixels, 2) * 1.6 * resolution;
-            var outline = shape.OutlinePoints(pointRadiusUnits: pointRadius);
+            var outline = shape.OutlinePoints(pointRadiusUnits: pointRadius, unitScale: _unitScale);
             if (outline.Count < 2) continue;
 
-            var widthUnits = StrokeWidthUnits(shape, outline[0].Y, resolution);
+            var widthUnits = StrokeWidthUnits(shape, outline[0].Y, resolution, _unitScale);
 
             // A point is a dot: it reads as filled whether or not a fill was asked for.
             var fillColour = shape.Fill ?? (shape.Kind == ShapeKind.Point ? shape.Stroke : null);
@@ -216,10 +224,10 @@ public sealed class ShapeLayer
         return e is null ? (0, 0) : (e.Centroid.X, e.Centroid.Y);
     }
 
-    private static double StrokeWidthUnits(MapShape shape, double atY, double resolution)
+    private static double StrokeWidthUnits(MapShape shape, double atY, double resolution, double unitScale)
     {
         if (shape.StrokeWidthMetres is { } metres)
-            return Math.Max(metres, 0) * MercatorElevation.UnitsPerMetre(atY);
+            return Math.Max(metres, 0) * MercatorElevation.UnitsPerMetre(atY, unitScale);
         return Math.Max(shape.StrokeWidthPixels, 0) * resolution;
     }
 
@@ -288,7 +296,7 @@ public sealed class ShapeLayer
             // A solid: walls and a roof, standing on the ground under its own centre. One height
             // for the whole thing, because a wall that follows the terrain is not a wall.
             var centre = new MPoint(_anchor.X + ring.Average(v => v.X), _anchor.Y + ring.Average(v => v.Y));
-            var unitsPerMetre = MercatorElevation.UnitsPerMetre(centre.Y);
+            var unitsPerMetre = MercatorElevation.UnitsPerMetre(centre.Y, _unitScale);
             var g = ground(centre.X, centre.Y);
             if (g is null) allLanded = false;
             mesh.Ground = (float)((g ?? 0) * unitsPerMetre);
@@ -318,7 +326,7 @@ public sealed class ShapeLayer
     /// </summary>
     private Drapedpoint Drape(MapShape shape, MPoint p, Func<double, double, float?> ground, ref bool allLanded)
     {
-        var unitsPerMetre = MercatorElevation.UnitsPerMetre(p.Y);
+        var unitsPerMetre = MercatorElevation.UnitsPerMetre(p.Y, _unitScale);
         var g = ground(p.X, p.Y);
         if (g is null) allLanded = false;
         return new Drapedpoint(
